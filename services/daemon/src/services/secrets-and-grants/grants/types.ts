@@ -1,14 +1,13 @@
 import type { Grant, GrantFilter, GrantScope } from '@impz/api';
 import type { SecretRef } from '../../../api/types';
 import type { CopyPath } from '../../../core/definition/define-copy-part';
-import type { Left } from '../../../core/definition/types';
+import type { CopyParts, Left } from '../../../core/definition/types';
 import type { Refused } from '../../../core/tables/refused';
 import type { ImpID, Trx } from '../../../core/tables/types';
 import type { Check } from '../../../core/write-imp/ask';
 import type { WritableImp } from '../../../core/write-imp/imp';
 import type { RepoPin } from '../storage/types';
 import type { GrantBinding } from './pick-scope-for-grant';
-import type { ScopedGrant } from './scoped-grant-schema';
 
 // The service runs both in the transaction of the write: the caller's rights on the imp first, and
 // then its right to give the generation of the secret that the service read there.
@@ -57,7 +56,7 @@ export interface CopiedGrants {
     // null for a filter that this impd can't read
     readonly filter: GrantFilter | null;
   }[];
-  readonly scopedGrants: readonly ScopedGrant[];
+  readonly scopedGrants: NonNullable<CopyParts['grants']>['scopedGrants'];
 }
 
 export interface SkippedGrant {

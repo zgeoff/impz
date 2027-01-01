@@ -5,10 +5,6 @@ import type { BackupRestore, ImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import { P, match } from 'ts-pattern';
-import type { AddressedImp } from '../../platform/db/find-address-refusal';
-import { listImps, readImpById } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpDatabase } from '../../platform/db/open-database';
 import { BackupError } from './backup-error';
 import { NOT_BACKED_UP_REASON } from './constants';
 import { createRestoredImp } from './create-restored-imp';
@@ -18,21 +14,22 @@ import { pickRestoreStep } from './pick-restore-step';
 import type { RestoreStep, SnapshotView } from './pick-restore-step';
 import { pickRestoreWork } from './pick-restore-work';
 import type { FailedImp } from './pick-restore-work';
-import { readRestoredImage } from './read-restored-image';
 import { removeRestoreFiles } from './remove-restore-files';
 import { requireRestorableName } from './require-restorable-name';
 import type { ResticSnapshot } from './restic';
 import { runHostPartsRestore } from './run-host-parts-restore';
 import type {
+  DatabaseCopy,
+  HostImp,
   LeftOutImp,
   LoweredCpuLimit,
+  NamedImp,
   RestorableImp,
   RestoreDeps,
   RestoreInput,
   RestoreManifest,
   RestoredImage,
   RestoredImp,
-  RestoredImpDeps,
   SavedPart,
   SkippedGrant,
 } from './types';
@@ -105,7 +102,7 @@ export async function runRestore(
 
   removeRestoreFiles(deps.paths.restoreDir, log);
 
-  const present = await listImps(deps.db);
+  const present = await deps.store.listImps();
 
   if (all === true && present.length > 0 && input.merge !== true && open?.id !== point.id) {
     throw new BackupError(
@@ -115,20 +112,26 @@ export async function runRestore(
   }
 
   const work =
-    all === true ? pickRestoreWork(chosen, present) : { missing: chosen, skipped: [], failed: [] };
+    all === true
+      ? pickRestoreWork(chosen, present, deps.findNameRefusal)
+      : { missing: chosen, skipped: [], failed: [] };
 
   // each entry counts the entries before it, so two that share a host label fail here, before
   // anything is written, and not at the second insert
-  const claimed: AddressedImp[] = [...present];
+  const claimed: NamedImp[] = [...present];
 
   for (const imp of work.missing) {
-    const name = input.as ?? imp.name;
+    const claim = {
+      project: imp.project,
+      name: input.as ?? imp.name,
+      servicePorts: imp.servicePorts,
+    };
 
-    deps.imps.requireFreeName(name, imp.project, imp.servicePorts);
+    deps.imps.requireFreeName(claim);
 
-    requireRestorableName(claimed, imp, name);
+    requireRestorableName(deps.findNameRefusal, claimed, claim);
 
-    claimed.push({ project: imp.project, name, servicePorts: imp.servicePorts });
+    claimed.push(claim);
   }
 
   const workDir = join(deps.paths.restoreDir, Bun.randomUUIDv7());
@@ -137,9 +140,6 @@ export async function runRestore(
   const loweredCpuLimits: LoweredCpuLimit[] = [];
   const wasPublic: string[] = [];
   const failed: FailedImp[] = [...work.failed];
-
-  const readImage: RestoredImpDeps['readImage'] = (image) =>
-    readRestoredImage(deps.db, image, deps.now().getTime());
 
   try {
     // read before the restore is open, because an open one stops impd from forgetting old backups
@@ -164,9 +164,9 @@ export async function runRestore(
       const name = input.as ?? imp.name;
 
       const createImp = async () => {
-        const target = { name, image: await readTargetImage(deps.guestArch, readImage, imp) };
+        const target = { name, image: await readTargetImage(deps, imp) };
 
-        return createRestoredImp({ ...deps, readImage }, { point, base, imp, target, workDir });
+        return createRestoredImp(deps, { point, base, imp, target, workDir });
       };
 
       const created = await toSettledResult(createImp());
@@ -266,7 +266,7 @@ async function readTaggedName(
     return ref.name;
   }
 
-  const imp = await readImpById(deps.db, ref.id);
+  const imp = await deps.store.readImp(ref.id);
 
   return imp?.name;
 }
@@ -378,12 +378,14 @@ async function readCopiedImps(
   deps: RestoreDeps,
   point: ResticSnapshot,
   database: LegacyDatabase,
-): Promise<ImpRecord[]> {
+): Promise<readonly HostImp[]> {
   const workDir = join(deps.paths.restoreDir, Bun.randomUUIDv7());
   const base = point.paths[0] ?? deps.paths.tree;
 
   try {
-    return await withLegacyDatabase(deps, { point, base, database, workDir }, listImps);
+    return await withLegacyDatabase(deps, { point, base, database, workDir }, (copy) =>
+      copy.listImps(),
+    );
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }
@@ -401,7 +403,7 @@ interface LegacyDatabaseOptions {
 function withLegacyDatabase<T>(
   deps: RestoreDeps,
   options: LegacyDatabaseOptions,
-  work: (copy: ImpDatabase) => Promise<T>,
+  work: (copy: DatabaseCopy) => Promise<T>,
 ): Promise<T> {
   const file = options.database.path;
   const directory = join(options.workDir, dirname(file));
@@ -409,12 +411,12 @@ function withLegacyDatabase<T>(
   return deps.diskBudget.withRoom(options.database.sizeBytes, async () => {
     await deps.restic.restore(options.point.id, join(options.base, dirname(file)), directory);
 
-    const copy = await deps.openDatabase(join(options.workDir, file), () => deps.now().getTime());
+    const copy = await deps.openCopy(join(options.workDir, file));
 
     try {
       return await work(copy);
     } finally {
-      await copy.destroy();
+      await copy.close();
     }
   });
 }
@@ -471,22 +473,21 @@ async function readSavedParts(
   const values =
     database === null
       ? options.manifest.partValues
-      : await withLegacyDatabase(deps, { ...options, database }, deps.readCopiedParts);
+      : await withLegacyDatabase(deps, { ...options, database }, (copy) => copy.readParts());
 
   return parseSavedParts(deps.hostParts.others, values);
 }
 
 async function readTargetImage(
-  guestArch: RestoreDeps['guestArch'],
-  readImage: RestoredImpDeps['readImage'],
+  deps: Pick<RestoreDeps, 'guestArch' | 'readImage'>,
   imp: RestorableImp,
 ): Promise<RestoredImage> {
   const saved = imp.image.kind === 'saved' ? imp.image.image : undefined;
-  const here = saved === undefined ? undefined : await readImage(saved);
+  const here = saved === undefined ? undefined : await deps.readImage(saved);
 
   return {
     saved: here === undefined ? undefined : saved,
     name: here?.name ?? imp.copy.definition.imageName,
-    arch: saved?.arch ?? guestArch,
+    arch: saved?.arch ?? deps.guestArch,
   };
 }

@@ -4,31 +4,19 @@ import { getErrorMessage } from '@impz/shared';
 import type { CommandRunner } from '@impz/shared/commands/types';
 import { buildBackoffMs } from '@impz/shared/limits/build-backoff-ms';
 import { buildKeyedMutex } from '@impz/shared/limits/keyed-mutex';
-import { isRecord, toTagged } from '@zgeoff/std';
+import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import type { Left } from '../../core/definition/types';
 import type { Files, Hold, Holder } from '../../core/files/types';
-import type { Transactions } from '../../core/tables/create-transactions';
 import { isRefused } from '../../core/tables/refused';
-import type { FilesID, ImpID, Trx } from '../../core/tables/types';
-import type { HeldRecord } from '../../core/turns/types';
-import { listImps } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpDatabase, OpenImpDatabase } from '../../platform/db/open-database';
+import type { FilesID, ImpID } from '../../core/tables/types';
 import type { BackupConfig } from './backup-config';
 import type { BackupManifest } from './backup-manifest';
 import { buildOverdueWarning } from './build-overdue-warning';
 import { NOT_BACKED_UP_REASON } from './constants';
-import {
-  createBackupState,
-  readBackupDiskRevision,
-  readLastBackupAt,
-  writeBackupSuccess,
-} from './create-backup-state';
+import { createBackupState, readLastBackupAt, writeBackupSuccess } from './create-backup-state';
 import { createRepositoryUpkeep } from './create-repository-upkeep';
 import { createTreeFiles } from './create-tree-files';
 import { holdSources } from './hold-sources';
-import { readBackupImp } from './read-backup-imp';
 import { readBackupManifest } from './read-backup-manifest';
 import type { ArchivedImp, CapturedDisk } from './read-backup-manifest';
 import { readHostParts } from './read-host-parts';
@@ -37,15 +25,20 @@ import type { Restic } from './restic';
 import { runRestore } from './run-restore';
 import type {
   BackupCall,
+  BackupHostParts,
   BackupImps,
-  BackupPartDeps,
   BackupPorts,
   BackupProgress,
   BackupRoom,
   BackupStorage,
+  BackupStore,
+  DatabaseFiles,
   HeldHostParts,
+  HeldImp,
+  HostImp,
+  RestoreDeps,
   RestoreInput,
-  RestoredImpDeps,
+  Transact,
 } from './types';
 
 const RETRY_FIRST_MS = 5 * 60 * 1000;
@@ -57,7 +50,7 @@ interface DiskCopy extends CapturedDisk {
   readonly revision: number | null;
 }
 
-interface HeldImp extends ArchivedImp {
+interface CopiedImp extends ArchivedImp {
   readonly disk: DiskCopy;
 
   // the files of its checkpoints that the run holds
@@ -80,41 +73,17 @@ interface BackupService {
   readonly runScheduled: () => Promise<void>;
 }
 
-interface DiskCaptureRequest {
-  readonly id: FilesID;
-  readonly kind: 'backup';
-  readonly holds: readonly { readonly holder: Holder; readonly label: null }[];
-  readonly principal: string;
-
-  // an imp that can't freeze its disk, or sleeps, is copied as it is
-  readonly disk: 'best-effort';
-  readonly onWarning: (phase: 'freeze' | 'thaw', error: unknown) => void;
-}
-
-interface CopiedDisk {
-  readonly storageKey: string;
-  readonly wasPending: boolean;
-  readonly isSynced: boolean;
-}
-
-interface BackupServiceDeps extends BackupPartDeps, BackupPorts {
+interface BackupServiceDeps extends BackupPorts, Pick<RestoreDeps, 'openCopy' | 'readImage'> {
   readonly backup: BackupConfig;
-  readonly db: ImpDatabase;
-  readonly openDatabase: OpenImpDatabase;
+  readonly hostParts: BackupHostParts;
+  readonly store: BackupStore;
+  readonly database: DatabaseFiles;
   readonly imps: BackupImps;
-  readonly requireCreatable: RestoredImpDeps['requireCreatable'];
-  readonly runCreate: RestoredImpDeps['runCreate'];
-
-  // what an imp has that no backup of it keeps
-  readonly readLeft: (path: 'kept', id: ImpID, trx: Trx) => Promise<readonly Left[]>;
   readonly storage: BackupStorage;
   readonly restic?: Restic;
   readonly runCommand: CommandRunner;
-
-  // copies the disk of an imp under its turn, which the caller holds
-  readonly captureDisk: (imp: HeldRecord, request: DiskCaptureRequest) => Promise<CopiedDisk>;
   readonly files: Pick<Files, 'createFiles' | 'listFiles' | 'holdFiles' | 'dropFiles'>;
-  readonly transactions: Pick<Transactions, 'transact' | 'read' | 'write'>;
+  readonly transact: Transact;
   readonly runHold: Hold;
   readonly restoreHold: Hold;
   readonly keptHolder: Holder;
@@ -150,10 +119,9 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
   });
 
   const treeFiles = createTreeFiles({
-    db: deps.db,
+    database: deps.database,
     paths,
     layout: deps.layout,
-    now,
     withRoom: (bytes, work) => diskBudget.withRoom(bytes, work),
   });
 
@@ -182,19 +150,19 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       return at - retry.lastFailureAt >= waitMs;
     }
 
-    const lastRunAt = await readLastBackupAt(deps.db, stateFile);
+    const lastRunAt = await readLastBackupAt(deps.store, stateFile);
 
     return at - (lastRunAt?.getTime() ?? 0) >= intervalMs;
   };
 
   const restoreDeps = { ...deps, restic, state: stateFile, now: readDate };
 
-  const readKept = async (imp: HeldRecord, revision: number | null): Promise<DiskCopy | null> => {
+  const readKept = async (imp: HostImp, revision: number | null): Promise<DiskCopy | null> => {
     if (revision === null) {
       return null;
     }
 
-    const result = await deps.transactions.transact(async (trx) => {
+    const result = await deps.transact(async (trx) => {
       const [saved] = await deps.files.listFiles(
         {
           kind: 'backup',
@@ -209,16 +177,9 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
         return null;
       }
 
-      const row = await deps.transactions
-        .read(trx)
-        .selectFrom('artifacts')
-        .select(['storage_key', 'meta'])
-        .where('id', '=', saved.id)
-        .executeTakeFirstOrThrow();
+      const copy = await deps.store.requireDiskCopy(trx, saved.id);
 
-      const meta: unknown = row.meta === null ? null : JSON.parse(row.meta);
-
-      if (!isRecord(meta) || meta['backupDiskRevision'] !== revision) {
+      if (copy.revision !== revision) {
         return null;
       }
 
@@ -227,7 +188,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       return refused === null
         ? {
             id: saved.id,
-            key: row.storage_key,
+            key: copy.storageKey,
             state: imp.state,
             needsNewIdentity: saved.wasPending,
             isSynced: imp.state === 'stopped',
@@ -242,9 +203,9 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     return result;
   };
 
-  const createCopy = async (imp: HeldRecord): Promise<DiskCopy> => {
-    const canKeep = imp.state !== 'running' && imp.vmId === null;
-    const revision = canKeep ? await readBackupDiskRevision(deps.db, imp.id) : null;
+  const createCopy = async (held: HeldImp): Promise<DiskCopy> => {
+    const imp = held.imp;
+    const revision = imp.isAtRest ? await deps.store.readDiskRevision(imp.id) : null;
 
     const kept = await readKept(imp, revision);
 
@@ -254,12 +215,9 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
     const id = toTagged<FilesID>(`bk-${Bun.randomUUIDv7()}`);
 
-    const disk = await deps.captureDisk(imp, {
+    const disk = await held.capture({
       id,
-      kind: 'backup',
-      disk: 'best-effort',
-      holds: [{ holder: deps.runHold.holder, label: null }],
-      principal: 'impd',
+      holder: deps.runHold.holder,
       onWarning: (phase, error) => {
         const message =
           phase === 'freeze'
@@ -283,39 +241,27 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
   // The parts come from the same moment as the list of imps, and before any imp's own grants, so no
   // old grant goes in beside a secret that is bound anew during the run.
-  const readHost = async (): Promise<{ parts: HeldHostParts; imps: ImpRecord[] }> => {
-    const host = await deps.transactions.transact(async (trx) => {
-      const db = deps.transactions.read(trx);
-
-      return {
-        parts: await readHostParts(deps, { trx, db }, deps.backup.database),
-        imps: await listImps(db),
-      };
-    });
+  const readHost = async (): Promise<{ parts: HeldHostParts; imps: readonly HostImp[] }> => {
+    const host = await deps.transact(async (trx) => ({
+      parts: await readHostParts(deps, trx, deps.backup.database),
+      imps: await deps.store.listImps(trx),
+    }));
 
     invariant(!isRefused(host));
 
     return host;
   };
 
-  const createHeldImp = async (imp: HeldRecord): Promise<HeldImp> => {
-    const known = await deps.transactions.transact(async (trx) => {
-      const queries = deps.transactions.read(trx);
-      const id = toTagged<ImpID>(imp.id);
-
-      const saved = await readBackupImp(queries, imp, {
-        grants: await deps.grants.readCopied('kept', id, trx),
-        'network-policy': await deps.policies.readCopied('kept', id, trx),
-        checkpoints: await deps.checkpoints.readCopied('kept', queries, imp.id),
-        left: await deps.readLeft('kept', id, trx),
-      });
+  const createCopiedImp = async (held: HeldImp): Promise<CopiedImp> => {
+    const known = await deps.transact(async (trx) => {
+      const saved = await held.readSaved(trx);
 
       return { imp: saved, held: await holdSources(deps, trx, saved.checkpoints) };
     });
 
     invariant(!isRefused(known));
 
-    return { ...known, disk: await createCopy(imp) };
+    return { ...known, disk: await createCopy(held) };
   };
 
   const runBackup = async (signal?: AbortSignal): Promise<BackupRun> => {
@@ -334,7 +280,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       throw error;
     } finally {
       if (!success.committed) {
-        await deps.transactions.transact((trx) => deps.files.dropFiles(trx, deps.runHold));
+        await deps.transact((trx) => deps.files.dropFiles(trx, deps.runHold));
       }
     }
   };
@@ -350,13 +296,13 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
     const host = await readHost();
 
-    const shown = host.imps.filter((imp) => imp.claim?.isHidden !== true);
+    const shown = host.imps.filter((imp) => !imp.isHidden);
 
-    const archived = new Map<string, HeldImp>();
+    const archived = new Map<string, CopiedImp>();
 
     const skipped: BackupManifest['skipped'][number][] = [];
 
-    const skipImp = (imp: ImpRecord, why: string): void => {
+    const skipImp = (imp: HostImp, why: string): void => {
       skipped.push({ id: imp.id, project: imp.project, name: imp.name, why });
     };
 
@@ -377,12 +323,12 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       }
 
       try {
-        const made = await deps.imps.tryWithImp(imp.id, (locked) => {
-          if (locked === undefined) {
+        const made = await deps.imps.tryWithImp(imp.id, (held) => {
+          if (held === undefined) {
             throw new Error('removed since the run began');
           }
 
-          return createHeldImp(locked);
+          return createCopiedImp(held);
         });
 
         if (!made.ran) {
@@ -428,6 +374,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
           treePath: paths.tree,
           layout: deps.layout,
           buildDigestTag: deps.buildDigestTag,
+          exportCopy: deps.copies.exportCopy,
           archived,
           host: host.parts,
           excluded,
@@ -504,7 +451,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
   return {
     readProgress: async () => {
-      const lastRunAt = await readLastBackupAt(deps.db, stateFile);
+      const lastRunAt = await readLastBackupAt(deps.store, stateFile);
 
       progress.lastSuccessMs = lastRunAt?.getTime() ?? progress.lastSuccessMs;
     },
@@ -528,7 +475,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
           time: point.time,
           imps: point.tags.filter((tag) => tag.startsWith('imp=')).map((tag) => tag.slice(4)),
         })),
-        lastRunAt: await readLastBackupAt(deps.db, stateFile),
+        lastRunAt: await readLastBackupAt(deps.store, stateFile),
         lastPruneAt: state.lastPruneAt,
         lastCheck:
           state.lastCheckAt === null

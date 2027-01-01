@@ -7,7 +7,6 @@ import type { IdentityTrustDocument } from '@impz/api';
 import { checkSessionImp, verifyImpIdentity } from '@impz/client/identity';
 import { runCommand } from '@impz/process-bun';
 import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub-ticker-timer';
-import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
@@ -508,9 +507,6 @@ test('it tells an imp and its restored copy on another host apart by issuer, and
       ...host.impd.backupWork,
       runCommand,
       backup: buildMockBackupConfig(),
-      db: host.db,
-      openDatabase: openDatabaseFile,
-      imps: host.imps,
       storage: host.storage,
       diskBudget: host.diskBudget,
       restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(host.now()) }).restic,

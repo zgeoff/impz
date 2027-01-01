@@ -42,5 +42,3 @@ export const ScopedGrantSchema = ScopedGrantFieldsSchema.transform((grant) =>
     ? { ...grant, filter: null, scope: null }
     : { ...grant, filter: grant.filter },
 ).readonly();
-
-export type ScopedGrant = z.infer<typeof ScopedGrantSchema>;

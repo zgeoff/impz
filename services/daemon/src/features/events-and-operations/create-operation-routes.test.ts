@@ -586,7 +586,7 @@ test('#operations.cancel lets only a host manager cancel a live backup capture',
 
   const captured = toSettledResult(
     ctx.imps.withImp({ kind: 'name', name: imp.name }, (held) =>
-      work.captureDisk(held, {
+      ctx.impd.copyWork.captureDisk(held, {
         id: 'bk-ash',
         kind: 'backup',
         disk: 'best-effort',

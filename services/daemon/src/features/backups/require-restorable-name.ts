@@ -1,36 +1,31 @@
 import { formatImpRef, isProjectImpName } from '@impz/api';
 import { match } from 'ts-pattern';
-import { findAddressRefusal, formatAddressRefusal } from '../../platform/db/find-address-refusal';
-import type { AddressRefusal, AddressedImp } from '../../platform/db/find-address-refusal';
 import { BackupError } from './backup-error';
+import type { FindNameRefusal, NameRefusal, NamedImp } from './types';
 
 // A name a backed-up imp can restore under: one that fits its project, and whose addresses, its
 // services' included, no present imp holds. A name in a project can clash with an imp that has no
 // project.
 export function requireRestorableName(
-  present: readonly AddressedImp[],
-  imp: Readonly<Pick<AddressedImp, 'project' | 'servicePorts'>>,
-  name: string,
+  findNameRefusal: FindNameRefusal,
+  present: readonly NamedImp[],
+  claim: NamedImp,
 ): void {
-  if (imp.project !== null && !isProjectImpName(name)) {
+  if (claim.project !== null && !isProjectImpName(claim.name)) {
     throw new BackupError(
       'BAD_REQUEST',
-      `${name} cannot name an imp in project ${imp.project}: a name there is 3 or more characters with no doubled hyphen`,
+      `${claim.name} cannot name an imp in project ${claim.project}: a name there is 3 or more characters with no doubled hyphen`,
     );
   }
 
-  const claim = { project: imp.project, name, servicePorts: imp.servicePorts };
-  const refusal = findAddressRefusal(claim, present);
+  const refusal = findNameRefusal(claim, present);
 
   if (refusal === null) {
     return;
   }
 
   if (refusal.kind !== 'taken') {
-    throw new BackupError(
-      'BAD_REQUEST',
-      `${formatAddressRefusal(claim, refusal)}; restore it --as another name`,
-    );
+    throw new BackupError('BAD_REQUEST', `${refusal.message}; restore it --as another name`);
   }
 
   throw new BackupError('CONFLICT', formatClash(claim, refusal));
@@ -39,29 +34,26 @@ export function requireRestorableName(
 // Why the imp cannot keep its name beside the present imps, or null when none of them holds its
 // addresses.
 export function findNameClash(
-  present: readonly AddressedImp[],
-  imp: Readonly<Pick<AddressedImp, 'project' | 'name' | 'servicePorts'>>,
+  findNameRefusal: FindNameRefusal,
+  present: readonly NamedImp[],
+  imp: NamedImp,
 ): string | null {
   const claim = { project: imp.project, name: imp.name, servicePorts: imp.servicePorts };
-  const refusal = findAddressRefusal(claim, present);
+  const refusal = findNameRefusal(claim, present);
 
   return refusal?.kind === 'taken' ? formatClash(claim, refusal) : null;
 }
 
-function formatClash(
-  claim: Readonly<AddressedImp>,
-  refusal: Extract<AddressRefusal, { kind: 'taken' }>,
-): string {
+function formatClash(claim: NamedImp, refusal: Extract<NameRefusal, { kind: 'taken' }>): string {
   const taken = formatImpRef(claim);
-  const holder = refusal.holder;
-  const isBetweenImps = refusal.service === null && refusal.holderService === null;
+  const holder = formatImpRef(refusal.holder);
 
-  const reason = match({ isBetweenImps, isRepeat: formatImpRef(holder) === taken })
-    .with({ isBetweenImps: false }, () => formatAddressRefusal(claim, refusal))
+  const reason = match({ isOfService: refusal.isOfService, isRepeat: holder === taken })
+    .with({ isOfService: true }, () => refusal.message)
     .with({ isRepeat: true }, () => `an imp named ${taken} exists`)
     .with(
       { isRepeat: false },
-      () => `${taken} would share its host label ${refusal.label} with imp ${formatImpRef(holder)}`,
+      () => `${taken} would share its host label ${refusal.label} with imp ${holder}`,
     )
     .exhaustive();
 

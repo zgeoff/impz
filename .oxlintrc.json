@@ -554,10 +554,6 @@
             "services/daemon/src/core/files/types.ts",
             "services/daemon/src/core/tables/{create-transactions,refused,types}.ts"
           ],
-          // which imp a saved checkpoint was made of, for what reads a stored checkpoint
-          "daemon-checkpoint-identity": [
-            "services/daemon/src/core/files/checkpoint-identity-schema.ts"
-          ],
           "daemon-exec-budget-refusal": [
             "services/daemon/src/core/host-memory/ram-budget-error.ts"
           ],
@@ -660,9 +656,6 @@
           ],
           "daemon-wake-proxy-contract": ["services/daemon/src/services/wake-proxy/types.ts"],
           "daemon-wake-proxy-peers": ["services/daemon/src/services/wake-proxy/forwarded-peers.ts"],
-          "daemon-tailnet-names-config": [
-            "services/daemon/src/features/tailnet-names/tailnet-names-config.ts"
-          ],
           "daemon-public-exposure-copy-part": [
             "services/daemon/src/features/public-exposure/exposure-copy-part.ts"
           ],
@@ -728,10 +721,6 @@
           "daemon-dashboard": ["services/daemon/src/features/dashboard/**"],
           "daemon-mcp": ["services/daemon/src/features/mcp/**"],
           "daemon-route-contract": ["services/daemon/src/api/types.ts"],
-          "daemon-definition-readers": [
-            "services/daemon/src/core/definition/{build-copy-input,export-imp,export-twin,host-part,parse-copy,to-imp-definition,types}.ts"
-          ],
-          "daemon-copy-part-contract": ["services/daemon/src/core/definition/define-copy-part.ts"],
           "daemon-moves": ["services/daemon/src/features/moves/**"],
           "daemon-imps-composer": ["services/daemon/src/impd/create-impd-imps.ts"],
           "daemon-move-peer-tests": [
@@ -739,13 +728,6 @@
             "services/daemon/src/test-utils/imp-ops/{create-move-hosts,create-stub-move-source,create-stub-peer-host}.ts"
           ],
           "daemon-backups": ["services/daemon/src/features/backups/**"],
-          "daemon-backup-runs": [
-            "services/daemon/src/features/backups/{create-backup-service,types}.ts"
-          ],
-          "daemon-backup-run-inputs": ["services/daemon/src/core/turns/types.ts"],
-          "daemon-imported-policy": [
-            "services/daemon/src/services/network-policy/resolve-imported-policy.ts"
-          ],
           "daemon-credential-gone-error": [
             "services/daemon/src/services/access/build-credential-gone-error.ts"
           ],
@@ -756,10 +738,6 @@
             "services/daemon/src/features/credential-broker/identity/load-or-create-identity.test.ts",
             "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-host-parts,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
             "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts"
-          ],
-          "daemon-create-request": ["services/daemon/src/core/create/{to-create-params,types}.ts"],
-          "daemon-grant-formats": [
-            "services/daemon/src/services/secrets-and-grants/grants/{filtered,scoped}-grant-schema.ts"
           ],
           // the server of the API: the files that speak oRPC and answer its requests
           "daemon-api-server": [
@@ -1536,7 +1514,7 @@
               "services/daemon/src/features/{sessions,ssh}/**/{*.test,test-utils/*}.ts",
               "services/daemon/src/features/https/**/*.test.ts",
               "services/daemon/src/services/access/**",
-              "services/daemon/src/features/backups/**",
+              "services/daemon/src/features/backups/*.test.ts",
               "services/daemon/src/features/forks/*.test.ts",
               "services/daemon/src/features/sign-in/**/{*.test,test-utils/*}.ts",
               "services/daemon/src/features/public-exposure/{*.test,test-utils/*}.ts",
@@ -1709,7 +1687,6 @@
               "daemon-access-contract",
               "daemon-access-entries",
               "daemon-enforcement-contract",
-              "daemon-grant-formats",
               "daemon-image-name-write",
               "daemon-image-record",
               "daemon-images-contract",
@@ -1881,47 +1858,6 @@
               "daemon-secret-storage"
             ],
             "reason": "The tests read the secrets, the checkpoints, the images and the exposures that a restore wrote."
-          },
-          {
-            "name": "daemon-backups-dependencies",
-            "from": ["daemon-backups"],
-            "ignore": [
-              "**/*.test.ts",
-              "services/daemon/src/features/backups/{create-backup-service,types}.ts"
-            ],
-            "allow": [
-              "daemon-checkpoint-identity",
-              "daemon-backups",
-              "daemon-platform",
-              "daemon-part-contracts",
-              "daemon-definition-readers",
-              "daemon-file-hold-contract",
-              "daemon-create-request",
-              "daemon-grant-formats",
-              "daemon-image-record",
-              "daemon-imported-policy"
-            ],
-            "reason": "Backups reads the stored forms, the platform tables and the image of an imp. Pass everything else in."
-          },
-          {
-            "name": "daemon-backup-runs-dependencies",
-            "from": ["daemon-backup-runs"],
-            "allow": [
-              "daemon-backups",
-              "daemon-platform",
-              "daemon-definition-readers",
-              "daemon-file-hold-contract",
-              "daemon-create-request",
-              "daemon-backup-run-inputs",
-              "daemon-image-record"
-            ],
-            "reason": "A run also takes the held imp, by its type."
-          },
-          {
-            "name": "daemon-layer-grant-formats",
-            "from": ["daemon-grant-formats"],
-            "allow": ["daemon-grant-formats"],
-            "reason": "Keep the grant formats independent of move, backup and broker operations."
           },
           {
             "name": "daemon-layer-api",
@@ -2228,7 +2164,6 @@
             "zones": [
               "daemon-root",
               "daemon-parts",
-              "daemon-grant-formats",
               "daemon-core-stop",
               "daemon-core-remove",
               "daemon-core-boot",

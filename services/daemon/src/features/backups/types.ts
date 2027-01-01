@@ -1,21 +1,14 @@
-import type { BackupRestore, GuestArch } from '@impz/api';
+import type { BackupRestore, GuestArch, ImpState } from '@impz/api';
 import type { TryResult } from '@impz/shared/limits/keyed-mutex';
-import type { RunCreateRequest } from '../../core/create/types';
-import type { ImpCopy } from '../../core/definition/export-imp';
 import type { FetchFiles, HostPart, SavedHostPart } from '../../core/definition/host-part';
-import type { Left } from '../../core/definition/types';
-import type { Files, Hold } from '../../core/files/types';
-import type { Transactions } from '../../core/tables/create-transactions';
-import type { ImpID, Json, Log, Trx } from '../../core/tables/types';
-import type { HeldRecord } from '../../core/turns/types';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpDatabase, ImpQueries, OpenImpDatabase } from '../../platform/db/open-database';
-import type { ServicePorts } from '../../platform/db/service-ports-schema';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import type { AbsentImage, ImageRecord } from '../../services/images/storage/image-record';
+import type { CopyParts, ImpCopy, Left } from '../../core/definition/types';
+import type { Files, Hold, Holder, SavedFiles } from '../../core/files/types';
+import type { Refused } from '../../core/tables/refused';
+import type { FilesID, Json, Log, Trx } from '../../core/tables/types';
+import type { Definition } from '../../core/write-imp/imp';
 import type { BackupManifest, SavedDisk } from './backup-manifest';
-import type { buildRestoredInput } from './build-restored-input';
 import type { BackupStateFile } from './create-backup-state';
+import type { LegacyImp } from './legacy-manifest';
 import type { Restic } from './restic';
 
 // the files and folders of backups on this host
@@ -73,8 +66,52 @@ export interface BackupRoom {
   readonly withRoom: <T>(bytes: number, work: () => Promise<T>) => Promise<T>;
 }
 
+// an imp as far as it has addresses: its own, and one for each service with a port
+export interface NamedImp {
+  // left out for an imp that isn't there yet
+  readonly id?: string;
+  readonly project: string | null;
+  readonly name: string;
+  readonly servicePorts: Definition['servicePorts'];
+}
+
+// why an imp can't have its addresses beside the imps that are here
+export type NameRefusal =
+  | {
+      readonly kind: 'taken';
+      readonly message: string;
+      readonly label: string;
+      readonly holder: NamedImp;
+
+      // whether the address is a service's, on either side
+      readonly isOfService: boolean;
+    }
+  | { readonly kind: 'unusable'; readonly message: string };
+
+export type FindNameRefusal = (claim: NamedImp, present: readonly NamedImp[]) => NameRefusal | null;
+
+type KeptCopy = ImpCopy<'kept'>;
+
+// how the host writes and reads what a backup says of an imp
+interface BackupCopies {
+  readonly exportCopy: (
+    definition: Definition,
+    parts: CopyParts,
+    left: readonly Left[],
+  ) => KeptCopy;
+  readonly parseCopy: (json: unknown) => KeptCopy | Refused;
+
+  // the same for a backup of version 1
+  readonly parseLegacyCopy: (
+    imp: Omit<LegacyImp, 'absentImageName'>,
+    imageName: string,
+  ) => KeptCopy | Refused;
+}
+
 // what this host does for backups besides its imps
 export interface BackupPorts {
+  readonly copies: BackupCopies;
+  readonly findNameRefusal: FindNameRefusal;
   readonly paths: BackupPaths;
   readonly layout: BackupLayout;
   readonly guestArch: GuestArch;
@@ -184,8 +221,8 @@ export interface RestorableImp {
   readonly id: string;
   readonly name: string;
   readonly project: string | null;
-  readonly servicePorts: ServicePorts;
-  readonly copy: ImpCopy<'kept'>;
+  readonly servicePorts: Definition['servicePorts'];
+  readonly copy: KeptCopy;
   readonly image: SavedImageRef;
   readonly disk: RestorableDisk;
 
@@ -211,16 +248,6 @@ export type SkippedGrant = BackupRestore['skippedGrants'][number];
 
 export type LoweredCpuLimit = NonNullable<BackupRestore['loweredCpuLimits']>[number];
 
-type RestoredInput = ReturnType<typeof buildRestoredInput>['input'];
-
-interface RestoredCreate extends Omit<RestoredInput, 'image'> {
-  readonly image: AbsentImage | ImageRecord;
-  readonly networks: readonly string[];
-  readonly makesNetworks: true;
-  readonly diskFiles: { readonly id: string; readonly diskBytes: number };
-  readonly onInserted: (trx: ImpTransaction, created: ImpRecord) => Promise<void>;
-}
-
 export interface RestoredFilesDeps extends Pick<BackupPorts, 'writeChangedBlocks'> {
   readonly files: Pick<Files, 'createFiles' | 'listFiles'>;
   readonly restic: Pick<Restic, 'restore'>;
@@ -229,39 +256,21 @@ export interface RestoredFilesDeps extends Pick<BackupPorts, 'writeChangedBlocks
   readonly restoreHold: Hold;
 }
 
-type KeptParts = ImpCopy<'kept'>['parts'];
+// an imp that is on this host, as far as a backup or a restore asks about it
+export interface HostImp extends NamedImp {
+  readonly id: string;
+  readonly state: ImpState;
+  readonly error: string | null;
+  readonly isBackedUp: boolean;
 
-type KeptGrants = NonNullable<KeptParts['grants']>;
+  // whether nothing can write its disk now, because it has no VM
+  readonly isAtRest: boolean;
 
-interface BackupPolicies {
-  readonly readCopied: (
-    path: 'kept',
-    id: string,
-    trx: Trx,
-  ) => Promise<KeptParts['network-policy'] | null>;
+  // whether its claim keeps it from callers, as while a move brings it here
+  readonly isHidden: boolean;
 }
 
-// the parts of the host and of an imp that a backup takes from the services that keep them
-export interface BackupPartDeps {
-  readonly hostParts: BackupHostParts;
-  readonly checkpoints: BackupCheckpoints;
-  readonly grants: BackupGrants;
-  readonly policies: BackupPolicies;
-  readonly readCopiedParts: RestoreDeps['readCopiedParts'];
-}
-
-interface BackupGrants {
-  readonly readCopied: (path: 'kept', id: ImpID, trx: Trx) => Promise<KeptGrants | null>;
-
-  // in the transaction that writes the imp's row; answers what this host refuses
-  readonly writeCopied: (
-    trx: ImpTransaction,
-    impID: string,
-    copied: KeptGrants,
-  ) => Promise<readonly Omit<SkippedGrant, 'imp'>[]>;
-}
-
-export interface SavedCheckpoint {
+interface SavedCheckpoint {
   readonly id: string;
   readonly label: string | null;
   readonly createdAt: Date;
@@ -272,39 +281,92 @@ export interface SavedCheckpoint {
   readonly identity?: { readonly origin: string; readonly wasPending: boolean } | undefined;
 }
 
-interface BackupCheckpoints {
-  // oldest first
-  readonly readCopied: (
-    path: 'kept',
-    db: ImpQueries,
-    impID: string,
-  ) => Promise<readonly SavedCheckpoint[]>;
+// what the host says about one imp, before its image and its checkpoints have a place in a backup
+export interface BackupImp {
+  readonly definition: Definition;
+  readonly parts: Required<Pick<CopyParts, 'grants' | 'network-policy'>>;
+  readonly left: readonly Left[];
 
-  // makes restored files a checkpoint of the imp, in the transaction that writes the imp's row
-  readonly writeCopied: (
-    trx: ImpTransaction,
-    impID: string,
-    checkpoint: Pick<SavedCheckpoint, 'id' | 'label'>,
-    atMs: number,
-  ) => Promise<void>;
+  // oldest first
+  readonly checkpoints: readonly SavedCheckpoint[];
+
+  // undefined when the host holds no copy of the image that the imp was made from
+  readonly image: { readonly id: string; readonly digest: string } | undefined;
 }
 
-export interface RestoredImpDeps extends RestoredFilesDeps, Pick<BackupPorts, 'buildLog'> {
-  readonly db: ImpDatabase;
-  readonly imps: {
-    readonly readCpuHost: () => { readonly hostCpus: number };
-  };
-  readonly requireCreatable: (input: RestoredInput) => Promise<void>;
-  readonly runCreate: (request: Readonly<RunCreateRequest<RestoredCreate>>) => Promise<ImpRecord>;
-  readonly files: Pick<Files, 'createFiles' | 'dropFiles' | 'listFiles'>;
-  readonly transactions: Pick<Transactions, 'transact'>;
-  readonly grants: Pick<BackupGrants, 'writeCopied'>;
-  readonly checkpoints: Pick<BackupCheckpoints, 'writeCopied'>;
+interface DiskCaptureRequest {
+  readonly id: FilesID;
+  readonly holder: Holder;
+  readonly onWarning: (phase: 'freeze' | 'thaw', error: unknown) => void;
+}
 
-  // the image here that has the digest, whatever its name is by now
-  readonly readImage: (
-    image: Pick<SavedImage, 'digest' | 'name'>,
-  ) => Promise<ImageRecord | undefined>;
+interface CapturedFiles {
+  readonly storageKey: string;
+  readonly wasPending: boolean;
+  readonly isSynced: boolean;
+}
+
+// an imp in its turn
+export interface HeldImp {
+  readonly imp: HostImp;
+  readonly readSaved: (trx: Trx) => Promise<BackupImp>;
+
+  // Copies the disk. An imp that can't freeze its disk, or sleeps, is copied as it is.
+  readonly capture: (request: DiskCaptureRequest) => Promise<CapturedFiles>;
+}
+
+interface DiskRevision {
+  readonly impID: string;
+  readonly isAtRest: boolean;
+  readonly revision: number;
+}
+
+interface LastSuccess {
+  readonly snapshotID: string;
+  readonly finishedAtMs: number;
+}
+
+// the rows of the host that backups reads and writes
+export interface BackupStore {
+  readonly listImps: (trx?: Trx) => Promise<readonly HostImp[]>;
+  readonly readImp: (id: string) => Promise<HostImp | undefined>;
+
+  // The revision of a disk goes up with each change that its imp could have made to it. The list
+  // has every imp that a backup holds.
+  readonly readDiskRevision: (impID: string) => Promise<number | null>;
+  readonly listDiskRevisions: (trx: Trx) => Promise<readonly DiskRevision[]>;
+
+  // a copy of a disk, and the revision of the disk that it was made from, if a run recorded it
+  readonly requireDiskCopy: (
+    trx: Trx,
+    id: FilesID,
+  ) => Promise<{ readonly storageKey: string; readonly revision: number | null }>;
+  readonly writeCopyRevision: (trx: Trx, id: FilesID, revision: number) => Promise<void>;
+  readonly requireImageFiles: (trx: Trx, id: FilesID) => Promise<Omit<HeldPartFile, 'digest'>>;
+
+  // null while the database has no run that worked
+  readonly readLastSuccessMs: () => Promise<number | null>;
+  readonly writeLastSuccess: (trx: Trx, success: LastSuccess) => Promise<void>;
+}
+
+// the whole database of the host, as a file
+export interface DatabaseFiles {
+  readonly readBytes: () => Promise<number>;
+
+  // without what nobody may restore, such as an open sign-in
+  readonly writeCopy: (path: string) => Promise<void>;
+
+  // removes what a crash left of a copy
+  readonly removePartialCopy: (path: string) => void;
+}
+
+// the copy of the database of a version 1 backup, brought to the tables of this impd
+export interface DatabaseCopy {
+  readonly listImps: () => Promise<readonly HostImp[]>;
+
+  // what the parts without files saved, by name
+  readonly readParts: () => Promise<Readonly<Record<string, Json>>>;
+  readonly close: () => Promise<void>;
 }
 
 export interface RestoredImage {
@@ -312,6 +374,60 @@ export interface RestoredImage {
   readonly saved: SavedImage | undefined;
   readonly name: string;
   readonly arch: GuestArch;
+}
+
+// an imp to make from what a backup says of it
+interface WantedImp {
+  readonly id: string;
+  readonly name: string;
+  readonly copy: KeptCopy;
+  readonly image: RestoredImage;
+  readonly needsNewIdentity: boolean;
+  readonly cpuLimit: number | null;
+}
+
+export interface RestoredCheckpoint {
+  readonly id: FilesID;
+  readonly label: string | null;
+}
+
+export interface RestoredFiles {
+  // oldest first
+  readonly checkpoints: readonly RestoredCheckpoint[];
+  readonly disk: Pick<SavedFiles, 'id' | 'diskBytes'>;
+}
+
+interface CreatedImp {
+  readonly imp: RestoredImp;
+
+  // the grants that this host refuses
+  readonly refused: readonly Omit<SkippedGrant, 'imp'>[];
+}
+
+export interface BackupImps {
+  readonly tryWithImp: <T>(
+    id: string,
+    action: (held: HeldImp | undefined) => Promise<T>,
+  ) => Promise<TryResult<T>>;
+  readonly readHostCpus: () => number;
+
+  // throws for a name that impd keeps for itself
+  readonly requireFreeName: (imp: NamedImp) => void;
+
+  // Throws for an imp that this host can't make. What it answers makes the imp, stopped and with all
+  // that it had, in one commit.
+  readonly prepareImp: (
+    wanted: WantedImp,
+  ) => Promise<(files: RestoredFiles) => Promise<CreatedImp>>;
+}
+
+export type Transact = <T>(work: (trx: Trx) => Promise<T | Refused>) => Promise<T | Refused>;
+
+export interface RestoredImpDeps extends RestoredFilesDeps, Pick<BackupPorts, 'buildLog'> {
+  readonly store: Pick<BackupStore, 'readImp'>;
+  readonly imps: Pick<BackupImps, 'prepareImp' | 'readHostCpus'>;
+  readonly files: Pick<Files, 'createFiles' | 'dropFiles' | 'listFiles'>;
+  readonly transact: Transact;
 }
 
 // who asked for a piece of work, and how it ends early
@@ -331,30 +447,22 @@ export interface RestoreInput {
   readonly merge?: boolean | undefined;
 }
 
-export type BackupImps = RestoreDeps['imps'] & {
-  readonly tryWithImp: <T>(
-    id: string,
-    action: (imp: HeldRecord | undefined) => Promise<T>,
-  ) => Promise<TryResult<T>>;
-};
-
 export interface RestoreDeps
   extends
-    Omit<RestoredImpDeps, 'readImage'>,
-    Pick<BackupPorts, 'buildDigestTag' | 'guestArch' | 'layout' | 'paths'> {
-  readonly openDatabase: OpenImpDatabase;
-  readonly imps: RestoredImpDeps['imps'] & {
-    // throws for a name that impd keeps for itself
-    readonly requireFreeName: (
-      name: string,
-      project: string | null,
-      servicePorts: ServicePorts,
-    ) => void;
-  };
-  readonly hostParts: BackupHostParts;
+    RestoredImpDeps,
+    Pick<
+      BackupPorts,
+      'buildDigestTag' | 'copies' | 'findNameRefusal' | 'guestArch' | 'layout' | 'paths'
+    > {
+  readonly store: Pick<BackupStore, 'listImps' | 'readImp'>;
+  readonly imps: Pick<BackupImps, 'prepareImp' | 'readHostCpus' | 'requireFreeName'>;
 
-  // the parts without files that a copy of the database holds, by name
-  readonly readCopiedParts: (copy: ImpDatabase) => Promise<Readonly<Record<string, Json>>>;
+  // the image here that has the digest, whatever its name is by now
+  readonly readImage: (
+    image: Pick<SavedImage, 'digest' | 'name'>,
+  ) => Promise<{ readonly name: string } | undefined>;
+  readonly openCopy: (path: string) => Promise<DatabaseCopy>;
+  readonly hostParts: BackupHostParts;
   readonly restic: Pick<Restic, 'unlock' | 'listSnapshots' | 'dump' | 'restore'>;
   readonly diskBudget: Pick<BackupRoom, 'withRoom'>;
   readonly now: () => Date;

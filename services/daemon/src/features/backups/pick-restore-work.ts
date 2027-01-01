@@ -1,10 +1,9 @@
 import { formatImpRef } from '@impz/api';
 import { match } from 'ts-pattern';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import { findNameClash } from './require-restorable-name';
-import type { RestorableImp } from './types';
+import type { FindNameRefusal, HostImp, RestorableImp } from './types';
 
-type PresentImp = Pick<ImpRecord, 'id' | 'name' | 'project' | 'servicePorts' | 'state' | 'error'>;
+type PresentImp = Pick<HostImp, 'id' | 'name' | 'project' | 'servicePorts' | 'state' | 'error'>;
 
 type BackedUpImp = Pick<RestorableImp, 'id' | 'name' | 'project' | 'servicePorts'>;
 
@@ -26,6 +25,7 @@ export interface RestoreWork<Backed extends BackedUpImp> {
 export function pickRestoreWork<Backed extends BackedUpImp>(
   backedUp: readonly Backed[],
   present: readonly PresentImp[],
+  findNameRefusal: FindNameRefusal,
 ): RestoreWork<Backed> {
   const missing: Backed[] = [];
   const skipped: string[] = [];
@@ -33,7 +33,9 @@ export function pickRestoreWork<Backed extends BackedUpImp>(
 
   for (const imp of backedUp) {
     const here = present.find((candidate) => candidate.id === imp.id);
-    const reason = here === undefined ? findNameClash(present, imp) : findFault(here);
+
+    const reason =
+      here === undefined ? findNameClash(findNameRefusal, present, imp) : findFault(here);
 
     if (reason !== null) {
       failed.push({ imp: formatImpRef(imp), reason });

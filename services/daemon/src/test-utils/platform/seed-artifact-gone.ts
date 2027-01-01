@@ -3,7 +3,7 @@ import type { SeedDeps } from './types';
 // An artifact that another impd removed, with its unlabelled holds. A labelled hold, such as the
 // name of an image, refuses this.
 export async function seedArtifactGone(
-  deps: SeedDeps,
+  deps: Readonly<{ db: Pick<SeedDeps['db'], 'deleteFrom'> }>,
   input: Readonly<{ artifactId: string }>,
 ): Promise<void> {
   await deps.db

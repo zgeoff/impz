@@ -7,18 +7,13 @@ import { isRefused } from '../../core/tables/refused';
 import type { FilesID, ImpID } from '../../core/tables/types';
 import { BackupError } from './backup-error';
 import type { ResticSnapshot } from './restic';
-import type { RestorableDisk, RestorableImp, RestoredFilesDeps } from './types';
-
-interface RestoredCheckpoint {
-  readonly id: FilesID;
-  readonly label: string | null;
-}
-
-interface RestoredFiles {
-  // oldest first
-  readonly checkpoints: readonly RestoredCheckpoint[];
-  readonly disk: Pick<SavedFiles, 'id' | 'diskBytes'>;
-}
+import type {
+  RestorableDisk,
+  RestorableImp,
+  RestoredCheckpoint,
+  RestoredFiles,
+  RestoredFilesDeps,
+} from './types';
 
 interface RestoredFilesOptions {
   readonly point: ResticSnapshot;

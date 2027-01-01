@@ -1,29 +1,14 @@
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import type { ImpCopy } from '../../core/definition/export-imp';
-import { toImpDefinition } from '../../core/definition/to-imp-definition';
-import type { CopyParts, Left } from '../../core/definition/types';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpQueries } from '../../platform/db/open-database';
-import { readImageArtifact } from '../../services/images/storage/create-image';
-import type { ImageArtifactRecord } from '../../services/images/storage/create-image';
-import type { SavedCheckpoint } from './types';
+import { toImpDefinition } from '../core/definition/to-imp-definition';
+import type { ImpRecord } from '../platform/db/list-imps';
+import type { ImpQueries } from '../platform/db/open-database';
+import { readImageArtifact } from '../services/images/storage/create-image';
+import type { BackupImp } from './create-parts';
 
 const DiskBytesSchema = z.int().positive();
 
-// What the tables say about one imp, before its image and its checkpoints have a place in a backup
-export interface BackupImp {
-  readonly definition: ImpCopy<'kept'>['definition'];
-  readonly parts: Required<Pick<CopyParts, 'grants' | 'network-policy'>>;
-  readonly left: readonly Left[];
-
-  // oldest first
-  readonly checkpoints: readonly SavedCheckpoint[];
-
-  // undefined when the host holds no copy of the image that the imp was made from
-  readonly image: ImageArtifactRecord | undefined;
-}
-
+// What the host says about one imp that a backup keeps
 export async function readBackupImp(
   db: ImpQueries,
   imp: ImpRecord,

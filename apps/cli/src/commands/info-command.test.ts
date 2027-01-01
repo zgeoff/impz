@@ -164,7 +164,7 @@ test('it counts a missing private backup disk in the host check', async () => {
   const work = box.impd.backupWork;
 
   const disk = await box.imps.withImp({ kind: 'name', name: 'maple' }, (imp) =>
-    work.captureDisk(imp, {
+    box.impd.copyWork.captureDisk(imp, {
       id: 'bk-maple',
       kind: 'backup',
       disk: 'best-effort',

@@ -152,7 +152,7 @@ test('it creates, sleeps, wakes, stops, starts, restores and removes an imp with
   const target = { kind: 'name' as const, name: imp.name };
 
   await ctx.imps.withImp(target, async (held) => {
-    await ctx.impd.backupWork.captureDisk(held, {
+    await ctx.impd.copyWork.captureDisk(held, {
       id: 'orchard-disk',
       kind: 'template',
       holds: [{ holder: 'garden', label: null }],

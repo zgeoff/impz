@@ -1,22 +1,24 @@
 import {
   GuestArchSchema,
   ImageSourceSchema,
+  ImpIDSchema,
   LabelsSchema,
   NameSchema,
+  PortSchema,
   PrincipalIdSchema,
   ProjectNameSchema,
+  ServiceNameSchema,
   isProjectImpName,
 } from '@impz/api';
 import * as z from 'zod';
-import { CheckpointIdentitySchema } from '../../core/files/checkpoint-identity-schema';
-import { ServicePortsSchema } from '../../platform/db/service-ports-schema';
-import { FilteredGrantSchema } from '../../services/secrets-and-grants/grants/filtered-grant-schema';
-import { ScopedGrantSchema } from '../../services/secrets-and-grants/grants/scoped-grant-schema';
+import { FilteredGrantSchema } from './filtered-grant-schema';
 import { SavedImpIDSchema } from './saved-imp-id-schema';
+import { ScopedGrantSchema } from './scoped-grant-schema';
 import { TreePathSchema } from './tree-path-schema';
 
 // a manifest with no disk size comes from a release whose disks were all 32 GiB sparse files
 const LEGACY_DISK_BYTES = 32 * 1024 ** 3;
+const IdentitySchema = z.strictObject({ origin: ImpIDSchema, wasPending: z.boolean() }).readonly();
 
 const ManifestCheckpointSchema = z
   .object({
@@ -25,7 +27,11 @@ const ManifestCheckpointSchema = z
     createdAt: z.coerce.date(),
     disk: TreePathSchema,
 
-    identity: CheckpointIdentitySchema,
+    // one that can't be read counts as none
+    identity: z
+      .unknown()
+      .transform((value) => IdentitySchema.safeParse(value).data)
+      .optional(),
     diskBytes: z.int().positive().default(LEGACY_DISK_BYTES),
     usedBytes: z.int().nonnegative().optional(),
   })
@@ -78,7 +84,7 @@ const ManifestImpSchema = z
     owner: PrincipalIdSchema.nullable().default(null),
     project: ProjectNameSchema.nullable().default(null),
     labels: LabelsSchema.default({}),
-    servicePorts: ServicePortsSchema.default({}),
+    servicePorts: z.record(ServiceNameSchema, PortSchema).readonly().default({}),
     networks: z.array(z.string()).readonly().default([]),
 
     // a manifest from before these restores an imp with no limit, the default weight and no report

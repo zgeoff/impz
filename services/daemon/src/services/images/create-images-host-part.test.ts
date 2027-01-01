@@ -56,7 +56,7 @@ async function setupTest() {
     fetched,
     writeFiles,
     parse,
-    read: () => work.transactions.transact((trx) => part.read(trx)),
+    read: () => work.transact((trx) => part.read(trx)),
     restore: (images: readonly Json[]) => parse([...images]).restore(writeFiles),
     readFolder: async (name: string): Promise<string> => {
       const row = await readImageByName(harness.db, name);

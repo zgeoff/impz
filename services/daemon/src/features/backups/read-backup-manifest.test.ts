@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { exportImp } from '../../core/definition/export-imp';
+import { buildBackupPorts } from '../../impd/build-backup-ports';
 import type { ImageArtifactRecord } from '../../services/images/storage/create-image';
 import { buildMockCheckpointRecord } from '../../test-utils/imp-ops/build-mock-checkpoint-record';
 import { buildMockDefinition } from '../../test-utils/imps/build-mock-definition';
@@ -79,7 +80,17 @@ function setupTest() {
     },
   };
 
-  return { treePath, writeFile, image, saved, buildHost, archived };
+  const ports = buildBackupPorts({ dataDir: treePath, guestArch: 'arm64' });
+
+  return {
+    treePath,
+    writeFile,
+    image,
+    saved,
+    buildHost,
+    archived,
+    exportCopy: ports.copies.exportCopy,
+  };
 }
 
 test('it describes each imp, checkpoint and image whose files are up', () => {
@@ -106,6 +117,7 @@ test('it describes each imp, checkpoint and image whose files are up', () => {
     treePath: ctx.treePath,
     layout: BACKUP_TREE,
     buildDigestTag,
+    exportCopy: ctx.exportCopy,
     archived: new Map([
       ['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, checkpoints: [checkpoint] } }],
     ]),
@@ -200,6 +212,7 @@ test('it leaves out a checkpoint whose files are gone, and records that in the c
     treePath: ctx.treePath,
     layout: BACKUP_TREE,
     buildDigestTag,
+    exportCopy: ctx.exportCopy,
     archived: new Map([
       ['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, checkpoints: [checkpoint] } }],
     ]),
@@ -230,6 +243,7 @@ test('it records an imp whose image the host holds no copy of', () => {
     treePath: ctx.treePath,
     layout: BACKUP_TREE,
     buildDigestTag,
+    exportCopy: ctx.exportCopy,
     archived: new Map([
       ['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, image: undefined } }],
     ]),
@@ -267,6 +281,7 @@ test('it names an imp’s image by its files, not by a name that went to another
     treePath: ctx.treePath,
     layout: BACKUP_TREE,
     buildDigestTag,
+    exportCopy: ctx.exportCopy,
     archived: new Map([['imp-1', ctx.archived]]),
     host: ctx.buildHost([other, { ...ctx.saved, name: 'im-1' }]),
     excluded: [],
@@ -300,6 +315,7 @@ test('it links an imp to its own files, not to another image under the digest it
     treePath: ctx.treePath,
     layout: BACKUP_TREE,
     buildDigestTag,
+    exportCopy: ctx.exportCopy,
     archived: new Map([['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, image: own } }]]),
     host: ctx.buildHost([
       ctx.saved,
@@ -330,6 +346,7 @@ test('it links an imp to no image when its own is gone and its name went to anot
     treePath: ctx.treePath,
     layout: BACKUP_TREE,
     buildDigestTag,
+    exportCopy: ctx.exportCopy,
     archived: new Map([
       ['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, image: undefined } }],
     ]),
@@ -357,6 +374,7 @@ test('it links an imp to its image after the image was removed and then added ag
     treePath: ctx.treePath,
     layout: BACKUP_TREE,
     buildDigestTag,
+    exportCopy: ctx.exportCopy,
     archived: new Map([
       ['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, image: undefined } }],
     ]),

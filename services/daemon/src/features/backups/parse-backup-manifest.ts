@@ -2,9 +2,8 @@ import { NameSchema, ProjectNameSchema, isProjectImpName } from '@impz/api';
 import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type * as z from 'zod';
-import type { ImpCopy } from '../../core/definition/export-imp';
 import type { HostPart, SavedHostPart } from '../../core/definition/host-part';
-import { parseCopy } from '../../core/definition/parse-copy';
+import type { ImpCopy } from '../../core/definition/types';
 import { isRefused } from '../../core/tables/refused';
 import type { Json } from '../../core/tables/types';
 import { BackupError } from './backup-error';
@@ -26,7 +25,7 @@ import type {
 
 const VERSION = 2;
 
-interface ManifestDeps extends Pick<BackupPorts, 'buildDigestTag'> {
+interface ManifestDeps extends Pick<BackupPorts, 'buildDigestTag' | 'copies'> {
   readonly hostParts: BackupHostParts;
 }
 
@@ -57,13 +56,13 @@ export function parseBackupManifest(stored: unknown, deps: ManifestDeps): Restor
       );
     }
 
-    return { ...collectImps(manifest, hostParts), legacyDatabase: null };
+    return { ...collectImps(manifest, deps), legacyDatabase: null };
   }
 
   const legacy = requireValid(LegacyManifestSchema.safeParse(stored));
-  const manifest = toBackupManifest(legacy, deps.buildDigestTag);
+  const manifest = toBackupManifest(legacy, deps);
 
-  return { ...collectImps(manifest, hostParts), legacyDatabase: manifest.database };
+  return { ...collectImps(manifest, deps), legacyDatabase: manifest.database };
 }
 
 // Every part is read before a restore changes anything.
@@ -113,8 +112,9 @@ interface SavedImps {
 
 function collectImps(
   manifest: SavedImps,
-  hostParts: BackupHostParts,
+  deps: ManifestDeps,
 ): Omit<RestoreManifest, 'legacyDatabase'> {
+  const hostParts = deps.hostParts;
   const saved = manifest.hostParts[hostParts.images.name] ?? { value: [], files: [] };
   const images = requireReadablePart(hostParts.images, saved.value);
 
@@ -126,14 +126,18 @@ function collectImps(
         .filter(([name]) => name !== hostParts.images.name)
         .map(([name, part]) => [name, part.value]),
     ),
-    imps: manifest.imps.map((imp) => toRestorableImp(imp, images)),
+    imps: manifest.imps.map((imp) => toRestorableImp(deps, imp, images)),
     excluded: manifest.excluded,
     skipped: manifest.skipped,
   };
 }
 
-function toRestorableImp(saved: SavedImps['imps'][number], images: SavedImages): RestorableImp {
-  const copy = parseCopy('kept', { json: saved.copy });
+function toRestorableImp(
+  deps: ManifestDeps,
+  saved: SavedImps['imps'][number],
+  images: SavedImages,
+): RestorableImp {
+  const copy = deps.copies.parseCopy(saved.copy);
 
   if (isRefused(copy)) {
     throw new BackupError(

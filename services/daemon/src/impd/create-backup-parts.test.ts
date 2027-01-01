@@ -2,7 +2,6 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { runMigrationsTo } from '../platform/db/run-migrations';
 import { writeConsistentCopy } from '../platform/db/write-database-copy';
@@ -53,11 +52,11 @@ test('it migrates a copy from an older impd forward before it reads the copy', a
 
   await writeConsistentCopy(source, ctx.copyPath);
 
-  const copy = await openDatabaseFile(ctx.copyPath, Date.now);
+  const copy = await ctx.openCopy(ctx.copyPath);
 
-  onTestFinished(() => copy.destroy());
+  onTestFinished(() => copy.close());
 
-  const parts = await ctx.readCopiedParts(copy);
+  const parts = await copy.readParts();
 
   expect(parts).toStrictEqual({
     secrets: [
