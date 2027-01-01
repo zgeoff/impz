@@ -26,12 +26,12 @@ const ACTION_LABELS: Readonly<Record<LifecycleAction, string>> = {
   stop: 'Stop',
 };
 
-const ACTIONS_BY_STATE: Readonly<Record<Imp['state'], readonly LifecycleAction[]>> = {
-  running: ['sleep', 'stop'],
-  sleeping: ['wake', 'stop'],
-  stopped: ['start'],
-  error: ['restart', 'stop'],
-  creating: [],
+const START_BY_STATE: Readonly<Record<Imp['state'], LifecycleAction>> = {
+  creating: 'start',
+  running: 'start',
+  sleeping: 'wake',
+  stopped: 'start',
+  error: 'restart',
 };
 
 const RUN_ACTION: Readonly<
@@ -56,7 +56,14 @@ export function ImpActions(props: ImpActionsProps) {
     onSettled: refresh,
   });
 
-  const buttons = ACTIONS_BY_STATE[props.imp.state].map((action) => (
+  const allowed = props.imp.allowedActions ?? [];
+
+  const lifecycleActions = [
+    ...(allowed.includes('start') ? [START_BY_STATE[props.imp.state]] : []),
+    ...(['sleep', 'stop'] as const).filter((action) => allowed.includes(action)),
+  ];
+
+  const buttons = lifecycleActions.map((action) => (
     <Button
       key={action}
       disabled={lifecycle.isPending}
@@ -71,20 +78,22 @@ export function ImpActions(props: ImpActionsProps) {
   return (
     <div className={styles['actions']}>
       {buttons}
-      {props.imp.state !== 'creating' && (
+      {allowed.includes('use') && (
         <Link className={styles['link']} to="/imps/$id/console" params={{ id }}>
           Console
         </Link>
       )}
-      <Button
-        tone="danger"
-        disabled={lifecycle.isPending}
-        onClick={() => {
-          setConfirmDestroy(true);
-        }}
-      >
-        Destroy
-      </Button>
+      {allowed.includes('remove') && (
+        <Button
+          tone="danger"
+          disabled={lifecycle.isPending}
+          onClick={() => {
+            setConfirmDestroy(true);
+          }}
+        >
+          Destroy
+        </Button>
+      )}
       <ErrorText error={lifecycle.error} />
       <ConfirmDialog
         open={confirmDestroy}

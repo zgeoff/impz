@@ -17,8 +17,16 @@ const OutdatedPartSchema = z.enum(['firecracker', 'kernel', 'agent', 'impd', 'ip
 
 export type OutdatedPart = z.infer<typeof OutdatedPartSchema>;
 
+const ImpActionSchema = z.enum(['use', 'start', 'sleep', 'stop', 'update', 'copy', 'remove']);
+
+export type ImpAction = z.infer<typeof ImpActionSchema>;
+
 const ImpFieldsBeforeSessions = {
   canExec: z.boolean().optional(),
+
+  // what the caller may ask of the imp now; absent where an imp is shown to no caller, as in an
+  // event
+  allowedActions: z.array(ImpActionSchema).readonly().optional(),
   missing: z.array(z.string()).readonly().optional(),
   id: z.string(),
   name: NameSchema,

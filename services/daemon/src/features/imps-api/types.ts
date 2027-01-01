@@ -9,6 +9,7 @@ import type {
 import type { Clock } from '@zgeoff/std';
 import type * as z from 'zod';
 import type { Call, HostCall, PartCaller, Sight } from '../../api/types';
+import type { Refused } from '../../core/tables/refused';
 import type { Imp } from '../../core/write-imp/imp';
 
 type Procedures = (typeof publicParts)['imps-api']['procedures']['imps'];
@@ -112,6 +113,10 @@ export interface URLDeps extends Pick<BaseViewDeps, 'findPort' | 'formatLocalURL
 export interface ImpViewDeps {
   readonly readBaseViews: (imps: readonly SeenImp[]) => Promise<ImpView[]>;
   readonly readViewImps: (ids: readonly string[]) => Promise<readonly Imp[]>;
+
+  // The refusal of an imp whose work failed halfway and waits for an impd that can finish it. It is
+  // null for any other imp.
+  readonly readParked: (impID: string) => Refused | null;
 
   // adds the fields of the other parts; null when no part has any
   readonly readFields:

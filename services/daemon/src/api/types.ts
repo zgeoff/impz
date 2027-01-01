@@ -86,15 +86,15 @@ export interface Caller {
   readonly ended: AbortSignal;
 }
 
+// What a caller wants of an imp. `copy` is a fork or a move of it, which asks for more than
+// `manage`: the secrets that the caller may grant must not leave with the copy.
+export type ImpNeed = 'read' | 'exec' | 'manage' | 'copy';
+
 // Only a checked call or a caller view carries decisions. An in-process request still
 // goes through the credential check before a handler can use them.
 export interface PartCaller extends Caller {
   readonly access: {
-    readonly decideImp: (
-      target: ImpAttributes,
-      scope: 'read' | 'exec',
-      nowMs: number,
-    ) => Refused | null;
+    readonly decideImp: (target: ImpAttributes, need: ImpNeed, nowMs: number) => Refused | null;
     readonly canSee: (
       target: ImpAttributes & { readonly isHidden: boolean },
       nowMs: number,

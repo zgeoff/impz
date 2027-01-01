@@ -16,7 +16,7 @@ import tableStyles from '../table/table.module.css';
 import styles from './checkpoints-panel.module.css';
 
 interface CheckpointsPanelProps {
-  readonly imp: Pick<Imp, 'id' | 'name' | 'project'>;
+  readonly imp: Pick<Imp, 'id' | 'name' | 'project' | 'allowedActions'>;
   readonly nowMs: number;
 }
 
@@ -28,6 +28,10 @@ export function CheckpointsPanel(props: CheckpointsPanelProps) {
   const impd = useImpd();
   const refresh = useRefresh();
   const [pending, setPending] = useState<Pending>({ kind: 'none' });
+  const allowed = props.imp.allowedActions ?? [];
+
+  // a call on a checkpoint of an imp asks for the same right as a change of the imp
+  const canUpdate = allowed.includes('update');
 
   const checkpoints = useQuery({
     ...impd.query.checkpoints.list.queryOptions({ input: { name: props.imp.id } }),
@@ -49,22 +53,24 @@ export function CheckpointsPanel(props: CheckpointsPanelProps) {
   return (
     <section className={styles['panel']}>
       <h2>Checkpoints</h2>
-      <form
-        className={styles['create']}
-        onSubmit={(event) => {
-          event.preventDefault();
+      {canUpdate && (
+        <form
+          className={styles['create']}
+          onSubmit={(event) => {
+            event.preventDefault();
 
-          const form = event.currentTarget;
+            const form = event.currentTarget;
 
-          create.mutate(readText(new FormData(form), 'label'));
-          form.reset();
-        }}
-      >
-        <input name="label" placeholder="label (optional)" maxLength={64} aria-label="Label" />
-        <Button type="submit" disabled={create.isPending}>
-          {create.isPending ? 'Checkpointing…' : 'Checkpoint now'}
-        </Button>
-      </form>
+            create.mutate(readText(new FormData(form), 'label'));
+            form.reset();
+          }}
+        >
+          <input name="label" placeholder="label (optional)" maxLength={64} aria-label="Label" />
+          <Button type="submit" disabled={create.isPending}>
+            {create.isPending ? 'Checkpointing…' : 'Checkpoint now'}
+          </Button>
+        </form>
+      )}
       <ErrorText error={create.error ?? checkpoints.error} />
       {checkpoints.data !== undefined && checkpoints.data.length === 0 && (
         <p className={styles['empty']}>No checkpoints yet.</p>
@@ -88,28 +94,34 @@ export function CheckpointsPanel(props: CheckpointsPanelProps) {
                   {checkpoint.sizeBytes === undefined ? '' : formatBytes(checkpoint.sizeBytes)}
                 </td>
                 <td className={tableStyles['actions']}>
-                  <Button
-                    onClick={() => {
-                      setPending({ kind: 'restore', checkpoint });
-                    }}
-                  >
-                    Restore
-                  </Button>
-                  <Button
-                    onClick={() => {
-                      setPending({ kind: 'fork', checkpoint });
-                    }}
-                  >
-                    Fork
-                  </Button>
-                  <Button
-                    tone="danger"
-                    onClick={() => {
-                      setPending({ kind: 'delete', checkpoint });
-                    }}
-                  >
-                    Delete
-                  </Button>
+                  {canUpdate && (
+                    <Button
+                      onClick={() => {
+                        setPending({ kind: 'restore', checkpoint });
+                      }}
+                    >
+                      Restore
+                    </Button>
+                  )}
+                  {allowed.includes('copy') && (
+                    <Button
+                      onClick={() => {
+                        setPending({ kind: 'fork', checkpoint });
+                      }}
+                    >
+                      Fork
+                    </Button>
+                  )}
+                  {canUpdate && (
+                    <Button
+                      tone="danger"
+                      onClick={() => {
+                        setPending({ kind: 'delete', checkpoint });
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  )}
                 </td>
               </tr>
             ))}

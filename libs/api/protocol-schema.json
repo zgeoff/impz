@@ -377,6 +377,22 @@
             "canExec": {
               "type": "boolean"
             },
+            "allowedActions": {
+              "readOnly": true,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "use",
+                  "start",
+                  "sleep",
+                  "stop",
+                  "update",
+                  "copy",
+                  "remove"
+                ]
+              }
+            },
             "missing": {
               "readOnly": true,
               "type": "array",
@@ -960,6 +976,22 @@
         "properties": {
           "canExec": {
             "type": "boolean"
+          },
+          "allowedActions": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "use",
+                "start",
+                "sleep",
+                "stop",
+                "update",
+                "copy",
+                "remove"
+              ]
+            }
           },
           "missing": {
             "readOnly": true,
@@ -1568,6 +1600,22 @@
           "canExec": {
             "type": "boolean"
           },
+          "allowedActions": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "use",
+                "start",
+                "sleep",
+                "stop",
+                "update",
+                "copy",
+                "remove"
+              ]
+            }
+          },
           "missing": {
             "readOnly": true,
             "type": "array",
@@ -2153,6 +2201,22 @@
         "properties": {
           "canExec": {
             "type": "boolean"
+          },
+          "allowedActions": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "use",
+                "start",
+                "sleep",
+                "stop",
+                "update",
+                "copy",
+                "remove"
+              ]
+            }
           },
           "missing": {
             "readOnly": true,
@@ -2740,6 +2804,22 @@
           "canExec": {
             "type": "boolean"
           },
+          "allowedActions": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "use",
+                "start",
+                "sleep",
+                "stop",
+                "update",
+                "copy",
+                "remove"
+              ]
+            }
+          },
           "missing": {
             "readOnly": true,
             "type": "array",
@@ -3325,6 +3405,22 @@
         "properties": {
           "canExec": {
             "type": "boolean"
+          },
+          "allowedActions": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "use",
+                "start",
+                "sleep",
+                "stop",
+                "update",
+                "copy",
+                "remove"
+              ]
+            }
           },
           "missing": {
             "readOnly": true,
@@ -3914,6 +4010,22 @@
         "properties": {
           "canExec": {
             "type": "boolean"
+          },
+          "allowedActions": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "use",
+                "start",
+                "sleep",
+                "stop",
+                "update",
+                "copy",
+                "remove"
+              ]
+            }
           },
           "missing": {
             "readOnly": true,
@@ -4653,6 +4765,22 @@
           "canExec": {
             "type": "boolean"
           },
+          "allowedActions": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "use",
+                "start",
+                "sleep",
+                "stop",
+                "update",
+                "copy",
+                "remove"
+              ]
+            }
+          },
           "missing": {
             "readOnly": true,
             "type": "array",
@@ -5265,6 +5393,22 @@
         "properties": {
           "canExec": {
             "type": "boolean"
+          },
+          "allowedActions": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "use",
+                "start",
+                "sleep",
+                "stop",
+                "update",
+                "copy",
+                "remove"
+              ]
+            }
           },
           "missing": {
             "readOnly": true,
@@ -5883,6 +6027,22 @@
         "properties": {
           "canExec": {
             "type": "boolean"
+          },
+          "allowedActions": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "use",
+                "start",
+                "sleep",
+                "stop",
+                "update",
+                "copy",
+                "remove"
+              ]
+            }
           },
           "missing": {
             "readOnly": true,
@@ -6666,6 +6826,22 @@
         "properties": {
           "canExec": {
             "type": "boolean"
+          },
+          "allowedActions": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "use",
+                "start",
+                "sleep",
+                "stop",
+                "update",
+                "copy",
+                "remove"
+              ]
+            }
           },
           "missing": {
             "readOnly": true,
@@ -8969,6 +9145,22 @@
           "canExec": {
             "type": "boolean"
           },
+          "allowedActions": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "use",
+                "start",
+                "sleep",
+                "stop",
+                "update",
+                "copy",
+                "remove"
+              ]
+            }
+          },
           "missing": {
             "readOnly": true,
             "type": "array",
@@ -9964,6 +10156,22 @@
               "properties": {
                 "canExec": {
                   "type": "boolean"
+                },
+                "allowedActions": {
+                  "readOnly": true,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "use",
+                      "start",
+                      "sleep",
+                      "stop",
+                      "update",
+                      "copy",
+                      "remove"
+                    ]
+                  }
                 },
                 "missing": {
                   "readOnly": true,
@@ -14409,6 +14617,22 @@
                 "canExec": {
                   "type": "boolean"
                 },
+                "allowedActions": {
+                  "readOnly": true,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "use",
+                      "start",
+                      "sleep",
+                      "stop",
+                      "update",
+                      "copy",
+                      "remove"
+                    ]
+                  }
+                },
                 "missing": {
                   "readOnly": true,
                   "type": "array",
@@ -15055,6 +15279,22 @@
                   "canExec": {
                     "type": "boolean"
                   },
+                  "allowedActions": {
+                    "readOnly": true,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "use",
+                        "start",
+                        "sleep",
+                        "stop",
+                        "update",
+                        "copy",
+                        "remove"
+                      ]
+                    }
+                  },
                   "missing": {
                     "readOnly": true,
                     "type": "array",
@@ -15675,6 +15915,22 @@
                 "properties": {
                   "canExec": {
                     "type": "boolean"
+                  },
+                  "allowedActions": {
+                    "readOnly": true,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "use",
+                        "start",
+                        "sleep",
+                        "stop",
+                        "update",
+                        "copy",
+                        "remove"
+                      ]
+                    }
                   },
                   "missing": {
                     "readOnly": true,
@@ -16462,6 +16718,22 @@
                 "properties": {
                   "canExec": {
                     "type": "boolean"
+                  },
+                  "allowedActions": {
+                    "readOnly": true,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "use",
+                        "start",
+                        "sleep",
+                        "stop",
+                        "update",
+                        "copy",
+                        "remove"
+                      ]
+                    }
                   },
                   "missing": {
                     "readOnly": true,
@@ -17555,6 +17827,22 @@
                         "canExec": {
                           "type": "boolean"
                         },
+                        "allowedActions": {
+                          "readOnly": true,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "use",
+                              "start",
+                              "sleep",
+                              "stop",
+                              "update",
+                              "copy",
+                              "remove"
+                            ]
+                          }
+                        },
                         "missing": {
                           "readOnly": true,
                           "type": "array",
@@ -18175,6 +18463,22 @@
                       "properties": {
                         "canExec": {
                           "type": "boolean"
+                        },
+                        "allowedActions": {
+                          "readOnly": true,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "use",
+                              "start",
+                              "sleep",
+                              "stop",
+                              "update",
+                              "copy",
+                              "remove"
+                            ]
+                          }
                         },
                         "missing": {
                           "readOnly": true,
@@ -18962,6 +19266,22 @@
                       "properties": {
                         "canExec": {
                           "type": "boolean"
+                        },
+                        "allowedActions": {
+                          "readOnly": true,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "use",
+                              "start",
+                              "sleep",
+                              "stop",
+                              "update",
+                              "copy",
+                              "remove"
+                            ]
+                          }
                         },
                         "missing": {
                           "readOnly": true,
