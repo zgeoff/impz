@@ -853,7 +853,9 @@ test('#create places a project imp under --place on a host that holds the bare n
 
   const created = await box.client.imps.get({ name: 'shop/web' });
 
-  expect({ ...placed, stdout: placed.stdout.split(/\s+/u).slice(14, 17) }).toStrictEqual({
+  const row = placed.stdout.split('\n')[1]?.split(/\s+/u).slice(0, 3);
+
+  expect({ ...placed, stdout: row }).toStrictEqual({
     stdout: ['shop/web', 'running', 'base'],
     stderr: 'impz: placing on box\n',
     code: 0,
