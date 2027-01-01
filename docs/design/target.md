@@ -40,14 +40,14 @@ flowchart TB
 
 When a design fails a test twice, stop work on it. Record the failure, and take it to the owner.
 
-| Claim                                                         | It passes when                                                                                                                                                                                                                                |
-| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The core runs an imp's whole life without knowing any feature | a move between hosts works through the core's operations, and no core file names a feature or branches for one                                                                                                                                |
-| Every change to an imp's life survives a crash                | impd is killed before and after each stored write of a checkpoint restore, and after each restart the imp matches its record, and the restore has finished, undone itself or reported its failure                                             |
-| A feature stays in its folder                                 | ~~three agents that know only the repo each make a different change to a feature, and outside its folder touch only the feature list and generated files~~ The owner dropped this on 1 January 2027, to finish the rebuild and try it in use. |
-| A controller and a plugin need only the public API            | a sketch of each type-checks against the published client, with no import from impd and no hook inside it                                                                                                                                     |
-| An imp still wakes in about a tenth of a second               | the median wake on real Firecracker is at most 10% slower than on `v9.0.0-rc.16`, on the same host                                                                                                                                            |
-| The redesign ships as one release                             | hosts upgraded one right after the other from `v9.0.0-rc.16`, the last release before it, each keep a running, a sleeping and a stopped imp, with their checkpoints                                                                           |
+| Claim                                                         | It passes when                                                                                                                                                                                                                                      |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The core runs an imp's whole life without knowing any feature | a move between hosts works through the core's operations, and no core file names a feature or branches for one                                                                                                                                      |
+| Every change to an imp's life survives a crash                | impd is killed before and after each stored write of a checkpoint restore, and after each restart the imp matches its record, and the restore has finished, undone itself or reported its failure                                                   |
+| A feature stays in its folder                                 | ~~three agents that know only the repo each make a different change to a feature, and outside its folder touch only the feature list and generated files~~ The owner dropped this trial on 1 January 2027, to finish the rebuild and try it in use. |
+| A controller and a plugin need only the public API            | a sketch of each type-checks against the published client, with no import from impd and no hook inside it                                                                                                                                           |
+| An imp still wakes in about a tenth of a second               | the median wake on real Firecracker is at most 10% slower than on `v9.0.0-rc.16`, on the same host                                                                                                                                                  |
+| The redesign ships as one release                             | hosts upgraded one right after the other from `v9.0.0-rc.16`, the last release before it, each keep a running, a sleeping and a stopped imp, with their checkpoints                                                                                 |
 
 ## Decisions
 
@@ -81,7 +81,7 @@ Take these in order. The first one that settles the question wins.
 ## Done when
 
 - each feature that impd has today has a sketch against the core, and none needs a rule broken
-- each claim has passed its test, or its failure is recorded
+- each claim has passed its test, or its failure is recorded, or the owner has dropped the test
 - each core page has a "Done when" list that a builder can tick
 - the tracking issue orders the work, and the plan says what each piece waits for
 - a reader who saw only these pages finds no contradiction between them
