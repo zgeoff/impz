@@ -10,14 +10,10 @@ import { buildWorkCaller } from '../../write-imp/build-work-caller';
 import type { createGrowOperation } from './create-grow-operation';
 import { fitGuestDisk } from './fit-guest-disk';
 import { fitHostDisk } from './fit-host-disk';
-import type { StoppedDiskFit } from './types';
-
-type GrowOperation = ReturnType<typeof createGrowOperation>;
-
-type GrowCalls = Parameters<GrowOperation['start']>[3];
+import type { GrowCalls, StoppedDiskFit } from './types';
 
 interface ResizeDeps extends StoppedDiskFit, Omit<GrowCalls, 'fitGuest' | 'fitHost'> {
-  readonly grows: GrowOperation;
+  readonly grows: ReturnType<typeof createGrowOperation>;
   readonly turns: Pick<ImpTurns, 'withImp'>;
   readonly requireCheck: RequireCheck;
   readonly diskBudget: { readonly requireRoom: (bytes: number) => Promise<void> };
@@ -62,7 +58,6 @@ export function createResizes(deps: ResizeDeps): Resizes {
 
 const MIB = 1024 * 1024;
 
-// Refuses a size that the imp's disk can't take now
 function getTargetBytes(imp: ImpRecord, diskMib: number): number {
   if (imp.state === 'creating') {
     throw buildInvalidStateError(imp.state, ['running', 'sleeping', 'stopped', 'error'], 'resize');

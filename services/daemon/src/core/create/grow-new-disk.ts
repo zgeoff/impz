@@ -21,13 +21,13 @@ export async function growNewDisk(
 
   const cloneBytes = await sizing.disk.readDiskBytes(id);
 
+  invariant(cloneBytes !== null, `the new disk of imp ${imp.id} is missing`);
+
   await sizing.disk.growDisk(id, size.diskBytes ?? 0);
 
   const sizedBytes = await sizing.disk.readDiskBytes(id);
 
-  if (cloneBytes === null || sizedBytes === null) {
-    throw new Error(`the disk of ${imp.id} disappeared while it was sized`);
-  }
+  invariant(sizedBytes !== null, `the disk of imp ${imp.id} went while it was sized`);
 
   if (sizedBytes > cloneBytes) {
     await sizing.fitFilesystem(imp);

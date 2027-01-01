@@ -1,17 +1,14 @@
 import { defineOperation, queueOperation, readOperation } from '@impz/durable';
-import type { OperationIdSource, OperationRunner } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { readImpById } from '../../../platform/db/list-imps';
-import type { ImpDatabase } from '../../../platform/db/open-database';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
 import { ImpdError, isImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { DiskOperations } from '../../drivers/disk/types';
 import { GROW_KIND, GROW_RECOVERY } from '../../events/constants';
 import { formatOperationPrincipal } from '../../events/format-operation-principal';
 import type { ObservedImpFact } from '../../state/types';
@@ -21,6 +18,7 @@ import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
 import type { WorkCaller } from '../../write-imp/ask';
 import { EMPTY_DISK, MISSING_DISK } from './measure-imp-disk';
+import type { GrowCalls } from './types';
 
 export { GROW_KIND, GROW_RECOVERY } from '../../events/constants';
 
@@ -34,18 +32,6 @@ const FitError = z.strictObject({
   code: z.enum(['AGENT_OUTDATED', 'INTERNAL_SERVER_ERROR']),
   message: z.string(),
 });
-
-type Runner = Pick<OperationRunner<ImpTransaction>, 'run' | 'readParked'>;
-
-interface GrowCalls {
-  readonly ids: OperationIdSource;
-  readonly findRunner: () => Runner;
-  readonly db: ImpDatabase;
-  readonly disk: Pick<DiskOperations, 'readDiskBytes' | 'growDisk'>;
-  readonly fitGuest: (imp: HeldRecord) => Promise<void>;
-  readonly waitForWriter: (id: string) => Promise<void>;
-  readonly fitHost: (imp: HeldRecord) => Promise<boolean | 'skipped'>;
-}
 
 interface GrowTurn {
   readonly imp: HeldRecord;
