@@ -149,7 +149,9 @@ test('it creates, sleeps, wakes, stops, starts, restores and removes an imp with
   const started = await ctx.client.imps.get({ name: imp.name });
 
   // no feature serves a checkpoint here, so the test asks the core for the copy and the restore
-  await ctx.imps.withImp({ kind: 'name', name: imp.name }, async (held) => {
+  const target = { kind: 'name' as const, name: imp.name };
+
+  await ctx.imps.withImp(target, async (held) => {
     await ctx.impd.backupWork.captureDisk(held, {
       id: 'orchard-disk',
       kind: 'template',
@@ -163,7 +165,7 @@ test('it creates, sleeps, wakes, stops, starts, restores and removes an imp with
 
     invariant(copy, 'the core kept no copy of the disk');
 
-    await ctx.impd.governed.creates.startRestore(held, copy, undefined);
+    await ctx.impd.governed.creates.startRestore(held, copy, target);
   });
 
   const restored = await ctx.client.imps.get({ name: imp.name });

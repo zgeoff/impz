@@ -29,10 +29,11 @@ import { buildRecoveryTurn } from '../../core/turns/build-recovery-turn';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
+import type { CheckedTarget, WorkCaller } from '../../core/write-imp/ask';
+import { buildWorkCaller } from '../../core/write-imp/build-work-caller';
 import type { Claim, ClaimToken } from '../../core/write-imp/claim';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpById } from '../../platform/db/list-imps';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import { withImpSavepoint, withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -48,7 +49,7 @@ export interface ImpCreates {
   readonly startGrow: (
     imp: HeldRecord,
     targetBytes: number,
-    caller: ImpTarget['caller'],
+    caller: WorkCaller | undefined,
   ) => Promise<ImpRecord>;
   readonly startRestart: (imp: HeldRecord) => Promise<void>;
   readonly startRestore: (
@@ -58,7 +59,7 @@ export interface ImpCreates {
       storageKey: string;
       identity?: Readonly<{ origin: string; wasPending: boolean }> | undefined;
     }>,
-    caller: ImpTarget['caller'],
+    target: CheckedTarget,
   ) => Promise<ImpRecord>;
 
   readonly startCreate: ImpCreation<CreateImpInput>['startCreate'];
@@ -404,10 +405,11 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
       await runRestart(imp, queued.id, queued.guard);
     },
-    startRestore: async (imp, checkpoint, caller) => {
+    startRestore: async (imp, checkpoint, target) => {
       invariant(imp.state !== 'creating');
 
       const identity = checkpoint.identity;
+      const caller = buildWorkCaller(context, target, imp);
 
       const input = {
         params: {
@@ -425,7 +427,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
       const finish = await prepareRestart(imp);
 
       const queued = await withImpTransaction(context.db, async (trx, now) => {
-        await caller?.requireLive(trx, now);
+        await caller?.requireAllowed(trx);
 
         return queueOperation(
           trx,

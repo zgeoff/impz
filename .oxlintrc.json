@@ -331,7 +331,7 @@
             "services/daemon/src/core/write-imp/claim.ts"
           ],
           "daemon-target-check": [
-            "services/daemon/src/core/write-imp/{ask,require-target-caller}.ts"
+            "services/daemon/src/core/write-imp/{ask,build-work-caller,require-target-caller}.ts"
           ],
           // the imp as an update leaves it, which the access check and the write both read
           "daemon-imp-change": ["services/daemon/src/core/write-imp/resolve-imp-becomes.ts"],
@@ -1208,7 +1208,8 @@
               "daemon-platform",
               "daemon-stop-input",
               "daemon-state-input",
-              "daemon-claim-contract"
+              "daemon-claim-contract",
+              "daemon-target-check"
             ],
             "reason": "A stored stop commits its state and the participating features’ rows with the final step. Inject the VM calls."
           },
@@ -1224,7 +1225,8 @@
               "daemon-state-writer",
               "daemon-core-restart",
               "daemon-core-restore",
-              "daemon-disk-contract"
+              "daemon-disk-contract",
+              "daemon-target-check"
             ],
             "reason": "Inject the host operations for removal at the composition root."
           },
@@ -1240,7 +1242,8 @@
               "daemon-driver-types",
               "daemon-held-record",
               "daemon-stop-input",
-              "daemon-state-input"
+              "daemon-state-input",
+              "daemon-target-check"
             ],
             "reason": "Pass disk and VM calls to growth under its imp turn."
           },

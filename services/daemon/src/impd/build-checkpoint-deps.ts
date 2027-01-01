@@ -6,7 +6,6 @@ import type { openTableCore } from '../core/tables/open-table-core';
 import type { HeldRecord } from '../core/turns/types';
 import type { CheckedTarget } from '../core/write-imp/ask';
 import type { ImpDatabase } from '../platform/db/open-database';
-import type { TargetCaller } from '../platform/db/read-imp-by-target';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { buildTargetCaller } from '../services/access/build-target-caller';
 import type { StorageBackend } from '../vm/storage/storage-backend';
@@ -36,7 +35,7 @@ interface CheckpointHost {
   readonly startRestore: (
     imp: HeldRecord,
     source: RestoreSource,
-    caller: TargetCaller,
+    target: CheckedTarget,
   ) => Promise<unknown>;
   readonly storage: Pick<StorageBackend, 'readPartState'>;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom'>;
@@ -62,11 +61,18 @@ export function buildCheckpointDeps(
       }),
     writeImp: core.imps.writeImp,
     files: host.files,
-    withImp: (call, work) =>
-      host.withImp({ kind: 'resolved', imp: call.imp, by: call.by }, (held) => {
-        const principal = call.caller.principal;
+    withImp: (call, work) => {
+      const principal = call.caller.principal;
 
-        return work({
+      const target = {
+        kind: 'resolved' as const,
+        imp: call.imp,
+        caller: buildTargetCaller(principal),
+        by: call.by,
+      };
+
+      return host.withImp(target, (held) =>
+        work({
           imp: { ...held, vmID: held.vmId },
           capture: async (request) => {
             await host.captureDisk(held, {
@@ -77,10 +83,11 @@ export function buildCheckpointDeps(
             });
           },
           restore: async (checkpoint) => {
-            await host.startRestore(held, checkpoint, buildTargetCaller(principal));
+            await host.startRestore(held, checkpoint, target);
           },
-        });
-      }),
+        }),
+      );
+    },
     readDiskState: (storageKey) => host.storage.readPartState(storageKey, 'disk'),
     requireRoom: () => host.diskBudget.requireRoom(0),
     runRetention: () => host.readRetention()(),
