@@ -230,7 +230,7 @@ export function createMemoryCapture(deps: Readonly<MemoryCaptureDeps>): MemoryCa
 
       // before the lift, so a failure at any point gives the limit back to a guest that still runs
       await work.writeUndo({ oomKills });
-      await vms.liftLimits(params);
+      await vms.liftLimits(params, true);
 
       const stageKey = buildSleepStageKey(params.impId, work.operationID);
 
@@ -287,7 +287,7 @@ export function createMemoryCapture(deps: Readonly<MemoryCaptureDeps>): MemoryCa
         throw new Error(`imp ${params.impId} did not resume after its memory was written`);
       }
 
-      await vms.applyLimit(params);
+      await vms.applyLimit(params, true);
 
       timer.setMark('resume');
 
@@ -313,7 +313,7 @@ export function createMemoryCapture(deps: Readonly<MemoryCaptureDeps>): MemoryCa
       const phase = await vms.inspect(params.vmId);
 
       if (phase !== 'gone') {
-        await vms.applyLimit(params);
+        await vms.applyLimit(params, live.has(params.impId));
 
         return;
       }
@@ -361,28 +361,30 @@ export function createMemoryCapture(deps: Readonly<MemoryCaptureDeps>): MemoryCa
       await deps.storage.removeArtifact(buildSleepStageKey(params.impId, work.operationID));
       await deps.storage.removeArtifact(buildStagedArtifactId('sleep', work.operationID));
     },
-    runLive: (handle, placement, run) => {
+    runLive: async (handle, placement, run) => {
       const vms = deps.findVMs();
+      const vmID = handle.vmId;
+      const held: LiveGuest = { timer: createMarks(), hasSnapshotBegun: false, survivor: null };
 
-      return vms.runForCaller({ ...placement, vmId: handle.vmId }, async () => {
-        const held: LiveGuest = { timer: createMarks(), hasSnapshotBegun: false, survivor: null };
+      // throws for a VM with no process, before the capture is stored
+      vms.requireProcess(vmID);
+      vms.setupCgroup({ ...placement, vmId: vmID });
+      live.set(placement.impId, held);
 
-        live.set(placement.impId, held);
+      try {
+        return await run();
+      } catch (error) {
+        // whichever way the capture ended, a VM that would not stop keeps its imp's disk
+        throw held.survivor ?? error;
+      } finally {
+        live.delete(placement.impId);
+        vms.forgetCgroup(vmID);
 
-        try {
-          return await run();
-        } catch (error) {
-          // whichever way the capture ended, a VM that would not stop keeps its imp's disk
-          throw held.survivor ?? error;
-        } finally {
-          live.delete(placement.impId);
-
-          // the reset comes whether or not the capture went on, and the guest runs on after both
-          if (held.hasSnapshotBegun) {
-            vms.closeStreams(handle.vmId);
-          }
+        // the reset comes whether or not the capture went on, and the guest runs on after both
+        if (held.hasSnapshotBegun) {
+          vms.closeStreams(vmID);
         }
-      });
+      }
     },
   };
 }

@@ -115,6 +115,9 @@ export function createTestVmRuntime(options: Readonly<SetupOptions> = {}) {
   const groups = createGroupIndex(dataDir);
   const limits: string[] = [];
 
+  // the cgroups that the core has the driver make and forget
+  const cgroupCalls: string[] = [];
+
   // a cgroup that the stub's spawned VM can write its pid to
   const baseCgroups = options.cgroups ?? buildStubCpuCgroups().cgroups;
 
@@ -296,7 +299,7 @@ export function createTestVmRuntime(options: Readonly<SetupOptions> = {}) {
       ...loads.definitions,
     ]);
 
-    built.vms = createVmRuntime({
+    const vms = createVmRuntime({
       createDriver: (deps) =>
         createVmDriver(deps, () => Promise.reject(new Error('this test builds no template'))),
       clock: systemClock,
@@ -311,6 +314,8 @@ export function createTestVmRuntime(options: Readonly<SetupOptions> = {}) {
       stateWaitMs: 300,
       hasMemoryCapture: false,
     });
+
+    built.vms = recordCgroupCalls(vms, cgroupCalls);
 
     // a wake commits its imp's row, so the imp that it names exists and sleeps
     const wakeVM: MemoryLoads['wakeVM'] = async (request) => {
@@ -500,10 +505,46 @@ export function createTestVmRuntime(options: Readonly<SetupOptions> = {}) {
     createImpDir,
     findPaths,
     limits,
+    cgroupCalls,
     groups,
     directoryPath: dataDir,
     logPath: join(dataDir, 'calls.log'),
     placement,
     ownedByImpd: { uid: IMPD_USER.uid, cgroup: null },
+  };
+}
+
+function recordCgroupCalls(vms: VmDriver, calls: string[]): VmDriver {
+  return {
+    ...vms,
+    boots: {
+      ...vms.boots,
+      setupCgroup: (placement) => {
+        calls.push(`set up ${placement.impId}`);
+        vms.boots.setupCgroup(placement);
+      },
+      forgetCgroup: (impID) => {
+        calls.push(`forget ${impID}`);
+        vms.boots.forgetCgroup(impID);
+      },
+    },
+    wakes: {
+      ...vms.wakes,
+      forgetCgroup: (vmID) => {
+        calls.push(`forget ${vmID}`);
+        vms.wakes.forgetCgroup(vmID);
+      },
+    },
+    sleeps: {
+      ...vms.sleeps,
+      setupCgroup: (vm) => {
+        calls.push(`set up ${vm.vmId}`);
+        vms.sleeps.setupCgroup(vm);
+      },
+      forgetCgroup: (vmID) => {
+        calls.push(`forget ${vmID}`);
+        vms.sleeps.forgetCgroup(vmID);
+      },
+    },
   };
 }

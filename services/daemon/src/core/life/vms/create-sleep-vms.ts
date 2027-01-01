@@ -9,12 +9,8 @@ interface SleepVMsDependencies {
 }
 
 export function createSleepVMs(deps: Readonly<SleepVMsDependencies>): () => SleepVMs {
-  // The VMs of the sleeps whose caller waits, whose memory limit already allows what the guest
-  // holds. The steps of a sleep that a restart cut size it again.
-  const sized = new Set<string>();
-
-  const sizeLimit = async (vm: Parameters<SleepVMs['applyLimit']>[0]): Promise<void> => {
-    if (!sized.has(vm.vmId)) {
+  const sizeLimit = async (...[vm, isLive]: Parameters<SleepVMs['applyLimit']>): Promise<void> => {
+    if (!isLive) {
       await deps.findCalls().limitGuestMemory(vm.impId, vm.vmId, vm.pluggedMib ?? undefined);
     }
   };
@@ -27,26 +23,13 @@ export function createSleepVMs(deps: Readonly<SleepVMsDependencies>): () => Slee
 
     return {
       ...sleeps,
-      runForCaller: async (vm, run) => {
-        const pid = sleeps.requireProcess(vm.vmId);
-
-        sleeps.setupCgroup(vm);
-        sized.add(vm.vmId);
-
-        try {
-          return await run(pid);
-        } finally {
-          sized.delete(vm.vmId);
-          sleeps.forgetCgroup(vm.vmId);
-        }
-      },
-      liftLimits: async (vm) => {
-        await sizeLimit(vm);
+      liftLimits: async (vm, isLive) => {
+        await sizeLimit(vm, isLive);
 
         sleeps.liftLimits(vm);
       },
-      applyLimit: async (vm) => {
-        await sizeLimit(vm);
+      applyLimit: async (vm, isLive) => {
+        await sizeLimit(vm, isLive);
 
         sleeps.applyLimit(vm);
       },

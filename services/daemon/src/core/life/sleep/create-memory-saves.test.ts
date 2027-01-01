@@ -37,6 +37,33 @@ test('#sleepVM leaves cgroup limits alone when another process shares the live V
   expect(probeProcessAlive(vm.pid, paths.apiSocket)).toBeTrue();
 });
 
+test('#sleepVM sets the cgroup up once, and forgets it once the sleep fails', async () => {
+  const ctx = setupTest({
+    runner: () => ({
+      checkMemory: () => {
+        throw new Error('the page handler is gone');
+      },
+    }),
+  });
+
+  const handle = ctx.writeGroup('vm', 'v_one', 4242, 900_000);
+  const sleeping = ctx.runtime.sleepVM(handle, { ...ctx.placement, target: ctx.findPaths('vm') });
+
+  await expect(sleeping).rejects.toThrow('the page handler is gone');
+
+  expect(ctx.cgroupCalls).toStrictEqual(['set up v_one', 'forget v_one']);
+});
+
+test('#sleepVM refuses a VM with no process before it sets a cgroup up', async () => {
+  const ctx = setupTest();
+  const handle = ctx.writeGroup('vm', 'v_one', null, 900_000);
+  const sleeping = ctx.runtime.sleepVM(handle, { ...ctx.placement, target: ctx.findPaths('vm') });
+
+  await expect(sleeping).rejects.toThrow('VM v_one has no firecracker process');
+
+  expect(ctx.cgroupCalls).toStrictEqual([]);
+});
+
 test('#sleepVM rechecks cgroup ownership after preparing the live VM', async () => {
   const stub = buildStubCpuCgroups();
   let isShared = false;

@@ -74,6 +74,19 @@ test('#wakeVM takes the cgroup that #setupCgroup made, and makes none of its own
   });
 });
 
+test('#wakeVM forgets the cgroup of a wake that failed', async () => {
+  const ctx = setupTest({
+    runner: () => ({ launch: () => Promise.reject(new Error('the jail is broken')) }),
+    wake: { hasGrant: () => true },
+  });
+
+  const waking = ctx.runtime.wakeVM(ctx.buildWake({ vmId: 'v_wake' }));
+
+  await expect(waking).rejects.toThrow('the jail is broken');
+
+  expect(ctx.cgroupCalls).toStrictEqual(['forget v_wake']);
+});
+
 test('#wakeVM releases the mounts of a jail prepare that fails partway, and restores the limit', async () => {
   const ctx = setupTest({ wake: { hasGrant: () => true } });
 

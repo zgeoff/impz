@@ -151,7 +151,7 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
         const oomKills = readOomKillsBefore(params.impId, ctx.undoRecord);
 
         await ctx.writeUndo({ oomKills });
-        await vms.liftLimits(params);
+        await vms.liftLimits(params, live.has(params.impId));
 
         const target = await openTarget(ctx.operationId, params);
 
@@ -198,7 +198,7 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
         return;
       }
 
-      await vms.applyLimit(params);
+      await vms.applyLimit(params, live.has(params.impId));
     },
   };
 

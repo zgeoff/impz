@@ -21,6 +21,8 @@ import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invarian
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { buildStubWakeDependencies } from '../../test-utils/vm/build-stub-wake-dependencies';
+import { createTestVmRuntime } from '../../test-utils/vm/create-test-vm-runtime';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { baseLostFile } from '../../vm/runtime/base-lost-file';
@@ -28,6 +30,8 @@ import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { buildStagedArtifactId } from '../../vm/storage/build-staged-artifact-id';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { createSleepVMs } from '../life/vms/create-sleep-vms';
+import { createMemoryCapture } from './create-memory-capture';
 
 interface TestOptions {
   readonly frozenClockMs?: number;
@@ -342,6 +346,41 @@ test('it lifts the memory limit of the source before a fork writes its memory', 
     `lift memory ${source.id}`,
     `limit ${source.id}`,
   ]);
+});
+
+test.each([
+  { name: 'fails', vmmPid: 4242, calls: ['set up v_one', 'run', 'forget v_one'] },
+  { name: 'finds no process', vmmPid: null, calls: [] },
+])('#runLive leaves no cgroup behind when a capture $name', async (row) => {
+  const host = createTestVmRuntime();
+
+  const capture = createMemoryCapture({
+    findVMs: createSleepVMs({
+      findRuntime: () => host.runtime,
+      findCalls: () => buildStubWakeDependencies(),
+    }),
+    findCalls: () => buildStubWakeDependencies(),
+    storage: {
+      openStage: () => Promise.reject(new Error('this capture stages nothing')),
+      openPart: () => Promise.reject(new Error('this capture stages nothing')),
+      removeArtifact: () => Promise.reject(new Error('this capture stages nothing')),
+      renameArtifact: () => Promise.reject(new Error('this capture stages nothing')),
+      cloneMemory: () => Promise.reject(new Error('this capture stages nothing')),
+    },
+    now: () => 0,
+  });
+
+  const handle = host.writeGroup('vm', 'v_one', row.vmmPid, host.placement.jailUid);
+
+  const captured = capture.runLive(handle, host.placement, () => {
+    host.cgroupCalls.push('run');
+
+    return Promise.reject(new Error('the disk is full'));
+  });
+
+  await expect(captured).rejects.toThrow();
+
+  expect(host.cgroupCalls).toStrictEqual([...row.calls]);
 });
 
 test('it stamps a fork and the memory it commits with the clock impd was given', async () => {

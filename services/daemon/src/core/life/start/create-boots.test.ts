@@ -6,6 +6,7 @@ import { FRAME_TYPES, PingSchema, encodeMessageFrame } from '@impz/agent-protoco
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
 import { stopPid } from '../../../platform/process/read-stat-fields';
+import { buildStubCpuCgroups } from '../../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubJails } from '../../../test-utils/vm/build-stub-jails';
 import { createTestVmOperations } from '../../../test-utils/vm/create-test-vm-operations';
 import type { TestVmOperations } from '../../../test-utils/vm/create-test-vm-operations';
@@ -15,12 +16,99 @@ import { startStubFirecrackerApi } from '../../../test-utils/vm/start-stub-firec
 import { createGroupIndex } from '../../../vm/backends/firecracker/create-group-index';
 import { createFirecrackerClient } from '../../../vm/backends/firecracker/firecracker-client';
 import { readGroupRecord, writeGroupRecord } from '../../../vm/backends/firecracker/group-record';
+import { NoJailCgroupError } from '../../drivers/vm/no-jail-cgroup-error';
 import { buildVmId } from '../../drivers/vm/vm-handle';
 import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 
 function setupTest(options: Parameters<typeof createTestVmRuntime>[0] = {}) {
   return createTestVmRuntime(options);
 }
+
+test('#bootVM makes the cgroup before the launch, and forgets it once the boot fails', async () => {
+  const calls: string[] = [];
+
+  const ctx = setupTest({
+    runner: () => ({
+      launch: () => {
+        calls.push(...ctx.cgroupCalls, 'launch');
+
+        return Promise.reject(new Error('the jail is broken'));
+      },
+    }),
+  });
+
+  const booting = ctx.runtime.bootVM(
+    {
+      vmId: buildVmId(),
+      ...ctx.placement,
+      arch: 'x86_64',
+      kernelPath: '/data/system/vmlinux',
+      systemDrivePath: '/data/system/drives/system.squashfs',
+      hostname: 'dev',
+      vcpus: 1,
+      maxMemoryMib: 512,
+      dns: ['1.1.1.1'],
+      isIdentityReset: false,
+    },
+    ctx.lease,
+  );
+
+  await expect(booting).rejects.toThrow('the jail is broken');
+
+  expect({ calls, after: ctx.cgroupCalls }).toStrictEqual({
+    calls: ['set up vm', 'launch'],
+    after: ['set up vm', 'forget vm'],
+  });
+});
+
+test('#bootVM refuses a jailed boot that can have no cgroup before it stores an operation', async () => {
+  const base = createTestVmOperations();
+  const started: string[] = [];
+
+  const operations: TestVmOperations = {
+    ...base,
+    createRunner: (definitions) => {
+      const runner = base.createRunner(definitions);
+
+      return {
+        ...runner,
+        start: (definition, input) => {
+          started.push(definition.kind);
+
+          return runner.start(definition, input);
+        },
+      };
+    },
+  };
+
+  const ctx = setupTest({
+    operations,
+    cgroups: buildStubCpuCgroups({ isEnforced: false }).cgroups,
+  });
+
+  const booting = ctx.runtime.bootVM(
+    {
+      vmId: buildVmId(),
+      ...ctx.placement,
+      arch: 'x86_64',
+      kernelPath: '/data/system/vmlinux',
+      systemDrivePath: '/data/system/drives/system.squashfs',
+      hostname: 'dev',
+      vcpus: 1,
+      maxMemoryMib: 512,
+      dns: ['1.1.1.1'],
+      isIdentityReset: false,
+    },
+    ctx.lease,
+  );
+
+  await expect(booting).rejects.toBeInstanceOf(NoJailCgroupError);
+
+  expect({ started, cgroups: ctx.cgroupCalls }).toStrictEqual({
+    started: [],
+    cgroups: ['set up vm'],
+  });
+});
 
 test('#bootVM returns the steps the guest reports for its boot', async () => {
   const ctx = setupTest();

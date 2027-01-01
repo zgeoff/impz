@@ -77,13 +77,10 @@ export function createWakeVMs(deps: Readonly<VMsDependencies<'wakes'>>): () => W
         wakes.applyLimit(vm);
       },
       removeVM,
-      runForCaller: async (vmID, replacedVM, run) => {
-        try {
-          return await guard.runForCaller(vmID, replacedVM, run);
-        } finally {
-          wakes.forgetCgroup(vmID);
-          sized.delete(vmID);
-        }
+      markLive: guard.markLive,
+      forgetLive: (vmID) => {
+        guard.forgetLive(vmID);
+        sized.delete(vmID);
       },
     };
   };
