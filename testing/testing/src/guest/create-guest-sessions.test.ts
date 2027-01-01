@@ -120,7 +120,28 @@ test('it kills a program that ignores the hangup of a kill after 2 s', async () 
 
   await exec.started;
 
-  await ctx.impd.client.sessions.kill({ name: 'box', session: 'main' });
+  jest.useFakeTimers();
+
+  try {
+    await ctx.impd.client.sessions.kill({ name: 'box', session: 'main' });
+
+    jest.advanceTimersByTime(1999);
+
+    const before = {
+      signals: [...signals],
+      closed: ctx.runs[0]?.closed.aborted,
+      exit: Bun.peek.status(exec.exit),
+    };
+
+    jest.advanceTimersByTime(1);
+
+    expect({ before, closed: ctx.runs[0]?.closed.aborted }).toStrictEqual({
+      before: { signals: [1], closed: false, exit: 'pending' },
+      closed: true,
+    });
+  } finally {
+    jest.useRealTimers();
+  }
 
   const exit = await exec.exit;
 
@@ -241,21 +262,36 @@ test('it keeps a new session of a name when the killed one before it exits late'
 
   await old.started;
 
-  await ctx.impd.client.sessions.kill({ name: 'box', session: 'main' });
+  jest.useFakeTimers();
 
-  ctx.handler.current = async (run) => {
-    await once(run.closed, 'abort');
+  try {
+    await ctx.impd.client.sessions.kill({ name: 'box', session: 'main' });
 
-    return { code: 0 };
-  };
+    ctx.handler.current = async (run) => {
+      await once(run.closed, 'abort');
 
-  const fresh = await ctx.impd.client.openExec('box', ['fresh'], { tty: true, session: 'main' });
+      return { code: 0 };
+    };
 
-  await fresh.started;
+    const fresh = await ctx.impd.client.openExec('box', ['fresh'], { tty: true, session: 'main' });
 
-  leave.resolve();
+    await fresh.started;
 
-  await old.exit;
+    const timers = jest.getTimerCount();
+
+    leave.resolve();
+
+    const exit = await old.exit;
+
+    expect({ code: exit.code, cleared: timers - jest.getTimerCount() }).toStrictEqual({
+      code: 9,
+      cleared: 1,
+    });
+
+    jest.advanceTimersByTime(2000);
+  } finally {
+    jest.useRealTimers();
+  }
 
   const listed = await ctx.impd.client.sessions.list({ name: 'box' });
 
