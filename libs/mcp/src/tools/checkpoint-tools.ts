@@ -126,7 +126,10 @@ export const CHECKPOINT_TOOLS: readonly Tool[] = [
         };
       }
 
-      return { text: `Restored ${input.imp} from ${input.checkpoint} (${restored.result.state}).` };
+      const imp = restored.result;
+      const text = `Restored ${input.imp} from ${input.checkpoint} (${imp.state}).`;
+
+      return { text: imp.error === undefined ? text : `${text}\n${imp.error}` };
     },
   }),
   defineTool({

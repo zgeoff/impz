@@ -124,7 +124,7 @@ test.each([
     args: { imp: 'dev', checkpoint: 'clean' },
     step: 'boot',
     doing: 'restoring dev',
-    outcome: /^dev is running\.$/u,
+    outcome: /^Operation \S+ succeeded\. dev is now running\.$/u,
   },
   {
     change: 'fork',
@@ -140,7 +140,7 @@ test.each([
     args: { imp: 'dev' },
     step: 'sleep',
     doing: 'saving dev',
-    outcome: /^dev is sleeping\.$/u,
+    outcome: /^Operation \S+ succeeded\. dev is now sleeping\.$/u,
   },
   {
     change: 'removal',
@@ -280,7 +280,10 @@ test('it returns why an imp did not boot after its restore', async () => {
   invariant(imp.error);
 
   expect(answer).toMatchObject({
-    result: { content: [{ text: `dev is error.\n${imp.error}` }], isError: false },
+    result: {
+      content: [{ text: `Operation ${operation} succeeded. dev is now error.\n${imp.error}` }],
+      isError: false,
+    },
   });
 });
 

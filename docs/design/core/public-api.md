@@ -465,7 +465,7 @@ remain open. Each path starts in `services/daemon/src/`, except those in `script
       `it refuses the owner’s stop of a leased imp with LEASED naming its lease` and
       `it refuses another token’s sleep of a leased imp with LEASED and hides the owner` in
       `features/leases/create-leases.test.ts`
-- [x] The packed client loads and both sketches type-check outside the workspace without impd, in
-      `scripts/release/check-client-package.sh`. A planted runtime import of impd fails that check,
-      as does a type-only re-export through a sibling schema, in
+- [x] The packed client loads, and the controller and plugin sketches type-check outside the
+      workspace without impd, in `scripts/release/check-client-package.sh`. A planted runtime import
+      of impd fails that check, as does a type-only re-export through a sibling schema, in
       `scripts/release/check-client-isolation.sh`. The `release-build` job of `main.yml` runs both.

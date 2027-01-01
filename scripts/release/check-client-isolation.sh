@@ -51,8 +51,8 @@ expect_refusal() {
     exit 1
   fi
 
-  if ! grep -Eq "$error" <<< "$output"; then
-    echo "check-client-isolation: the package check failed, but not on the import of impd:" >&2
+  if ! grep -Eq "$error" <<< "$output" || grep 'error TS' <<< "$output" | grep -Evq "$error"; then
+    echo "check-client-isolation: the package check failed, but not on the import of impd alone:" >&2
     echo "$output" >&2
     exit 1
   fi
@@ -72,5 +72,5 @@ export type { Planted } from '@impz/daemon/planted';
 EOF
 echo "export type { Planted } from './generated/leases/lease-schema';" >> "$work/type/libs/api/src/index.ts"
 echo "export type { Planted } from '@impz/api';" >> "$work/type/adapters/client/src/index.ts"
-expect_refusal "$work/type" "error TS[0-9]+: Cannot find module .*'@impz/daemon/"
+expect_refusal "$work/type" "error TS[0-9]+: Cannot find module .*'@impz/daemon/planted'"
 echo "a client whose types name a type of impd is refused"

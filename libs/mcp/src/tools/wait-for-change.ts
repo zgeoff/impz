@@ -3,6 +3,7 @@ import type { Imp, Operation } from '@impz/api';
 import { ORPCError, OperationError, waitForOperation } from '@impz/client';
 import { toSettledResult } from '@zgeoff/std';
 import type { ToolContext } from './define-tool';
+import { formatPendingOperation } from './format-pending-operation';
 
 // Under the minute after which many MCP clients give up on a call
 const WAIT_MS = 50_000;
@@ -32,7 +33,7 @@ export async function waitForChange(
     return await readOutcome(context, wait.operationID, ends);
   } catch (error) {
     if (ends.aborted && !(error instanceof OperationError)) {
-      return `pending: operation ${wait.operationID} is still ${wait.doing}. Call operation_wait with this ID.`;
+      return formatPendingOperation(wait.operationID, wait.doing);
     }
 
     throw error;
@@ -76,7 +77,7 @@ async function readOutcome(
     return readCaptureOutcome(context, { imp, work: ended.value }, signal);
   }
 
-  return formatState(imp);
+  return formatSuccess(id, imp);
 }
 
 // The imp of an operation, and null once impd says that it is gone. A failed boot leaves its imp.
@@ -126,12 +127,13 @@ async function readCaptureOutcome(
   const made = pickMadeCheckpoint(checkpoints, ended.work);
 
   return made === undefined
-    ? formatState(ended.imp)
+    ? formatSuccess(ended.work.id, ended.imp)
     : `Saved ${made.label ?? made.id} on ${formatImpRef(ended.imp)}.`;
 }
 
-function formatState(imp: Readonly<Imp>): string {
-  const state = `${formatImpRef(imp)} is ${imp.state}.`;
+// the imp can have changed again since the work ended, so its state alone would not tell the outcome
+function formatSuccess(id: string, imp: Readonly<Imp>): string {
+  const text = `Operation ${id} succeeded. ${formatImpRef(imp)} is now ${imp.state}.`;
 
-  return imp.error === undefined ? state : `${state}\n${imp.error}`;
+  return imp.error === undefined ? text : `${text}\n${imp.error}`;
 }

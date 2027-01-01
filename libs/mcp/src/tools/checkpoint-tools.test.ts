@@ -3,6 +3,7 @@ import { copyFile } from 'node:fs/promises';
 import { createImpClient } from '@impz/client';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import invariant from 'tiny-invariant';
 import { buildImpGuard } from '../imp-guard';
 import { createMcpServer } from '../test-utils/create-mcp-server';
 
@@ -206,6 +207,52 @@ test.each([
       id: 1,
       result: {
         content: [{ type: 'text', text: `Restored dev from cp1 (${restored.state}).` }],
+        isError: false,
+      },
+    },
+  ]);
+});
+
+test('it says why an imp did not boot after its restore', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
+
+  await ctx.rootClient.checkpoints.create({ name: 'dev', label: 'cp1', waitSeconds: 25 });
+
+  ctx.fake.queue('boot', 'fail');
+
+  await ctx.mcp.receive(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'imp_restore', arguments: { imp: 'dev', checkpoint: 'cp1' } },
+    }),
+    {
+      reply: ctx.reply,
+      client: createImpClient({
+        url: 'http://impd.test',
+        token: 'root-token',
+        fetch: ctx.sendToImpd,
+      }),
+      guard: buildImpGuard({ all: true }),
+      scope: 'manage',
+    },
+  );
+
+  const restored = await ctx.rootClient.imps.get({ name: 'dev' });
+
+  invariant(restored.error);
+
+  expect(ctx.sent).toStrictEqual([
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        content: [{ type: 'text', text: `Restored dev from cp1 (error).\n${restored.error}` }],
         isError: false,
       },
     },

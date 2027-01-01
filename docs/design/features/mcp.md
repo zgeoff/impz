@@ -195,8 +195,9 @@ Look beside each tick for the check. Unticked items remain open. Each test path 
 - [x] `it leaves the old file whole when a write is cut` in
       `libs/mcp/src/tools/write-script.test.ts`
 - [x] The first five tests of the table above pass
-- [x] `operation_wait` finishes the wait for every change: `it waits for a $change` (a restore, a
-      fork, a sleep and a removal) and `it waits for a checkpoint and gives its reference` in
+- [x] `operation_wait` finishes the wait for each change that a tool makes: `it waits for a $change`
+      (a restore, a fork, a sleep and a removal) and
+      `it waits for a checkpoint and gives its reference` in
       `libs/mcp/src/tools/operation-wait-tool.test.ts`
 - [x] If you import the core or another feature in the MCP feature, `bun run lint` fails under
       `daemon-mcp-dependencies` in [the lint rules](../../../.oxlintrc.json).

@@ -16,7 +16,7 @@ interface PendingWait {
   readonly operationID: string | null;
 }
 
-export type WaitedChange<T> = PendingWait | { readonly kind: 'ended'; readonly result: T };
+type WaitedChange<T> = PendingWait | { readonly kind: 'ended'; readonly result: T };
 
 // Returns what a change made, through `readResult` when it ended after the answer to its call, or
 // that it has not ended 50 s after the call began. Once impd has answered, a cancel and the server's
