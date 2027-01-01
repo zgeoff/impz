@@ -129,7 +129,7 @@ test.each([
   },
 );
 
-test('it answers 404 for a route that ended before its wake was refused', async () => {
+test('it answers a public route that ended before its wake was refused as no imp', async () => {
   const ctx = setupTest();
 
   const routeEnd = new AbortController();
@@ -142,15 +142,21 @@ test('it answers 404 for a route that ended before its wake was refused', async 
 
   const response = await ctx.send(
     ctx.request,
-    { ...ctx.route, until: routeEnd.signal },
+    { ...ctx.route, visitor: 'public', until: routeEnd.signal },
     ctx.forward,
   );
 
   expect({
     status: response?.status,
     retryAfter: response?.headers.get('retry-after'),
+    page: await response?.text(),
     releases: ctx.release.mock.calls.length,
-  }).toStrictEqual({ status: 404, retryAfter: null, releases: 1 });
+  }).toStrictEqual({
+    status: 404,
+    retryAfter: null,
+    page: expect.toInclude('<p>No public imp here.</p>'),
+    releases: 1,
+  });
 });
 
 test('it releases the request on disconnect during wake and ends the use when the wake returns', async () => {
