@@ -5,7 +5,7 @@ import { buildRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { Identity } from './identity/load-or-create-identity';
 
-export type IdentityKeys = Pick<Identity, 'issuer' | 'readDocument' | 'stageKey'>;
+type IdentityKeys = Pick<Identity, 'issuer' | 'readDocument' | 'stageKey'>;
 
 export interface IdentityProceduresDeps {
   // null while impd has no issuer
