@@ -1,7 +1,10 @@
-import type { GuestArch, ImpState } from '@impz/api';
+import type { GuestArch, Image, ImpState } from '@impz/api';
+import type { Call, Principal } from '../../api/types';
+import type { Begun } from '../../core/events/types';
 import type { Refused } from '../../core/tables/refused';
 import type { FilesID } from '../../core/tables/types';
-import type { CheckedTarget } from '../../core/write-imp/ask';
+
+export type Caller = Pick<Call, 'impID' | 'imp' | 'by' | 'caller'>;
 
 // the imp that the work is about, and who asked for it
 export interface TemplateWork {
@@ -9,7 +12,7 @@ export interface TemplateWork {
   readonly startedBy: string;
 }
 
-export interface TemplateSteps<Copied, Image> {
+export interface TemplateSteps<Copied, Published> {
   // The signal aborts at a cancel. A copy that fails or refuses leaves nothing.
   readonly copy: (signal: AbortSignal) => Promise<Copied | Refused>;
 
@@ -17,7 +20,7 @@ export interface TemplateSteps<Copied, Image> {
   readonly dropCopy: () => Promise<void>;
 
   // Names the copy, or drops it and throws. No cancel lands once it has begun.
-  readonly publish: (copied: Copied) => Promise<Image>;
+  readonly publish: (copied: Copied) => Promise<Published>;
 }
 
 export interface SourceImp {
@@ -36,13 +39,15 @@ interface HeldSource {
   readonly capture: (files: FilesID) => Promise<void>;
 }
 
-interface NewTemplate<PublishCheck> {
+interface NewTemplate {
   readonly name: string;
   readonly ref: string;
   readonly digest: string;
   readonly arch: GuestArch;
   readonly sourceImpID: string;
-  readonly check: PublishCheck;
+
+  // who must still manage the host when the image gets its name
+  readonly publisher: Principal;
 }
 
 interface MadeTemplate {
@@ -51,33 +56,38 @@ interface MadeTemplate {
   readonly durationMs: number;
 }
 
-interface FoundSource {
-  readonly impID: string;
-
-  // the same imp by its ID, so a name that changes hands doesn't change what is copied
-  readonly source: CheckedTarget;
-}
-
-export interface TemplateDeps<Image, PublishCheck> {
-  readonly readSource: (source: CheckedTarget) => Promise<FoundSource>;
+export interface TemplateDeps<Published> {
+  // runs work that a caller asked for, and answers with the first operation that it stores
+  readonly begin: <T>(
+    startedBy: Principal['id'],
+    work: () => Promise<T | Refused>,
+  ) => Promise<Begun<T> | Refused>;
   readonly runOperation: <Copied>(
     work: TemplateWork,
-    steps: TemplateSteps<Copied, Image>,
-  ) => Promise<Image | Refused>;
+    steps: TemplateSteps<Copied, Published>,
+  ) => Promise<Published | Refused>;
+
+  // refuses a caller that doesn't manage the host
+  readonly requirePublisher: (principal: Principal) => Promise<void>;
 
   // refuses a name that an alias, another kind of image or impd itself has
   readonly requireNewName: (name: string) => Promise<unknown>;
 
-  // the signal ends the wait for the turn, and nothing after it
+  // Waits for the imp's turn, and then checks the caller again. The signal ends the wait, and
+  // nothing after it.
   readonly withSource: <T>(
-    source: CheckedTarget,
+    call: Caller,
     signal: AbortSignal,
     work: (held: HeldSource) => Promise<T>,
   ) => Promise<T>;
 
   // names the files in one transaction, and drops them when it refuses
-  readonly publishImage: (files: FilesID, image: NewTemplate<PublishCheck>) => Promise<Image>;
+  readonly publishImage: (files: FilesID, image: NewTemplate) => Promise<Published>;
   readonly dropFiles: (files: FilesID) => Promise<void>;
+  readonly showImage: (image: Published) => Promise<Image>;
+
+  // the caller as an operation's row stores them
+  readonly formatStarter: (id: Principal['id']) => string;
   readonly arch: GuestArch;
   readonly newID: () => string;
   readonly now: () => number;

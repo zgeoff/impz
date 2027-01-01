@@ -3,6 +3,7 @@ import type {
   Changed,
   Checkpoint,
   ForkResult,
+  Image,
   Imp,
   ImpContract,
   Operation,
@@ -53,20 +54,29 @@ interface SettledCheckpointChanges {
   readonly restore: SettledCheckpointCall<'restore', Imp>;
 }
 
+interface SettledTemplates {
+  readonly create: SettledCall<
+    Parameters<Client['templates']['create']>[0],
+    Parameters<Client['templates']['create']>[1],
+    Image
+  >;
+}
+
 type SettledImps = Omit<Client['imps'], ImpChange> & SettledImpChanges;
 
 type SettledCheckpoints = Omit<Client['checkpoints'], CheckpointChange> & SettledCheckpointChanges;
 
-export type SettledClient = Omit<Client, 'imps' | 'checkpoints'> & {
+export type SettledClient = Omit<Client, 'imps' | 'checkpoints' | 'templates'> & {
   readonly imps: SettledImps;
   readonly checkpoints: SettledCheckpoints;
+  readonly templates: SettledTemplates;
 };
 
 const WAITS = { waitSeconds: 25 } as const;
 
-// A client whose changes of an imp and its checkpoints return the imp or the checkpoint once they
-// are done, for the tests that only need the imp in that state. A change that failed throws its
-// code, its message and its operation's ID, whenever it ended.
+// A client whose changes return the imp, the checkpoint or the template once they are done, for the
+// tests that only need that state. A change that failed throws its code, its message and its
+// operation's ID, whenever it ended.
 export function buildSettledClient(client: Client): SettledClient {
   const waitForEnd = async (changed: Changed<unknown>): Promise<Operation> => {
     const operationId = changed.operationID;
@@ -153,13 +163,26 @@ export function buildSettledClient(client: Client): SettledClient {
       settle(checkpoints.restore({ ...WAITS, ...input }, options), readImp),
   };
 
+  const templates: SettledTemplates = {
+    create: (input, options) =>
+      settle(client.templates.create({ ...WAITS, ...input }, options), async () => {
+        const images = await client.images.list();
+
+        const made = images.find((image) => image.name === input.name);
+
+        invariant(made, 'a template that was made is listed');
+
+        return made;
+      }),
+  };
+
   const settledImps = buildOverlay(imps, impChanges);
   const settledCheckpoints = buildOverlay(checkpoints, checkpointChanges);
 
   invariant(hasSettledImps(settledImps));
   invariant(hasSettledCheckpoints(settledCheckpoints));
 
-  return { ...client, imps: settledImps, checkpoints: settledCheckpoints };
+  return { ...client, imps: settledImps, checkpoints: settledCheckpoints, templates };
 }
 
 // the calls of an oRPC client come from a proxy, so a spread would lose them

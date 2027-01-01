@@ -12,7 +12,6 @@ export function requireImagePin(live: LiveCredential, image: Readonly<HeldImage>
     on: 'image',
     name: image.name,
     ref: image.ref,
-    sourceImp: null,
     held: true,
   });
 

@@ -146,7 +146,7 @@ test('#imps.create checks a scoped caller and creates from one resolved record',
 
   await createReadyImp(ctx.client, { name: 'secret', image: 'base-1' });
 
-  await ctx.client.images.add({ imp: 'secret', name: 'tpl' });
+  await ctx.client.templates.create({ imp: 'secret', name: 'tpl' });
   await ctx.client.images.alias({ alias: 'agent', image: 'base-1' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
@@ -174,7 +174,7 @@ test('#imps.create refuses a scoped caller the template an alias points at', asy
 
   await createReadyImp(ctx.client, { name: 'secret', image: 'base-1' });
 
-  await ctx.client.images.add({ imp: 'secret', name: 'tpl' });
+  await ctx.client.templates.create({ imp: 'secret', name: 'tpl' });
   await ctx.client.images.alias({ alias: 'agent', image: 'tpl' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
@@ -228,7 +228,7 @@ test('#imps.create refuses a scoped caller the template of an imp that another i
 
   await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
 
-  await ctx.client.images.add({ imp: 'dev-src', name: 'tpl' });
+  await ctx.client.templates.create({ imp: 'dev-src', name: 'tpl' });
   await ctx.client.imps.remove({ name: 'dev-src' });
 
   await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
@@ -247,7 +247,7 @@ test('#imps.create refuses a scoped caller the template of an imp that no longer
 
   await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
 
-  await ctx.client.images.add({ imp: 'dev-src', name: 'tpl' });
+  await ctx.client.templates.create({ imp: 'dev-src', name: 'tpl' });
   await ctx.client.imps.remove({ name: 'dev-src' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
@@ -264,7 +264,7 @@ test('#imps.create makes an imp for a scoped caller from the template of an imp 
 
   await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
 
-  await ctx.client.images.add({ imp: 'dev-src', name: 'tpl' });
+  await ctx.client.templates.create({ imp: 'dev-src', name: 'tpl' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
   const imp = await createReadyImp(ctx.buildClient(made.secret), { name: 'dev-a', image: 'tpl' });
@@ -279,7 +279,7 @@ test('#imps.create makes an imp for a host-wide manage caller from the template 
 
   await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
 
-  await ctx.client.images.add({ imp: 'dev-src', name: 'tpl' });
+  await ctx.client.templates.create({ imp: 'dev-src', name: 'tpl' });
   await ctx.client.imps.remove({ name: 'dev-src' });
 
   const imp = await createReadyImp(ctx.client, { name: 'dev-a', image: 'tpl' });
@@ -1433,7 +1433,7 @@ test.each([
 
     await createReadyImp(ctx.client, { name: 'secret', image: 'base-1' });
 
-    await ctx.client.images.add({ imp: 'secret', name: 'tpl' });
+    await ctx.client.templates.create({ imp: 'secret', name: 'tpl' });
 
     const token = buildMockTokenRecord({ grants: [{ scope: 'manage', on: 'all' }] });
 

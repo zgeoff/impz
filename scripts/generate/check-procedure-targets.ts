@@ -21,8 +21,6 @@ interface Shape {
   readonly getter?: () => z.ZodType;
 }
 
-const TEMPLATE_CALLS = new Set(['images.add', 'images.addStream']);
-
 export function checkProcedureTargets(
   path: string,
   procedure: PublicProcedure,
@@ -57,12 +55,6 @@ export function checkProcedureTargets(
       (access.on === 'create' || path === 'imps.fork') &&
       field === 'name' &&
       schema === schemas.NameSchema;
-
-    // Access finds the imp that a template is made from by this field, as the rules of an image can't
-    // name an imp.
-    if (TEMPLATE_CALLS.has(path) && field === 'imp' && schema === schemas.ImpRefSchema) {
-      return;
-    }
 
     if (schema === schemas.ImpRefSchema || placement) {
       // a call that makes an imp names a new one, so no field of it may refer to an imp

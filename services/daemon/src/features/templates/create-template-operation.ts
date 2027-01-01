@@ -1,3 +1,4 @@
+import { ERROR_STATUS_MAP } from '@impz/api';
 import { OperationStepError, defineOperation } from '@impz/durable';
 import type { DurableTransaction, OperationRunner } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
@@ -13,6 +14,9 @@ const Params = z.object({ key: z.string() });
 interface TemplateOperationDeps {
   readonly findRunner: () => Pick<OperationRunner<DurableTransaction>, 'start' | 'run'>;
   readonly newID: () => string;
+
+  // hears the ID of an operation once it is stored
+  readonly noteStored: (operationID: string) => void;
 }
 
 interface StepFailure {
@@ -131,6 +135,8 @@ export function createTemplateOperation(deps: TemplateOperationDeps) {
         retryKey: null,
       });
 
+      deps.noteStored(queued.operationId);
+
       await runner.run(queued.operationId);
     } finally {
       underWay.delete(key);
@@ -156,8 +162,12 @@ function buildCancelled(): PromiseFulfilledResult<Refused> {
   };
 }
 
+// an error with no code of the API, such as a file's ENOENT, tells its text to the log alone
 function toStepFailure(error: unknown): StepFailure {
-  const code = isRecord(error) && typeof error['code'] === 'string' ? error['code'] : 'step_failed';
+  const code = isRecord(error) ? String(error['code']) : '';
 
-  return { code, why: getErrorMessage(error) };
+  return {
+    code: Object.hasOwn(ERROR_STATUS_MAP, code) ? code : 'step_failed',
+    why: getErrorMessage(error),
+  };
 }

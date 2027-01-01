@@ -1,7 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildStubHostCall } from '../../test-utils/identity/build-stub-host-call';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
@@ -130,32 +128,6 @@ test('#images.pin returns the aliases of the image it pins', async () => {
   });
 });
 
-test('#images.add of a template again returns the aliases of the image it replaces', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base-1');
-
-  await createReadyImp(ctx.client, { name: 'dev', image: 'base-1' });
-
-  await ctx.client.images.add({ imp: 'dev', name: 'tools' });
-  await ctx.client.images.alias({ alias: 'agent', image: 'tools' });
-
-  const image = await ctx.client.images.add({ imp: 'dev', name: 'tools' });
-
-  expect(image).toStrictEqual({
-    id: expect.toBeString(),
-    name: 'tools',
-    ref: expect.toBeString(),
-    digest: expect.toBeString(),
-    source: 'imp',
-    createdAt: expect.toBeValidDate(),
-    sizeBytes: expect.toBeNumber(),
-    arch: readHostGuestArch(),
-    pinned: false,
-    aliases: ['agent'],
-  });
-});
-
 test('#images.add tells a caller whose credential ends during the pull that it is gone', async () => {
   const credential = new AbortController();
 
@@ -178,7 +150,7 @@ test('#images.add tells a caller whose credential ends during the pull that it i
 
   const adding = part.procedures.images.add(
     { ref: 'busybox:1.37' },
-    { ...call, source: null, recordDetail: () => {} },
+    { ...call, recordDetail: () => {} },
   );
 
   credential.abort();
@@ -323,17 +295,4 @@ test('#images.unalias answers NOT_FOUND for an alias that does not exist', async
   await expect(ctx.client.images.unalias({ alias: 'agent' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
   });
-});
-
-test('#images.add of a template refuses a name an alias holds', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base-1');
-  await ctx.client.images.alias({ alias: 'agent', image: 'base-1' });
-
-  await createReadyImp(ctx.client, { name: 'dev', image: 'base-1' });
-
-  const adding = ctx.client.images.add({ imp: 'dev', name: 'agent' });
-
-  await expect(adding).rejects.toMatchObject({ code: 'CONFLICT' });
 });

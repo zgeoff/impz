@@ -3,18 +3,22 @@ import { existsSync } from 'node:fs';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { waitForOperation } from '@impz/client';
+import { createImpClient, waitForOperation } from '@impz/client';
 import { createChangeSignal, createOperationRunner, readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { TEST_TOKEN } from '@impz/testing';
+import { buildSettledClient } from '@impz/testing/stand-in/build-settled-client';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { RPCHandler } from '@orpc/server/fetch';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { buildRefused } from '../core/tables/refused';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import { createImp, readImpByName } from '../platform/db/list-imps';
+import type { ImpQueries } from '../platform/db/open-database';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { BUILDER_IMAGE } from '../services/images/constants';
 import { createImage, readImageByName } from '../services/images/storage/create-image';
@@ -78,7 +82,76 @@ async function setupTest() {
     },
   });
 
-  return Object.assign(harness, { events, clones });
+  const readMadeImage = async (name: string) => {
+    const image = await readImageByName(harness.db, name);
+
+    invariant(image);
+
+    return image;
+  };
+
+  return Object.assign(harness, {
+    events,
+    clones,
+    createTemplate: async (imp: string, name: string) => {
+      await harness.client.templates.create({ imp, name });
+
+      return readMadeImage(name);
+    },
+
+    // calls back each time impd checks the caller: before the work, and then in the transaction
+    // that names the image
+    createWatchedTemplate: async (input: TemplateInput, watch: TemplateWatch) => {
+      const eventsBefore = events.length;
+
+      const principal = buildMockPrincipal({
+        revokedBy: ['grant-1'],
+        ownCredential: {
+          id: 'grant-1',
+          readLive: async (queries) => {
+            const onCheck = events.length > eventsBefore ? watch.onPublish : watch.onStart;
+
+            await onCheck?.(queries);
+
+            return true;
+          },
+        },
+      });
+
+      const handler = new RPCHandler(harness.impd.api.router);
+
+      const client = createImpClient({
+        url: 'http://impd.test',
+        token: TEST_TOKEN,
+        fetch: async (request) => {
+          const result = await handler.handle(request, {
+            prefix: '/rpc',
+            context: { principal, ends: null },
+          });
+
+          invariant(result.matched);
+
+          return result.response;
+        },
+      });
+
+      await buildSettledClient(client).templates.create(input);
+
+      return readMadeImage(input.name);
+    },
+  });
+}
+
+interface TemplateInput {
+  readonly imp: string;
+  readonly name: string;
+}
+
+type CheckHook = (queries: Pick<ImpQueries, 'selectFrom'>) => Promise<void>;
+
+interface TemplateWatch {
+  readonly onStart?: CheckHook;
+  readonly onPublish?: CheckHook;
 }
 
 test('it freezes a running imp around the clone of its disk', async () => {
@@ -94,7 +167,7 @@ test('it freezes a running imp around the clone of its disk', async () => {
 
   const before = ctx.events.length;
 
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
 
   expect(ctx.events.slice(before)).toStrictEqual([
     'freeze',
@@ -113,7 +186,7 @@ test('it adds a template image named for its imp', async () => {
   await createImage(ctx.db, baseImage);
 
   const dev = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-  const image = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  const image = await ctx.createTemplate('dev', 'tools');
 
   expect(image).toMatchObject({
     name: 'tools',
@@ -143,7 +216,7 @@ test('it logs the template it adds, with its imp and its time on the impd clock'
     return Promise.resolve();
   };
 
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
 
   expect(lines).toContainEqual(
     expect.stringMatching(/^INFO impd\.image imp=dev template tools in 36\d{5}ms$/v),
@@ -163,7 +236,7 @@ test('it writes the imp disk as the template rootfs', async () => {
 
   await writeFile(buildImpPaths(ctx.dataDir, dev.id).disk, 'tools installed');
 
-  const image = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  const image = await ctx.createTemplate('dev', 'tools');
   const rootfs = await ctx.storage.openPart(image.storageKey, 'disk');
 
   await expect(readFile(rootfs, 'utf8')).resolves.toBe('tools installed');
@@ -184,7 +257,7 @@ test('it makes a template of a sleeping imp, and leaves the imp awake', async ()
 
   const before = ctx.events.length;
 
-  const image = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'woken');
+  const image = await ctx.createTemplate('dev', 'woken');
   const source = await readImpByName(ctx.db, 'dev');
 
   expect({
@@ -215,7 +288,7 @@ test('it clones a stopped imp without a freeze', async () => {
 
   const before = ctx.events.length;
 
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'cold');
+  await ctx.createTemplate('dev', 'cold');
 
   expect(ctx.events.slice(before)).toStrictEqual([`clone /imps/${dev.id}/disk.ext4`]);
 });
@@ -229,7 +302,7 @@ test('it refuses a template of an imp that is still being created', async () => 
     buildMockNewImp({ name: 'dev', imageName: base.name, imageArtifactId: base.id }),
   );
 
-  const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  const creating = ctx.createTemplate('dev', 'tools');
 
   await expect(creating).rejects.toMatchObject({
     code: 'INVALID_STATE',
@@ -248,10 +321,10 @@ test('it refuses a template of an imp created with backup off, since every backu
 
   await ctx.impd.imps.createImp({ name: 'chat', image: 'base', isBackedUp: false });
 
-  const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'chat' }, 'tools');
+  const creating = ctx.createTemplate('chat', 'tools');
 
   await expect(creating).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
+    code: 'NOT_BACKED_UP',
     message:
       'imp chat is left out of backups, and every backup keeps every image: make the template from an imp that is created with backups on',
   });
@@ -263,7 +336,7 @@ test('it refuses the builders image name for a template', async () => {
   await ctx.createTestImage('base');
   await ctx.imps.createImp({ name: 'dev', image: 'base', start: false });
 
-  const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, BUILDER_IMAGE);
+  const creating = ctx.createTemplate('dev', BUILDER_IMAGE);
 
   await expect(creating).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -284,7 +357,7 @@ test('it gives an imp from a template the template disk', async () => {
 
   await writeFile(buildImpPaths(ctx.dataDir, dev.id).disk, 'golden');
 
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
 
   const copy = await ctx.impd.imps.createImp({ name: 'copy', image: 'tools' });
 
@@ -301,7 +374,7 @@ test('it boots an imp from a template with an identity reset', async () => {
   await createImage(ctx.db, baseImage);
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
 
   const before = ctx.fake.boots.length;
 
@@ -319,7 +392,7 @@ test('it makes an imp from a template with one stored create, on its disk and wi
 
   await writeFile(buildImpPaths(ctx.dataDir, dev.id).disk, 'golden');
 
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
 
   const bootsBefore = ctx.fake.boots.length;
 
@@ -354,7 +427,7 @@ test('it clears the pending reset once the first boot reports it done', async ()
   await createImage(ctx.db, baseImage);
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
   await ctx.impd.imps.createImp({ name: 'copy', image: 'tools' });
 
   const copy = await readImpByName(ctx.db, 'copy');
@@ -372,7 +445,7 @@ test('it boots a template copy without a reset after its first boot', async () =
   await createImage(ctx.db, baseImage);
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
   await ctx.impd.imps.createImp({ name: 'copy', image: 'tools' });
   await ctx.impd.imps.stopImp({ kind: 'name', name: 'copy' });
 
@@ -409,7 +482,7 @@ test('it marks a template copy made stopped as owing the reset', async () => {
   await createImage(ctx.db, baseImage);
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
   await ctx.impd.imps.createImp({ name: 'copy', image: 'tools', start: false });
 
   const stopped = await readImpByName(ctx.db, 'copy');
@@ -427,7 +500,7 @@ test('it resets a template copy made stopped on its first boot', async () => {
   await createImage(ctx.db, baseImage);
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
   await ctx.impd.imps.createImp({ name: 'copy', image: 'tools', start: false });
 
   const before = ctx.fake.boots.length;
@@ -448,8 +521,8 @@ test('it moves the name of a template made again to a new artifact and removes t
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  const first = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
-  const second = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  const first = await ctx.createTemplate('dev', 'tools');
+  const second = await ctx.createTemplate('dev', 'tools');
 
   await runArtifactRetention(ctx);
 
@@ -470,10 +543,10 @@ test('it drops the pin of a template made again with the old files', async () =>
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  const first = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  const first = await ctx.createTemplate('dev', 'tools');
 
   await ctx.impd.images.updateImagePin('tools', { isPinned: true, subject: 'owner' }, null);
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
 
   await runArtifactRetention(ctx);
 
@@ -491,16 +564,12 @@ test('it lets the files of a replaced template go, and leaves the disk of an imp
 
   await writeFile(disk, 'first disk');
 
-  const first = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'birch' }, 'tools');
+  const first = await ctx.createTemplate('birch', 'tools');
   const dependent = await createReadyImp(ctx.client, { name: 'worker', image: 'tools' });
 
   await writeFile(disk, 'replacement disk');
 
-  const replacement = await ctx.impd.templates.createTemplate(
-    { kind: 'name', name: 'birch' },
-    'tools',
-  );
-
+  const replacement = await ctx.createTemplate('birch', 'tools');
   const firstDisk = await ctx.storage.openPart(first.storageKey, 'disk');
   const replacementDisk = await ctx.storage.openPart(replacement.storageKey, 'disk');
 
@@ -531,7 +600,7 @@ test('it makes an old template again when an eviction runs during the clone', as
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  const first = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  const first = await ctx.createTemplate('dev', 'tools');
 
   await seedImageLastUsed(ctx, { name: 'tools', atMs: Date.parse('2026-08-01T00:00:00Z') });
 
@@ -539,7 +608,7 @@ test('it makes an old template again when an eviction runs during the clone', as
   ctx.diskUsage.availableBytes = 10 * 1024 ** 3;
   ctx.clones.after = () => ctx.images.runImageEviction();
 
-  const second = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  const second = await ctx.createTemplate('dev', 'tools');
   const stored = await readImageByName(ctx.db, 'tools');
 
   expect(second.id).not.toBe(first.id);
@@ -577,7 +646,7 @@ test('it keeps an OCI image published while the template is being captured', asy
 
   ctx.clones.after = () => ctx.createTestImage('tools');
 
-  const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'birch' }, 'tools');
+  const creating = ctx.createTemplate('birch', 'tools');
 
   await expect(creating).rejects.toMatchObject({ code: 'CONFLICT' });
 
@@ -601,7 +670,7 @@ test('it publishes a template with the ID of its source and keeps the captured i
     isIdentityResetPending: true,
   });
 
-  const image = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'birch' }, 'tools');
+  const image = await ctx.createTemplate('birch', 'tools');
   const [saved] = await ctx.impd.files.listFiles({ kind: 'template' });
 
   expect(image.sourceImpID).toBe(source.id);
@@ -615,7 +684,7 @@ test('it leaves the name as the only hold on the files of a template', async () 
   await ctx.createTestImage('base');
   await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
 
-  const image = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'birch' }, 'tools');
+  const image = await ctx.createTemplate('birch', 'tools');
 
   const holds = await ctx.db
     .selectFrom('file_holds')
@@ -635,19 +704,15 @@ test('it says succeeded only once the image has its name', async () => {
 
   const duringPublish: string[] = [];
 
-  await ctx.impd.templates.createTemplate(
-    { kind: 'name', name: 'birch' },
-    'tools',
-    async (queries) => {
-      invariant(queries);
+  const onPublish: CheckHook = async (queries) => {
+    const operations = await queries.selectFrom('operations').select(['kind', 'state']).execute();
 
-      const operations = await readOperationsOfKind(queries, 'template.make');
+    duringPublish.push(
+      ...operations.filter((row) => row.kind === 'template.make').map((row) => row.state),
+    );
+  };
 
-      duringPublish.push(...operations.map((operation) => operation.state));
-
-      return { principal: buildMockPrincipal(), nowMs: ctx.now() };
-    },
-  );
+  await ctx.createWatchedTemplate({ imp: 'birch', name: 'tools' }, { onPublish });
 
   const [ended] = await readOperationsOfKind(ctx.db, 'template.make');
 
@@ -664,7 +729,7 @@ test('it says failed, with the reason, when the image gets no name', async () =>
   await ctx.createTestImage('base');
   await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
 
-  const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'birch' }, 'base');
+  const creating = ctx.createTemplate('birch', 'base');
 
   await expect(creating).rejects.toMatchObject({ code: 'CONFLICT' });
 
@@ -691,11 +756,13 @@ test('it holds no turn while the image is published', async () => {
     return Promise.resolve();
   };
 
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'birch' }, 'tools', () => {
+  const onPublish: CheckHook = () => {
     busy['publish'] = ctx.imps.isImpBusy(source.id);
 
-    return Promise.resolve({ principal: buildMockPrincipal(), nowMs: ctx.now() });
-  });
+    return Promise.resolve();
+  };
+
+  await ctx.createWatchedTemplate({ imp: 'birch', name: 'tools' }, { onPublish });
 
   expect(busy).toStrictEqual({ copy: true, publish: false });
 });
@@ -714,10 +781,10 @@ test('it leaves no files after a cancel', async () => {
     await ctx.client.operations.cancel({ id: open.id });
   };
 
-  const adding = ctx.client.images.add({ imp: 'birch', name: 'tools' });
+  const creating = ctx.createTemplate('birch', 'tools');
 
-  await expect(adding).rejects.toMatchObject({
-    code: 'CONFLICT',
+  await expect(creating).rejects.toMatchObject({
+    code: 'CANCELLED',
     message: 'The operation was cancelled, so no template was made.',
   });
 
@@ -737,6 +804,7 @@ test('it answers that it was cancelled when a cancel comes before the copy refus
   const operation = createTemplateOperation({
     findRunner: () => runner,
     newID: () => crypto.randomUUID(),
+    noteStored: () => {},
   });
 
   const runner = createOperationRunner<ImpTransaction>({
@@ -782,23 +850,18 @@ test('it finishes a template whose cancel comes while the image gets its name', 
 
   const cancels: Promise<{ readonly cancelRequested: boolean }>[] = [];
 
-  const image = await ctx.impd.templates.createTemplate(
-    { kind: 'name', name: 'birch' },
-    'tools',
-    async (queries) => {
-      invariant(queries);
+  const onPublish: CheckHook = async (queries) => {
+    const open = await queries
+      .selectFrom('operations')
+      .select('id')
+      .where('kind', '=', 'template.make')
+      .executeTakeFirstOrThrow();
 
-      const [open] = await readOperationsOfKind(queries, 'template.make');
+    // the cancel waits for this transaction, so nothing here may wait for the cancel
+    cancels.push(ctx.client.operations.cancel({ id: open.id }));
+  };
 
-      invariant(open);
-
-      // the cancel waits for this transaction, so nothing here may wait for the cancel
-      cancels.push(ctx.client.operations.cancel({ id: open.id }));
-
-      return { principal: buildMockPrincipal(), nowMs: ctx.now() };
-    },
-  );
-
+  const image = await ctx.createWatchedTemplate({ imp: 'birch', name: 'tools' }, { onPublish });
   const answers = await Promise.all(cancels);
   const [ended] = await readOperationsOfKind(ctx.db, 'template.make');
   const named = await readImageByName(ctx.db, 'tools');
@@ -810,26 +873,138 @@ test('it finishes a template whose cancel comes while the image gets its name', 
   }).toStrictEqual({ cancelled: [false], state: 'succeeded', named: image.id });
 });
 
-test('it refuses a caller who lost the host during the copy, and leaves no files', async () => {
+test('it names no image for a caller whose token went during the copy, and leaves no files', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
   await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
 
-  const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'birch' }, 'tools', () =>
-    Promise.resolve({
-      principal: buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['birch'] } }] }),
-      nowMs: ctx.now(),
-    }),
-  );
+  const made = await ctx.client.tokens.create({ name: 'ci', scope: 'manage' });
 
-  await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  ctx.clones.after = () => ctx.client.tokens.remove({ name: 'ci' });
+
+  const started = await ctx
+    .buildRawClient(made.secret)
+    .templates.create({ imp: 'birch', name: 'tools' });
+
+  invariant(started.operationID !== null);
+
+  const ending = waitForOperation(ctx.client, started.operationID);
+
+  await expect(ending).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   expect({
     image: await readImageByName(ctx.db, 'tools'),
     files: await ctx.impd.files.listFiles({ kind: 'template' }),
     stored: readStoredArtifactKeys(ctx.dataDir),
   }).toStrictEqual({ image: undefined, files: [], stored: [] });
+});
+
+test('it refuses a caller who manages the imp and not the host, before it stores anything', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
+
+  const made = await ctx.client.tokens.create({ name: 'ci', scope: 'manage', imps: ['birch'] });
+
+  const creating = ctx
+    .buildRawClient(made.secret)
+    .templates.create({ imp: 'birch', name: 'tools' });
+
+  await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(readOperationsOfKind(ctx.db, 'template.make')).resolves.toStrictEqual([]);
+});
+
+test('it answers with its operation before the work ends', async () => {
+  const copied = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    copied.resolve();
+  });
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
+
+  ctx.clones.after = () => copied.promise;
+
+  const started = await ctx
+    .buildRawClient(TEST_TOKEN)
+    .templates.create({ imp: 'birch', name: 'tools' });
+
+  invariant(started.operationID !== null);
+
+  copied.resolve();
+
+  const ended = await waitForOperation(ctx.client, started.operationID);
+  const image = await readImageByName(ctx.db, 'tools');
+
+  expect({ started, ended: ended.state, image: image?.ref }).toStrictEqual({
+    started: {
+      operationID: expect.toBeString(),
+      state: 'running',
+      result: null,
+      error: null,
+    },
+    ended: 'succeeded',
+    image: 'imp:birch',
+  });
+});
+
+test('it answers with the image when the work ends within the wait', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
+
+  const answer = await ctx
+    .buildRawClient(TEST_TOKEN)
+    .templates.create({ imp: 'birch', name: 'tools', waitSeconds: 25 });
+
+  expect(answer).toStrictEqual({
+    operationID: expect.toBeString(),
+    state: 'succeeded',
+    result: {
+      id: expect.toBeString(),
+      name: 'tools',
+      ref: 'imp:birch',
+      digest: expect.toBeString(),
+      source: 'imp',
+      createdAt: expect.toBeValidDate(),
+      sizeBytes: expect.toBeNumber(),
+      arch: readHostGuestArch(),
+      pinned: false,
+      aliases: [],
+    },
+    error: null,
+  });
+});
+
+test('it shows the aliases of a template it makes again', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
+  await ctx.createTemplate('birch', 'tools');
+  await ctx.client.images.alias({ alias: 'agent', image: 'tools' });
+
+  const image = await ctx.client.templates.create({ imp: 'birch', name: 'tools' });
+
+  expect(image.aliases).toStrictEqual(['agent']);
+});
+
+test('it refuses a template the name of an alias', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
+  await ctx.client.images.alias({ alias: 'agent', image: 'base' });
+
+  const creating = ctx.createTemplate('birch', 'agent');
+
+  await expect(creating).rejects.toMatchObject({ code: 'CONFLICT' });
 });
 
 test('it records impd clock as the last use of a template it makes', async () => {
@@ -845,7 +1020,7 @@ test('it records impd clock as the last use of a template it makes', async () =>
 
   ctx.advance(4 * 365 * 24 * 60 * 60 * 1000);
 
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
 
   const lastUsedAt = await readImageLastUsed(ctx.db, 'tools');
 
@@ -874,7 +1049,7 @@ test('it evicts an old unused image after it makes a template while storage is f
   ctx.diskUsage.usedBytes = 90 * 1024 ** 3;
   ctx.diskUsage.availableBytes = 10 * 1024 ** 3;
 
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
 
   const old = await readImageByName(ctx.db, 'web-2222222');
 
@@ -894,13 +1069,13 @@ test('it gives imps made after a template is made again its new disk, and older 
 
   await writeFile(buildImpPaths(ctx.dataDir, dev.id).disk, 'v1');
 
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
 
   const old = await ctx.impd.imps.createImp({ name: 'old', image: 'tools' });
 
   await writeFile(buildImpPaths(ctx.dataDir, dev.id).disk, 'v2');
 
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
 
   const made = await ctx.impd.imps.createImp({ name: 'new', image: 'tools' });
   const oldDisk = await readFile(buildImpPaths(ctx.dataDir, old.id).disk, 'utf8');
@@ -922,7 +1097,7 @@ test('it refuses a name that an image has, before it freezes the guest', async (
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
   const before = ctx.events.length;
-  const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'base');
+  const creating = ctx.createTemplate('dev', 'base');
 
   await expect(creating).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -942,7 +1117,7 @@ test('it refuses a docker image add over the name of a template', async () => {
   await createImage(ctx.db, baseImage);
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
 
   const adding = ctx.impd.images.addImage('ubuntu:24.04', 'tools');
 
@@ -962,7 +1137,7 @@ test('it refuses an imp disk smaller than its template disk', async () => {
   await createImage(ctx.db, baseImage);
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base', diskMib: 64 });
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
 
   const creating = ctx.impd.imps.createImp({ name: 'small', image: 'tools', diskMib: 32 });
 
@@ -981,7 +1156,7 @@ test('it gives an imp from a template at least the template disk size', async ()
   await createImage(ctx.db, baseImage);
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base', diskMib: 64 });
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
 
   const sized = await ctx.impd.imps.createImp({ name: 'sized', image: 'tools' });
 
@@ -998,7 +1173,7 @@ test('it refuses to remove a template an imp uses', async () => {
   await createImage(ctx.db, baseImage);
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
   await ctx.impd.imps.createImp({ name: 'copy', image: 'tools' });
 
   const removing = ctx.impd.images.removeImage('tools');
@@ -1020,7 +1195,7 @@ test('it removes a template no imp uses, and its disk', async () => {
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  const image = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  const image = await ctx.createTemplate('dev', 'tools');
 
   await ctx.impd.images.removeImage('tools');
 
@@ -1039,7 +1214,7 @@ test('it keeps the reset pending when the boot reports it failed', async () => {
   await createImage(ctx.db, baseImage);
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
 
   ctx.fake.setIdentityReset('failed');
 
@@ -1066,7 +1241,7 @@ test('it keeps the reset pending when a boot reports nothing of it', async () =>
   await createImage(ctx.db, baseImage);
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
 
   ctx.fake.setIdentityReset('failed');
 
@@ -1098,7 +1273,7 @@ test('it clears a pending reset once a later boot reports it done', async () => 
   await createImage(ctx.db, baseImage);
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.createTemplate('dev', 'tools');
 
   ctx.fake.setIdentityReset('failed');
 
@@ -1128,9 +1303,9 @@ test('it thaws an imp whose clone fails while it is frozen', async () => {
   await rm(buildImpPaths(ctx.dataDir, dev.id).disk);
 
   const before = ctx.events.length;
-  const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  const creating = ctx.createTemplate('dev', 'tools');
 
-  await expect(creating).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(creating).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
 
   expect(ctx.events.slice(before)).toStrictEqual(['freeze', 'thaw']);
 });
@@ -1149,37 +1324,19 @@ test('it leaves no template image when the clone fails', async () => {
 
   await rm(buildImpPaths(ctx.dataDir, dev.id).disk);
 
-  const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  const creating = ctx.createTemplate('dev', 'tools');
 
   await creating.catch(() => {});
 
   const tools = await readImageByName(ctx.db, 'tools');
 
-  await expect(creating).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(creating).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
 
   expect(tools).toBeUndefined();
   expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
 });
 
-test('it fails with the clone error when the clone fails', async () => {
-  const ctx = await setupTest();
-
-  const baseImage = buildMockNewImage({ name: 'base', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, baseImage.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, baseImage);
-
-  const dev = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-
-  await rm(buildImpPaths(ctx.dataDir, dev.id).disk);
-
-  const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
-
-  await expect(creating).rejects.toMatchObject({ code: 'ENOENT' });
-});
-
-test('it removes the cloned disk and rethrows when the image row fails to write', async () => {
+test('it removes the cloned disk and fails when the image row fails to write', async () => {
   const ctx = await setupTest();
 
   await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
@@ -1197,9 +1354,9 @@ test('it removes the cloned disk and rethrows when the image row fails to write'
     BEGIN SELECT RAISE(ABORT, 'template rows refused'); END`,
   );
 
-  const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  const creating = ctx.createTemplate('dev', 'tools');
 
-  await expect(creating).rejects.toThrowWithMessage(Error, /template rows refused/u);
+  await expect(creating).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
 
   expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
 });
@@ -1213,19 +1370,21 @@ test('it refuses a template of an imp read before its name moved to another imp,
 
   await createImage(ctx.db, baseImage);
 
-  const before = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-
-  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  const start = ctx.events.length;
+  const moved = { events: 0 };
 
-  const creating = ctx.impd.templates.createTemplate(
-    { kind: 'resolved', imp: { id: before.id, project: null, name: 'dev' } },
-    'tools',
-  );
+  const onStart: CheckHook = async () => {
+    await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
+    await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+    moved.events = ctx.events.length;
+  };
+
+  const creating = ctx.createWatchedTemplate({ imp: 'dev', name: 'tools' }, { onStart });
 
   await expect(creating).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
-  expect(ctx.events.slice(start)).toStrictEqual([]);
+  expect(moved.events).toBePositive();
+  expect(ctx.events.slice(moved.events)).toStrictEqual([]);
 });

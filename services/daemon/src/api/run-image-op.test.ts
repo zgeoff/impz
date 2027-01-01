@@ -7,7 +7,6 @@ import { buildMockImage } from '@impz/api/test-utils/build-mock-image';
 import { readErrorStatus } from '@impz/client';
 import { runCommand } from '@impz/process-bun';
 import { runChecked } from '@impz/shared/commands/run-checked';
-import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
@@ -15,12 +14,9 @@ import invariant from 'tiny-invariant';
 import { buildRefused } from '../core/tables/refused';
 import { ImpdError } from '../platform/errors/impd-error';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
-import { createImage } from '../services/images/storage/create-image';
-import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { createFilesTar } from '../test-utils/imps/create-files-tar';
 import { startBuilderImpd } from '../test-utils/imps/start-builder-impd';
 import { buildStubRepeat } from '../test-utils/platform/build-stub-repeat';
-import { buildImagePaths } from '../vm/storage/build-imp-paths';
 import { runImageOp } from './run-image-op';
 
 async function setupTest() {
@@ -564,42 +560,6 @@ test("it keeps the reference a streamed add's pull resolved in its audit row", a
   });
 
   expect(details).toStrictEqual([`busybox@sha256:${'d'.repeat(64)}`]);
-});
-
-test('it streams the copy of a template and audits it with its imp', async () => {
-  const ctx = await setupTest();
-
-  const harness = await startTestImpd(ctx.stack, {
-    dataDir: ctx.dataDir,
-    cloneDisk: ctx.cloneDisk,
-  });
-
-  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(harness.db, image);
-  await createReadyImp(harness.client, { name: 'source', image: 'base' });
-
-  const stream = await harness.client.images.addStream({ imp: 'source', name: 'tpl' });
-  const events = await Array.fromAsync(stream);
-
-  const calls = await waitFor(async () => {
-    const rows = await listApiCalls(harness.db, null, 100, null);
-
-    const adds = rows.filter((row) => row.procedure === 'images.addStream');
-
-    expect(adds).not.toBeEmpty();
-
-    return adds;
-  });
-
-  expect([
-    ...new Set(events.flatMap((event) => (event.type === 'progress' ? [event.phase] : []))),
-  ]).toStrictEqual(['copy']);
-
-  expect(events.at(-1)).toMatchObject({ type: 'image', image: { name: 'tpl', source: 'imp' } });
-  expect(calls.map((row) => [row.outcome, row.imp ?? null])).toStrictEqual([['ok', 'source']]);
 });
 
 test('it throws a failed add through the stream with a code that keeps its message out', async () => {

@@ -558,6 +558,67 @@ test('#imagesCommand removes an alias', async () => {
   expect(images.map((image) => image.aliases)).toStrictEqual([[]]);
 });
 
+test('#templatesCommand makes a template of an imp and prints its image', async () => {
+  const ctx = await setupTest();
+
+  const harness = await startTestImpd(ctx.stack, {
+    dataDir: ctx.dataDir,
+    rootToken: ctx.rootToken,
+  });
+
+  await harness.createTestImage('ubuntu');
+
+  await createReadyImp(harness.client, { name: 'dev', image: 'ubuntu' });
+
+  const result = await runCLIInProcess({
+    args: ['templates', 'create', 'dev', 'toolbox'],
+    env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  const printed: unknown = JSON.parse(result.stdout);
+
+  expect({ ...result, stdout: printed }).toStrictEqual({
+    stdout: {
+      id: expect.toBeString(),
+      name: 'toolbox',
+      ref: 'imp:dev',
+      digest: expect.toBeString(),
+      source: 'imp',
+      createdAt: expect.toBeString(),
+      sizeBytes: expect.toBeNumber(),
+      arch: expect.toBeOneOf(['x86_64', 'arm64']),
+      pinned: false,
+      aliases: [],
+    },
+    stderr: '',
+    code: 0,
+  });
+});
+
+test('#templatesCommand prints why no template was made, and exits with 1', async () => {
+  const ctx = await setupTest();
+
+  const harness = await startTestImpd(ctx.stack, {
+    dataDir: ctx.dataDir,
+    rootToken: ctx.rootToken,
+  });
+
+  await harness.createTestImage('ubuntu');
+
+  await createReadyImp(harness.client, { name: 'dev', image: 'ubuntu' });
+
+  const result = await runCLIInProcess({
+    args: ['templates', 'create', 'dev', 'ubuntu', '--human'],
+    env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr: 'impz: CONFLICT: image ubuntu is a docker image; give the template a name of its own\n',
+    code: 1,
+  });
+});
+
 test('#templatesCommand refuses to remove a template that two imps boot from, and counts them', async () => {
   const ctx = await setupTest();
 
@@ -570,7 +631,7 @@ test('#templatesCommand refuses to remove a template that two imps boot from, an
 
   await createReadyImp(harness.client, { name: 'dev', image: 'ubuntu' });
 
-  await harness.client.images.add({ imp: 'dev', name: 'toolbox' });
+  await harness.client.templates.create({ imp: 'dev', name: 'toolbox' });
 
   await createReadyImp(harness.client, { name: 'scratch', image: 'toolbox' });
   await createReadyImp(harness.client, { name: 'spare', image: 'toolbox' });
@@ -603,7 +664,7 @@ test('#templatesCommand removes a template once the imps that booted from it are
 
   await createReadyImp(harness.client, { name: 'dev', image: 'ubuntu' });
 
-  await harness.client.images.add({ imp: 'dev', name: 'toolbox' });
+  await harness.client.templates.create({ imp: 'dev', name: 'toolbox' });
 
   await createReadyImp(harness.client, { name: 'scratch', image: 'toolbox' });
   await createReadyImp(harness.client, { name: 'spare', image: 'toolbox' });
@@ -634,7 +695,7 @@ test('#templatesCommand lists the templates with the imp each was made from, and
 
   await createReadyImp(harness.client, { name: 'dev', image: 'ubuntu' });
 
-  await harness.client.images.add({ imp: 'dev', name: 'toolbox' });
+  await harness.client.templates.create({ imp: 'dev', name: 'toolbox' });
 
   const result = await runCLIInProcess({
     args: ['templates', 'list', '--human'],
@@ -664,7 +725,7 @@ test('#templatesCommand writes the whole entry of each template as JSON', async 
 
   await createReadyImp(harness.client, { name: 'dev', image: 'ubuntu' });
 
-  await harness.client.images.add({ imp: 'dev', name: 'toolbox' });
+  await harness.client.templates.create({ imp: 'dev', name: 'toolbox' });
 
   const result = await runCLIInProcess({
     args: ['templates', 'list'],

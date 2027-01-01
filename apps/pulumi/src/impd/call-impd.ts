@@ -1,4 +1,4 @@
-import { ORPCError } from '@impz/client';
+import { ORPCError, OperationError } from '@impz/client';
 import { ImpdCallError } from './impd-call-error';
 
 // Runs one call to impd. A failure carries the procedure and a code, and nothing of the text that
@@ -16,6 +16,10 @@ export async function callImpd<Result>(
       const code = typeof rawCode === 'string' ? rawCode : 'UNKNOWN';
 
       throw new ImpdCallError(procedure, code);
+    }
+
+    if (error instanceof OperationError) {
+      throw new ImpdCallError(procedure, error.code);
     }
 
     throw new ImpdCallError(procedure, 'UNREACHABLE');

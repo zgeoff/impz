@@ -404,6 +404,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `#checkpoints.restore answers with its operation before the work ends, and the disk goes back`
       and `#checkpoints.restore answers with the imp when the work ends within the wait` in
       `features/checkpoints/create-checkpoints.test.ts`
+- [x] The same two pass for a template: `it answers with its operation before the work ends` and
+      `it answers with the image when the work ends within the wait` in
+      `impd/create-impd-templates.test.ts`
 - [ ] "it answers with the operation before the work ends" and "it answers with the result when the
       work ends within the wait" pass for each call in the first row that stores work, but for a
       fork.

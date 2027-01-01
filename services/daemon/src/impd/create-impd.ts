@@ -441,11 +441,8 @@ async function startImpdParts(
     networks,
     images: stored.imagesPart,
     storedImages: stored.images,
-    imageCalls: createImageCalls(deps, {
-      images: stored.images,
-      templates: services.templates,
-      audit: services.audit,
-    }),
+    imageCalls: createImageCalls(deps, { images: stored.images, audit: services.audit }),
+    templates: services.templates,
     checkpoints: services.checkpointDeps,
     forks: services.forkDeps,
     imageBuilds: createImageBuildDeps(config, deps, { ...stored, db, audit: services.audit }),

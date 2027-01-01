@@ -11,7 +11,6 @@ export function requireImageAdd(live: LiveCredential, image: Readonly<AddedImage
     on: 'image',
     name: image.name,
     ref: image.ref,
-    sourceImp: null,
     held: false,
   });
 }

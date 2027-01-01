@@ -40,6 +40,7 @@ import { createSsh } from '../features/ssh/create-ssh';
 import type { SshSettings } from '../features/ssh/read-ssh-config';
 import type { SshDeps } from '../features/ssh/types';
 import { readServePorts } from '../features/tailnet-names/read-serve-ports';
+import type { createTemplates } from '../features/templates/create-templates';
 import { createTunnels } from '../features/tunnels/create-tunnels';
 import { createWatchdog } from '../features/watchdog/create-watchdog';
 import type { ImpDatabase } from '../platform/db/open-database';
@@ -159,6 +160,8 @@ export type WatchdogDeps = Parameters<typeof createWatchdog>[0];
 
 type SignInDeps = Parameters<typeof createSignIn>[0];
 
+type TemplatesPart = ReturnType<typeof createTemplates>;
+
 // what the composition root makes for sign-in before it builds access
 export interface SignInAccess {
   readonly oauth: SignInDeps['oauth'];
@@ -222,6 +225,7 @@ interface RuntimeWiring extends Pick<ImpsAPIWiring, 'storedImages' | 'networks'>
   readonly backups: Parameters<typeof createBackups>[0]['service'];
   readonly mcp: McpDeps;
   readonly forks: ForkDeps;
+  readonly templates: TemplatesPart;
 }
 
 interface RightsCalls {
@@ -412,9 +416,15 @@ export function createParts(
   const dataDir = core.dataDir;
 
   const earlyParts: readonly Part[] = [
-    ...['images', 'dashboard', 'mcp', 'secrets-and-grants', 'credential-broker', 'forks'].map(
-      (name) => ({ name }),
-    ),
+    ...[
+      'images',
+      'dashboard',
+      'mcp',
+      'secrets-and-grants',
+      'credential-broker',
+      'forks',
+      'templates',
+    ].map((name) => ({ name })),
     {
       name: 'checkpoints',
       hooks: createCheckpointRemoval(core),
@@ -473,6 +483,7 @@ export function createParts(
       createCheckpoints({ ...wiring.checkpoints, pins: checkpointPins }),
       createBackups({ service: wiring.backups, requireLive }),
       createForks(wiring.forks),
+      wiring.templates,
       ...services,
       createSsh({
         ...createSshDeps(core, host, {

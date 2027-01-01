@@ -855,7 +855,7 @@ test('it refuses a template from an imp that is still arriving with ARRIVING', a
 
   await createImp(ctx.db, buildMockNewImp({ name: 'dev', moveState: 'receiving' }));
 
-  await expect(ctx.client.images.add({ name: 'copy', imp: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.client.templates.create({ name: 'copy', imp: 'dev' })).rejects.toMatchObject({
     code: 'ARRIVING',
     data: { name: 'dev' },
   });

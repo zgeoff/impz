@@ -1,25 +1,22 @@
 import type { GuestArch } from '@impz/api';
-import type { LiveGuard } from '../api/types';
+import type { Principal } from '../api/types';
 import { formatOperationPrincipal } from '../core/events/format-operation-principal';
-import { isRefused } from '../core/tables/refused';
 import type { HeldRecord } from '../core/turns/types';
-import type { ImpDatabase } from '../platform/db/open-database';
-import { formatImpTarget, readImpByTarget } from '../platform/db/read-imp-by-target';
-import type { ImpTarget } from '../platform/db/read-imp-by-target';
-import { buildConflictError, buildNotFoundError } from '../platform/errors/build-not-found-error';
-import { ImpdError } from '../platform/errors/impd-error';
+import type { CheckedTarget } from '../core/write-imp/ask';
+import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
+import { requireLiveCredential } from '../services/access/auth/require-live-credential';
+import { buildTargetCaller } from '../services/access/build-target-caller';
 import { requireAllowed } from '../services/access/principal/require-allowed';
 import type { ImageRecord } from '../services/images/storage/image-record';
-import type { Images, NewImage } from '../services/images/types';
+import { toApiImage } from '../services/images/to-api-image';
+import type { Images } from '../services/images/types';
 import type { createImpdCapture } from './create-impd-capture';
 import type { ImpdStorage } from './create-impd-storage';
 import { createTemplates } from './create-parts';
 import type { TemplateDeps } from './create-parts';
 
 type ImpCapture = ReturnType<ReturnType<ReturnType<typeof createImpdCapture>>['forImps']>;
-
-type Deps = TemplateDeps<ImageRecord, NonNullable<NewImage['check']>>;
 
 interface TurnOptions {
   readonly signal: AbortSignal;
@@ -30,45 +27,45 @@ interface ImpdTemplateDeps {
   readonly db: ImpDatabase;
   readonly imps: {
     readonly withImp: <T>(
-      source: ImpTarget,
+      source: CheckedTarget,
       work: (imp: HeldRecord) => Promise<T>,
       options: TurnOptions,
     ) => Promise<T>;
   };
   readonly captureDisk: ImpCapture['captureDisk'];
-  readonly runOperation: Deps['runOperation'];
+  readonly begin: TemplateDeps<ImageRecord>['begin'];
+  readonly runOperation: TemplateDeps<ImageRecord>['runOperation'];
   readonly templateImages: ImpdStorage['templateImages'];
-  readonly requireNewName: Images['requireNewName'];
+  readonly images: Pick<Images, 'requireNewName' | 'listImageAliases'>;
   readonly now: () => number;
 }
 
-export interface ImpdTemplates {
-  // `guard` reads the caller again as the image gets its name
-  readonly createTemplate: (
-    source: Readonly<ImpTarget>,
-    name: string,
-    guard?: LiveGuard,
-  ) => Promise<ImageRecord>;
-}
-
-export function createImpdTemplates(deps: Readonly<ImpdTemplateDeps>): ImpdTemplates {
+export function createImpdTemplates(deps: Readonly<ImpdTemplateDeps>) {
   const images = deps.templateImages;
 
-  const templates = createTemplates<ImageRecord, NonNullable<NewImage['check']>>({
-    readSource: async (source) => {
-      const imp = await readImpByTarget(deps.db, source);
+  const requireHostManager = async (principal: Principal, queries: ImpQueries): Promise<void> => {
+    const live = await requireLiveCredential(queries, principal, deps.now());
 
-      if (imp === undefined) {
-        throw buildNotFoundError('imp', formatImpTarget(source));
-      }
+    requireAllowed(live, 'manage', { on: 'host' });
+  };
 
-      return { impID: imp.id, source: { ...source, kind: 'resolved', imp } };
-    },
+  return createTemplates<ImageRecord>({
+    begin: deps.begin,
     runOperation: deps.runOperation,
-    requireNewName: (name) => deps.requireNewName(name, 'imp'),
-    withSource: (source, signal, work) =>
-      deps.imps.withImp(
-        source,
+    requirePublisher: (principal) => requireHostManager(principal, deps.db),
+    requireNewName: (name) => deps.images.requireNewName(name, 'imp'),
+    withSource: (call, signal, work) => {
+      const principal = call.caller.principal;
+
+      const target = {
+        kind: 'resolved' as const,
+        imp: call.imp,
+        caller: buildTargetCaller(principal),
+        by: call.by,
+      };
+
+      return deps.imps.withImp(
+        target,
         (imp) =>
           work({
             imp,
@@ -78,14 +75,28 @@ export function createImpdTemplates(deps: Readonly<ImpdTemplateDeps>): ImpdTempl
                 kind: 'template',
                 isHidden: true,
                 holds: [{ holder: images.newHold.holder, label: null }],
-                principal: toStartedBy(source),
+                principal: formatOperationPrincipal(principal.id),
               });
             },
           }),
         { signal },
-      ),
-    publishImage: images.publishImage,
+      );
+    },
+    publishImage: (files, template) => {
+      const { publisher, ...image } = template;
+
+      return images.publishImage(files, {
+        ...image,
+        check: (queries) => requireHostManager(publisher, queries),
+      });
+    },
     dropFiles: images.dropFiles,
+    showImage: async (image) => {
+      const aliases = await deps.images.listImageAliases([image.name]);
+
+      return toApiImage(image, aliases.get(image.name) ?? []);
+    },
+    formatStarter: formatOperationPrincipal,
     arch: deps.config.guestArch,
     newID: () => Bun.randomUUIDv7(),
     now: deps.now,
@@ -96,34 +107,4 @@ export function createImpdTemplates(deps: Readonly<ImpdTemplateDeps>): ImpdTempl
       });
     },
   });
-
-  return {
-    createTemplate: async (source, name, guard) => {
-      const made = await templates.createTemplate({
-        source,
-        name,
-        startedBy: toStartedBy(source),
-        mayPublish: async (queries) => {
-          const live = await guard?.(queries);
-
-          if (live !== undefined) {
-            requireAllowed(live, 'manage', { on: 'host' });
-          }
-        },
-      });
-
-      if (!isRefused(made)) {
-        return made;
-      }
-
-      // no typed error of the images calls says that somebody cancelled the operation
-      throw made.code === 'CANCELLED'
-        ? buildConflictError('image', name, made.message)
-        : new ImpdError(made.code, { message: made.message, data: made.data });
-    },
-  };
-}
-
-function toStartedBy(source: Readonly<ImpTarget>): string {
-  return source.caller === undefined ? 'impd' : formatOperationPrincipal(source.caller.id);
 }

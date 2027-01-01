@@ -29,11 +29,6 @@ export function readPartFolders(source: string): Readonly<Record<string, string>
         continue;
       }
 
-      // The templates arrive before their feature registers in step 17.
-      if (tree === 'features' && name === 'templates' && !existsSync(declaration)) {
-        continue;
-      }
-
       invariant(
         lstatSync(declaration, { throwIfNoEntry: false })?.isFile() === true,
         `Missing ${tree}/${name}/public.ts`,

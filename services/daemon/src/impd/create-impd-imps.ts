@@ -185,10 +185,12 @@ export function createImpdImps(
   );
 
   const createsLink = createCreatesLink(deps, findRunner, parts, capture);
+  const beginner = createBeginner(now);
 
   const templateOperation = createTemplateOperation({
     findRunner,
     newID: () => Bun.randomUUIDv7(),
+    noteStored: beginner.noteStored,
   });
 
   const artifactSealer = createArtifactSealer({
@@ -253,8 +255,6 @@ export function createImpdImps(
   });
 
   runtimeHolder.vms = vms;
-
-  const beginner = createBeginner(now);
 
   const operations = makeCallerRunner(
     createImpdOperations({

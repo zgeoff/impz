@@ -12,7 +12,6 @@ export function buildStubImageCalls(): ImageCalls {
       updateImageAlias: refuseCall,
       removeImageAlias: refuseCall,
     },
-    createTemplate: refuseCall,
     streamAdd: refuseCall,
     recordAdd: refuseCall,
     nowMs: refuseCall,

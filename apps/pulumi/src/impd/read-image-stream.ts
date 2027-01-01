@@ -4,8 +4,8 @@ import { callImpd } from './call-impd';
 
 type AddInput = Parameters<ImpClient['images']['addStream']>[0];
 
-// Adds an image from an OCI ref, or copies an imp's disk into one, and waits for the image event
-// that ends the stream. A stream that throws or ends without it fails the operation.
+// Adds an image from an OCI ref, and waits for the image event that ends the stream. A stream that
+// throws or ends without it fails the operation.
 export async function readImageStream(client: ImpClient, input: AddInput): Promise<Image> {
   const image = await callImpd('images.addStream', async () => {
     const events = await client.images.addStream(input);

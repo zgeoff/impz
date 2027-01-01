@@ -20,7 +20,7 @@ test('it lets a scoped caller copy the template of an imp made at the same momen
 
   await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
 
-  await ctx.client.images.add({ imp: 'dev-src', name: 'tpl' });
+  await ctx.client.templates.create({ imp: 'dev-src', name: 'tpl' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
@@ -36,7 +36,7 @@ test('it refuses a scoped caller the template of an imp that another imp replace
 
   await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
 
-  await ctx.client.images.add({ imp: 'dev-src', name: 'tpl' });
+  await ctx.client.templates.create({ imp: 'dev-src', name: 'tpl' });
   await ctx.client.imps.remove({ name: 'dev-src' });
 
   await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
@@ -55,7 +55,7 @@ test('it lets a caller limited to a project use a template of an imp in that pro
 
   await createReadyImp(ctx.client, { name: 'src', project: 'shop', image: 'base-1' });
 
-  await ctx.client.images.add({ imp: 'shop/src', name: 'tpl' });
+  await ctx.client.templates.create({ imp: 'shop/src', name: 'tpl' });
 
   const made = await ctx.client.tokens.create({
     name: 'dev',
@@ -78,7 +78,7 @@ test('it refuses a caller limited to another project a template, and names no im
 
   await createReadyImp(ctx.client, { name: 'src', project: 'shop', image: 'base-1' });
 
-  await ctx.client.images.add({ imp: 'shop/src', name: 'tpl' });
+  await ctx.client.templates.create({ imp: 'shop/src', name: 'tpl' });
 
   const made = await ctx.client.tokens.create({
     name: 'dev',

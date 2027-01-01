@@ -46,7 +46,15 @@ test('it fails a create for an imp that does not exist, with the code of impd', 
   const ctx = await setupTest();
 
   await expect(ctx.provider.create(ctx.urn, { name: 'toolchain', imp: 'missing' })).rejects.toThrow(
-    'images.addStream with NOT_FOUND',
+    'templates.create with NOT_FOUND',
+  );
+});
+
+test('it fails a create whose copy impd could not finish, with the code of impd', async () => {
+  const ctx = await setupTest();
+
+  await expect(ctx.provider.create(ctx.urn, { name: 'base', imp: 'builder' })).rejects.toThrow(
+    'templates.create with CONFLICT',
   );
 });
 
@@ -68,7 +76,7 @@ test('it takes a fresh copy under the same name when the triggers change', async
   expect(diff).toStrictEqual({ changes: true, replaces: [], deleteBeforeReplace: true });
   expect(images.filter((image) => image.name === 'toolchain')).toHaveLength(1);
   expect(findOut(updated.outs, 'triggers')).toStrictEqual(['v2']);
-  expect(ctx.impd.calls.filter((call) => call.procedure === 'images/addStream')).toHaveLength(2);
+  expect(ctx.impd.calls.filter((call) => call.procedure === 'templates/create')).toHaveLength(2);
 });
 
 test('it reports no change for the same imp and triggers', async () => {
@@ -169,7 +177,7 @@ test('it calls no procedure in a preview, and answers the digest as unknown', as
 test('it reads the imp of a template that pulumi import adopts', async () => {
   const ctx = await setupTest();
 
-  await ctx.impd.client.images.add({ imp: 'builder', name: 'toolchain' });
+  await ctx.impd.client.templates.create({ imp: 'builder', name: 'toolchain', waitSeconds: 25 });
 
   const read = await ctx.provider.read('toolchain', ctx.urn, {});
 
@@ -196,7 +204,7 @@ test('it shows a template that someone copied again from another imp as a change
 
   const created = await ctx.provider.create(ctx.urn, inputs);
 
-  await ctx.impd.client.images.add({ imp: 'other', name: 'toolchain' });
+  await ctx.impd.client.templates.create({ imp: 'other', name: 'toolchain', waitSeconds: 25 });
 
   const read = await ctx.provider.read('toolchain', ctx.urn, created.outs);
   const diff = await ctx.provider.diff('toolchain', ctx.urn, read.props, inputs);
@@ -208,7 +216,7 @@ test('it shows a template that someone copied again from another imp as a change
 test('it keeps an Image from reading a template of the same name as its own', async () => {
   const ctx = await setupTest();
 
-  await ctx.impd.client.images.add({ imp: 'builder', name: 'toolchain' });
+  await ctx.impd.client.templates.create({ imp: 'builder', name: 'toolchain', waitSeconds: 25 });
 
   const read = await ctx.provider.read('toolchain', buildUrn('Image', 'toolchain'), {});
 

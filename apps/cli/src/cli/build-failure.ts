@@ -34,7 +34,9 @@ export function buildFailure(error: unknown): Failure {
   }
 
   if (error instanceof OperationError) {
-    return buildCodedFailure(error.code, error.message);
+    return error.code === 'BAD_REQUEST'
+      ? { kind: 'usage', message: error.message }
+      : buildCodedFailure(error.code, error.message);
   }
 
   if (error instanceof MissingFeatureError || error instanceof UnknownProcedureError) {

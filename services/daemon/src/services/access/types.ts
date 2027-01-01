@@ -57,14 +57,12 @@ export type Target =
   // a new imp, from create or fork; its owner is the caller
   | { readonly on: 'create'; readonly creates: Omit<ImpAttributes, 'id' | 'owner'> }
 
-  // An image call. `name` is the image's name and `sourceImp` the imp an image is made from, if
-  // any. `held` marks a call on an image the host already holds, such as a pin, whose `ref` is the
-  // held image's ref, or null when none is held.
+  // An image call, by the image's name. `held` marks a call on an image the host already holds, such
+  // as a pin, whose `ref` is the held image's ref, or null when none is held.
   | {
       readonly on: 'image';
       readonly name: string;
       readonly ref: string | null;
-      readonly sourceImp: ImpAttributes | null;
       readonly held: boolean;
     }
   | {

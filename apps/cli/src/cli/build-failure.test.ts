@@ -31,6 +31,16 @@ test.each<[string, unknown, Failure]>([
     { kind: 'refused', code: 'CREATE_FAILED', message: 'the pool is full' },
   ],
   [
+    'an operation that failed on what the user typed',
+    new OperationError(
+      buildMockOperation({
+        state: 'failed',
+        error: { code: 'BAD_REQUEST', message: 'the image name is taken by impd' },
+      }),
+    ),
+    { kind: 'usage', message: 'the image name is taken by impd' },
+  ],
+  [
     'a feature impd lacks',
     new MissingFeatureError('sessionOffsets', 'has no session offsets', 'repeat output'),
     {

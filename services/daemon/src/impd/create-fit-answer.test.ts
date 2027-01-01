@@ -429,7 +429,7 @@ test.each<{
 
     await seedServicePort(ctx.db, vault.id, { service: 'web', port: 3000 });
 
-    await ctx.client.images.add({ imp: 'vault', name: 'tpl' });
+    await ctx.client.templates.create({ imp: 'vault', name: 'tpl' });
 
     const made = await ctx.client.tokens.create({
       name: 'dev',
@@ -474,7 +474,7 @@ test('it names the source of a template to a caller who may only read it, by its
 
   await createReadyImp(ctx.client, { name: 'widget', project: 'shop' });
 
-  await ctx.client.images.add({ imp: 'shop/widget', name: 'tpl' });
+  await ctx.client.templates.create({ imp: 'shop/widget', name: 'tpl' });
 
   const made = await ctx.client.tokens.create({
     name: 'dev',
@@ -536,7 +536,7 @@ test.each<{
 
   const hidden = await createReadyImp(ctx.client, { name: 'widget', project: 'shop' });
 
-  await ctx.client.images.add({ imp: 'shop/widget', name: 'tpl' });
+  await ctx.client.templates.create({ imp: 'shop/widget', name: 'tpl' });
   await ctx.hideImp(hidden.id);
 
   const made = await ctx.client.tokens.create({

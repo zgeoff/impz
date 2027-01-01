@@ -234,6 +234,10 @@ test('it opens SSH with its original settings after assembling another part list
     imageCalls: buildStubImageCalls(),
     checkpoints: buildStubCheckpointDeps(ctx.db),
     forks: buildStubForkDeps(),
+    templates: {
+      name: 'templates' as const,
+      procedures: { templates: { create: refuseOpen } },
+    },
     imageBuilds: buildStubImageBuildDeps(),
     backups: null,
     buildUpkeepDeps: buildStubHostUpkeep,

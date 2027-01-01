@@ -22,6 +22,7 @@ type Group =
   | 'services'
   | 'sessions'
   | 'system'
+  | 'templates'
   | 'tokens';
 
 export function collectClientGroups<T extends Record<Group, unknown>>(rpc: T): Pick<T, Group> {
@@ -46,6 +47,7 @@ export function collectClientGroups<T extends Record<Group, unknown>>(rpc: T): P
     services: rpc.services,
     sessions: rpc.sessions,
     system: rpc.system,
+    templates: rpc.templates,
     tokens: rpc.tokens,
   };
 }

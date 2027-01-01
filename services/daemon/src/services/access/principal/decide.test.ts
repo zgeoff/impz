@@ -510,28 +510,24 @@ test.each<{
   title: string;
   principal: Partial<Principal>;
   image: Partial<Extract<Target, { on: 'image' }>>;
-  source: ImpKey | null;
   expected: Decision;
 }>([
   {
     title: 'an all grant, which needs no prefix',
     principal: { grants: [{ scope: 'manage', on: 'all' }] },
     image: {},
-    source: null,
     expected: { allowed: true, by: { scope: 'manage', on: 'all' } },
   },
   {
     title: 'a limited caller adding a pinned ref in its prefix',
     principal: {},
     image: {},
-    source: null,
     expected: { allowed: true, by: { scope: 'manage', on: { names: ['dev-*'] } } },
   },
   {
     title: 'a limited caller with no prefix',
     principal: { imageRefPrefix: null },
     image: {},
-    source: null,
     expected: {
       allowed: false,
       message: 'token ci is limited to some imps; this call is host-wide',
@@ -543,7 +539,6 @@ test.each<{
     title: 'a limited caller adding a ref outside its prefix',
     principal: {},
     image: { ref: `docker.io/x/app@sha256:${'a'.repeat(64)}` },
-    source: null,
     expected: {
       allowed: false,
       message: 'token ci may add only images whose ref starts with ghcr.io/org/',
@@ -555,7 +550,6 @@ test.each<{
     title: 'a limited caller adding a tag',
     principal: {},
     image: { ref: 'ghcr.io/org/app:latest' },
-    source: null,
     expected: {
       allowed: false,
       message:
@@ -565,13 +559,12 @@ test.each<{
     },
   },
   {
-    title: 'a limited caller adding with no ref and no imp',
+    title: 'a limited caller adding with no ref',
     principal: {},
     image: { ref: null },
-    source: null,
     expected: {
       allowed: false,
-      message: 'token ci may add only an image from a ref, not a template',
+      message: 'token ci may add only an image from a valid ref',
       reason: null,
       closest: { scope: 'manage', on: { names: ['dev-*'] } },
     },
@@ -580,7 +573,6 @@ test.each<{
     title: 'a limited caller adding an image named out of its globs',
     principal: {},
     image: { name: 'prod-img' },
-    source: null,
     expected: {
       allowed: false,
       message: 'token ci may not add image prod-img',
@@ -589,53 +581,15 @@ test.each<{
     },
   },
   {
-    title: 'a limited caller adding from an imp it covers',
-    principal: {},
-    image: { ref: null },
-    source: 'dev',
-    expected: {
-      allowed: false,
-      message: 'token ci may add only an image from a ref, not a template',
-      reason: null,
-      closest: { scope: 'manage', on: { names: ['dev-*'] } },
-    },
-  },
-  {
-    title: 'a limited caller adding from an imp out of reach',
-    principal: {},
-    image: { ref: null },
-    source: 'other',
-    expected: {
-      allowed: false,
-      message: 'token ci may add only an image from a ref, not a template',
-      reason: null,
-      closest: null,
-    },
-  },
-  {
-    title: 'a limited caller adding a ref and an imp',
-    principal: {},
-    image: {},
-    source: 'dev',
-    expected: {
-      allowed: false,
-      message: 'token ci may add only an image from a ref, not a template',
-      reason: null,
-      closest: { scope: 'manage', on: { names: ['dev-*'] } },
-    },
-  },
-  {
     title: 'a limited caller pinning a held image by digest in its prefix',
     principal: {},
     image: { held: true, ref: `ghcr.io/org/app@sha256:${'a'.repeat(64)}` },
-    source: null,
     expected: { allowed: true, by: { scope: 'manage', on: { names: ['dev-*'] } } },
   },
   {
     title: 'a limited caller pinning a held tag in its prefix',
     principal: {},
     image: { held: true, ref: 'ghcr.io/org/app:latest' },
-    source: null,
     expected: {
       allowed: false,
       message:
@@ -648,7 +602,6 @@ test.each<{
     title: 'a limited caller pinning a held image outside its prefix',
     principal: {},
     image: { held: true, ref: 'docker.io/x/app:latest' },
-    source: null,
     expected: {
       allowed: false,
       message: 'token ci may pin or unpin only images whose ref starts with ghcr.io/org/',
@@ -660,14 +613,12 @@ test.each<{
     title: 'a limited caller pinning an image that is not held',
     principal: {},
     image: { held: true, ref: null },
-    source: null,
     expected: { allowed: true, by: { scope: 'manage', on: { names: ['dev-*'] } } },
   },
   {
     title: 'a project grant, which has no image names',
     principal: { grants: [{ scope: 'manage', on: { projects: ['shop'] } }] },
     image: {},
-    source: null,
     expected: {
       allowed: false,
       message: 'token ci may not add image dev-img',
@@ -681,39 +632,9 @@ test.each<{
       grants: [{ scope: 'manage', on: { names: ['dev-*'], labels: { team: 'web' } } }],
     },
     image: {},
-    source: null,
     expected: {
       allowed: false,
       message: 'token ci may not add image dev-img',
-      reason: 'imp_out_of_scope',
-      closest: null,
-    },
-  },
-  {
-    title: 'a held image whose name and source imp are covered by different grants',
-    principal: {
-      grants: [
-        { scope: 'manage', on: { names: ['img-*'] } },
-        { scope: 'manage', on: { projects: ['-'] } },
-      ],
-    },
-    image: { name: 'img-a', held: true, ref: null },
-    source: 'dev',
-    expected: { allowed: true, by: { scope: 'manage', on: { projects: ['-'] } } },
-  },
-  {
-    title: 'a held image whose source imp no grant reaches, though one covers its name',
-    principal: {
-      grants: [
-        { scope: 'manage', on: { names: ['img-*'] } },
-        { scope: 'manage', on: { projects: ['-'] } },
-      ],
-    },
-    image: { name: 'img-a', held: true, ref: null },
-    source: 'shop',
-    expected: {
-      allowed: false,
-      message: 'token ci may not touch imp shop/pr-142',
       reason: 'imp_out_of_scope',
       closest: null,
     },
@@ -732,7 +653,6 @@ test.each<{
     on: 'image',
     name: 'dev-img',
     ref: `ghcr.io/org/app@sha256:${'a'.repeat(64)}`,
-    sourceImp: row.source === null ? null : ctx.imps[row.source],
     held: false,
     ...row.image,
   };

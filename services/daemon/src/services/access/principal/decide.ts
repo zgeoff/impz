@@ -208,21 +208,14 @@ function pickImageVerdict(context: Readonly<Context>, target: Readonly<ImageTarg
   const prefix = principal.imageRefPrefix;
   const name = target.name;
   const ref = target.ref;
-  const sourceImp = target.sourceImp;
   const held = target.held;
 
   if (prefix === null) {
     return refuse(`${who} is limited to some imps; this call is host-wide`, null);
   }
 
-  if (!held) {
-    if (ref === null || sourceImp !== null) {
-      return refuse(`${who} may add only an image from a ref, not a template`, null);
-    }
-
-    if (!ImageRefSchema.safeParse(ref).success) {
-      return refuse(`${who} may add only an image from a valid ref`, null);
-    }
+  if (!held && !ImageRefSchema.safeParse(ref).success) {
+    return refuse(`${who} may add only an image from a valid ref`, null);
   }
 
   const named = eligible.find((grant) => isGrantCoveringImage(grant, name));
@@ -232,15 +225,6 @@ function pickImageVerdict(context: Readonly<Context>, target: Readonly<ImageTarg
       `${who} may not ${held ? 'pin or unpin' : 'add'} image ${name}`,
       'imp_out_of_scope',
     );
-  }
-
-  const source =
-    sourceImp === null
-      ? null
-      : eligible.find((grant) => isGrantReaching(grant, sourceImp, null, principal));
-
-  if (sourceImp !== null && source === undefined) {
-    return refuse(describeUnreached(context, sourceImp, 'touch'), 'imp_out_of_scope');
   }
 
   if (ref !== null && !ref.startsWith(prefix)) {
@@ -258,8 +242,7 @@ function pickImageVerdict(context: Readonly<Context>, target: Readonly<ImageTarg
     );
   }
 
-  // `by` is the grant that matched the source imp, when the image is made from one
-  return allow(source ?? named);
+  return allow(named);
 }
 
 // An image has a name and no project, owner or labels, so only `names` can reach it.
@@ -341,15 +324,7 @@ function countReached(
 
       return isGrantReaching(grant, created, null, principal) ? 1 : 0;
     })
-    .with({ on: 'image' }, (image) =>
-      (
-        image.sourceImp === null
-          ? isGrantCoveringImage(grant, image.name)
-          : isGrantReaching(grant, image.sourceImp, null, principal)
-      )
-        ? 1
-        : 0,
-    )
+    .with({ on: 'image' }, (image) => (isGrantCoveringImage(grant, image.name) ? 1 : 0))
     .exhaustive();
 }
 

@@ -159,7 +159,7 @@ test.skipIf(isPulumiMissing)(
     await ctx.project.run(['up', '--yes', '--skip-preview']);
     await ctx.project.run(['up', '--yes', '--skip-preview']);
 
-    const copiesAfterTwoUps = ctx.countCalls('images/addStream');
+    const copiesAfterTwoUps = ctx.countCalls('templates/create');
 
     await ctx.writeBody(ctx.buildTemplateBody('v2'));
 
@@ -168,7 +168,7 @@ test.skipIf(isPulumiMissing)(
 
     expect(up.exitCode).toBe(0);
     expect(copiesAfterTwoUps).toBe(1);
-    expect(ctx.countCalls('images/addStream')).toBe(2);
+    expect(ctx.countCalls('templates/create')).toBe(2);
     expect(images.filter((image) => image.name === 'toolchain')).toHaveLength(1);
   },
 );

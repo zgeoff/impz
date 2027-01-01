@@ -12,7 +12,6 @@ type BuildInput = Parameters<ImpClient['images']['build']>[0];
 export async function runImageAdd(
   client: Pick<ImpClient, 'images' | 'system'>,
   input: AddInput,
-  label: string,
   output: ProgressOutput,
 ): Promise<Image> {
   if (!(await probeImageOpStream(client))) {
@@ -21,7 +20,7 @@ export async function runImageAdd(
 
   const events = await client.images.addStream(input);
 
-  return readImageOp(events, label, output);
+  return readImageOp(events, 'impz images add', output);
 }
 
 export async function runOnHostBuild(
