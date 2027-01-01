@@ -12,8 +12,8 @@ import { seedImpExposure } from '../../features/public-exposure/test-utils/seed-
 import { readImpByName } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { waitForFreeSlots } from '../../test-utils/host-net/wait-for-free-slots';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
+import { waitForFreeSlots } from '../../test-utils/network/wait-for-free-slots';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestCatalog } from '../../test-utils/platform/create-test-catalog';

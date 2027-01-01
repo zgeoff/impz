@@ -16,7 +16,7 @@ import {
   TunnelRefusedError,
   resolveTunnelTarget,
 } from '../../../services/network-policy/resolve-tunnel-target';
-import { createStubGuestNetwork } from '../../../test-utils/host-net/create-stub-guest-network';
+import { createStubGuestNetwork } from '../../../test-utils/network/create-stub-guest-network';
 import { startStubBrokerGuestSocket } from '../../../test-utils/network/start-stub-broker-guest-socket';
 import { startStubBrokerReplyTarget } from '../../../test-utils/network/start-stub-broker-reply-target';
 import { startStubEchoServer } from '../../../test-utils/network/start-stub-echo-server';

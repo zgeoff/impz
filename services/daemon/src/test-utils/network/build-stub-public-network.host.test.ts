@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { probeUnshare } from '../host-net/probe-unshare';
-import { runInNetns } from '../host-net/run-in-netns';
 import { buildStubPublicNetwork } from './build-stub-public-network';
+import { probeUnshare } from './probe-unshare';
+import { runInNetns } from './run-in-netns';
 
 test.skipIf(!probeUnshare(['sh', '-c', 'ip link && command -v ping']))(
   'it routes both guests to every address wan and ts answer on, with no ruleset',

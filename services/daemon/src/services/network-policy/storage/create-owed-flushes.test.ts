@@ -6,7 +6,7 @@ import { writeSlotLease } from '../../../core/life/leases/write-slot-lease';
 import { isRefused } from '../../../core/tables/refused';
 import type { ImpID } from '../../../core/tables/types';
 import { buildImpdLog } from '../../../impd/build-impd-log';
-import { buildMockSlotLease } from '../../../test-utils/host-net/build-mock-slot-lease';
+import { buildMockSlotLease } from '../../../test-utils/network/build-mock-slot-lease';
 import { createTestPolicyCore } from '../../../test-utils/network/create-test-policy-core';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { runSql } from '../../../test-utils/platform/run-sql';

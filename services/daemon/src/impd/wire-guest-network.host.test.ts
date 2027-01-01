@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { buildUnshare } from '../test-utils/host-net/build-unshare';
-import { probeUnshare } from '../test-utils/host-net/probe-unshare';
+import { buildUnshare } from '../test-utils/network/build-unshare';
+import { probeUnshare } from '../test-utils/network/probe-unshare';
 
 // the scenario builds a slot's namespace through the adapter inside an unshared network namespace
 // and sends frames from a stand-in guest
@@ -9,7 +9,7 @@ test.skipIf(!probeUnshare(['nft', 'list', 'ruleset']))(
   async () => {
     const unshare = buildUnshare({ mount: true, uid: process.getuid?.() });
 
-    const scenario = new URL('../test-utils/host-net/run-netns-scenario.ts', import.meta.url);
+    const scenario = new URL('../test-utils/network/run-netns-scenario.ts', import.meta.url);
 
     const child = Bun.spawn(
       [
