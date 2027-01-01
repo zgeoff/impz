@@ -6,6 +6,7 @@ import { CORE_MIGRATIONS } from '../platform/db/run-migrations';
 import type { CommandRunner } from '../platform/process/command-runner';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { REGISTERED_MIGRATIONS } from './registered-migrations';
+import { requireNoDroppedWork } from './require-no-dropped-work';
 
 export function openHostDatabase(
   path: Database,
@@ -39,7 +40,10 @@ interface HostDatabaseCheck {
 export function requireCompatibleHostDatabase(path: string, options: HostDatabaseCheck) {
   const migrations = options.parts === 'none' ? CORE_MIGRATIONS : REGISTERED_MIGRATIONS;
 
-  return requireCompatibleDatabase(path, options.runCommand, migrations);
+  return requireCompatibleDatabase(path, options.runCommand, {
+    migrations,
+    requireRows: requireNoDroppedWork,
+  });
 }
 
 function reportWorkerLoss(error: Error): never {

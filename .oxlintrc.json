@@ -2642,7 +2642,7 @@
         // the transaction that reports each imp it writes, in the core
         "services/daemon/src/platform/db/{observe-imp-writes,with-imp-transaction}.ts",
         // the database itself, which has to lose the name of an imp's table
-        "services/daemon/src/platform/db/{open-database,read-table-layout,require-no-dropped-work,run-migrations,write-database-copy}.ts"
+        "services/daemon/src/platform/db/{open-database,write-database-copy}.ts"
       ],
       "rules": { "impz/platform-names": "error" }
     },

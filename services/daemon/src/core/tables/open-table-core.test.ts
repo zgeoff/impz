@@ -40,7 +40,7 @@ async function setupTest() {
     network_members: { network: 'network_id', impID: 'imp_id' },
   } as const;
 
-  const layout = await readTableLayout(database.db);
+  const layout = await readTableLayout(database.db, 'imps');
 
   const existing = [...layout.keys()].filter((name) => !Object.hasOwn(columns, name));
 

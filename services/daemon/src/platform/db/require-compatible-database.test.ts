@@ -9,8 +9,6 @@ import { updateEnv } from '@zgeoff/testing';
 import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { seedFutureMigration } from '../../test-utils/platform/seed-future-migration';
-import { seedImp } from '../../test-utils/platform/seed-imp';
-import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { requireCompatibleDatabase } from './require-compatible-database';
 import { runMigrations, runMigrationsTo } from './run-migrations';
 
@@ -96,78 +94,6 @@ test('it waits for an existing reader of a compatible WAL to close', async () =>
   await expect(requireCompatibleDatabase(ctx.path, runCommand)).resolves.toBeUndefined();
 });
 
-test.each([
-  { journal: 'a WAL', kind: 'imp.create' },
-  { journal: 'no WAL', kind: 'imp.create' },
-  { journal: 'a WAL', kind: 'vm.fork-memory' },
-] as const)(
-  'it refuses a released database with $journal and an open $kind, names its imp and leaves the files as they were',
-  async (row) => {
-    const ctx = await setupTest();
-
-    const db = createUnmigratedDatabase(ctx.source);
-
-    await runMigrations(db);
-
-    const imp = await seedImp({ db }, { name: 'web' });
-
-    const id = await seedOperation(db, {
-      kind: row.kind,
-      params: {},
-      targetId: imp.id,
-      state: 'queued',
-      nowMs: 1000,
-    });
-
-    if (row.journal === 'no WAL') {
-      db.sqlite.run('PRAGMA wal_checkpoint(TRUNCATE)');
-    } else {
-      await copyFile(`${ctx.source}-wal`, `${ctx.path}-wal`);
-    }
-
-    await copyFile(ctx.source, ctx.path);
-
-    await db.destroy();
-
-    const readFiles = () =>
-      readdirSync(ctx.dataDir)
-        .toSorted()
-        .map((name) => ({ name, bytes: readFileSync(join(ctx.dataDir, name)) }));
-
-    const before = readFiles();
-
-    await expect(
-      requireCompatibleDatabase(ctx.path, runCommand, REGISTERED_MIGRATIONS),
-    ).rejects.toThrow(
-      `cannot upgrade this host while it has work that this impd can't finish. Run the release it ran before, settle each of these, then upgrade: imp web (${imp.id}) has the open ${row.kind} ${id}: let it finish, or remove the imp when it is parked`,
-    );
-
-    expect(readFiles()).toStrictEqual(before);
-  },
-);
-
-test('it takes a released database whose creates have ended', async () => {
-  const ctx = await setupTest();
-
-  const db = createUnmigratedDatabase(ctx.path);
-
-  await runMigrations(db);
-
-  await seedOperation(db, {
-    kind: 'imp.create',
-    params: {},
-    targetId: null,
-    state: 'ended',
-    nowMs: 1000,
-  });
-
-  await db.destroy();
-
-  await expect(
-    requireCompatibleDatabase(ctx.path, runCommand, REGISTERED_MIGRATIONS),
-  ).resolves.toBeUndefined();
-});
-
 test('it refuses a newer WAL without changing file bytes, ownership, mode, or change times', async () => {
   const ctx = await setupTest();
 
@@ -209,7 +135,7 @@ test('it refuses a newer WAL without changing file bytes, ownership, mode, or ch
   const last = Object.keys(REGISTERED_MIGRATIONS).toSorted().at(-1) ?? '';
 
   await expect(
-    requireCompatibleDatabase(ctx.path, runCommand, REGISTERED_MIGRATIONS),
+    requireCompatibleDatabase(ctx.path, runCommand, { migrations: REGISTERED_MIGRATIONS }),
   ).rejects.toThrow(`999_from_a_newer_impd, newer than this impd's last, ${last}:`);
 
   expect(readFiles()).toStrictEqual(before);

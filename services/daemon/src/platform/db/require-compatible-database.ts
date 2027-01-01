@@ -9,13 +9,24 @@ import { Kysely } from 'kysely';
 import * as z from 'zod';
 import type { CommandRunner } from '../process/command-runner';
 import { runChecked } from '../process/run-checked';
-import { requireNoDroppedWork } from './require-no-dropped-work';
-import { CORE_MIGRATIONS, readKnownMigrationHistory, readKnownMigrations } from './run-migrations';
+import { readKnownMigrationHistory, readKnownMigrations } from './run-migrations';
+import type { CORE_MIGRATIONS } from './run-migrations';
+
+interface Compatibility {
+  // left out, the core's own
+  readonly migrations?: typeof CORE_MIGRATIONS;
+
+  // throws when impd can't take over what the tables hold
+  readonly requireRows?: (
+    tables: readonly string[],
+    read: (query: string) => Promise<unknown>,
+  ) => Promise<void>;
+}
 
 export async function requireCompatibleDatabase(
   path: string,
   run: CommandRunner,
-  migrations = CORE_MIGRATIONS,
+  compatibility: Compatibility = {},
 ): Promise<void> {
   if (readFileVersion(path) === null) {
     return;
@@ -34,7 +45,7 @@ export async function requireCompatibleDatabase(
     // also needs isolation when the host cannot run the unprivileged SQLite CLI.
     const files = paths.filter((_file, index) => versions[index] !== null);
 
-    await requireCompatibleCopy(database, files, migrations);
+    await requireCompatibleCopy(database, files, compatibility);
   } else if (walCommand === null) {
     // SQLite can create WAL sidecars even on a read-only connection. Immutable mode skips that
     // coordination, but only the main file is visible to it.
@@ -47,9 +58,9 @@ export async function requireCompatibleDatabase(
       sqliteConstants.SQLITE_OPEN_READONLY | sqliteConstants.SQLITE_OPEN_URI,
     );
 
-    await requireCompatibleConnection(sqlite, migrations);
+    await requireCompatibleConnection(sqlite, compatibility);
   } else {
-    await requireCompatibleWAL(database, walCommand, run, migrations);
+    await requireCompatibleWAL(database, walCommand, run, compatibility);
   }
 
   const after = paths.map((file) => readFileVersion(file));
@@ -115,7 +126,7 @@ async function readWALCommand(run: CommandRunner): Promise<readonly string[] | n
 async function requireCompatibleCopy(
   path: string,
   files: readonly string[],
-  migrations: typeof CORE_MIGRATIONS,
+  compatibility: Compatibility,
 ): Promise<void> {
   await using scratch = await mkdtempDisposable(join(tmpdir(), 'impd-migration-check-'));
 
@@ -125,23 +136,25 @@ async function requireCompatibleCopy(
 
   using sqlite = new Database(join(scratch.path, basename(path)), { create: false });
 
-  await requireCompatibleConnection(sqlite, migrations);
+  await requireCompatibleConnection(sqlite, compatibility);
 }
 
 const TABLES_QUERY = "SELECT name FROM sqlite_schema WHERE type = 'table'";
 
 async function requireCompatibleConnection(
   sqlite: Database,
-  migrations: typeof CORE_MIGRATIONS,
+  compatibility: Compatibility,
 ): Promise<void> {
   const db = new Kysely({ dialect: buildSQLiteDialect(sqlite) });
 
   try {
-    await readKnownMigrations(db, migrations);
+    await readKnownMigrations(db, compatibility.migrations);
 
     const tables = parseTables(sqlite.query(TABLES_QUERY).all());
 
-    await requireNoDroppedWork(tables, (query) => Promise.resolve(sqlite.query(query).all()));
+    await compatibility.requireRows?.(tables, (query) =>
+      Promise.resolve(sqlite.query(query).all()),
+    );
   } finally {
     await db.destroy();
   }
@@ -160,7 +173,7 @@ async function requireCompatibleWAL(
   path: string,
   command: readonly string[],
   run: CommandRunner,
-  migrations: typeof CORE_MIGRATIONS,
+  compatibility: Compatibility,
 ): Promise<void> {
   const reader = { path, command, signal: AbortSignal.timeout(WAL_BUSY_TIMEOUT_MS) };
 
@@ -174,9 +187,9 @@ async function requireCompatibleWAL(
     }
 
     return readWALRows(reader, `SELECT name, timestamp FROM ${table}`, run);
-  }, migrations);
+  }, compatibility.migrations);
 
-  await requireNoDroppedWork(tables, (query) => readWALRows(reader, query, run));
+  await compatibility.requireRows?.(tables, (query) => readWALRows(reader, query, run));
 }
 
 const WAL_READ_COMPLETE = 'impz-wal-read-complete';

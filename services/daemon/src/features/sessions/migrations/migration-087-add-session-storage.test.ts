@@ -246,7 +246,9 @@ test('it refuses the 087 database from the 086 predecessor before changing state
 
   await requireCompatibleHostDatabase(ctx.directPath, { runCommand });
 
-  await expect(requireCompatibleDatabase(ctx.directPath, runCommand, predecessor)).rejects.toThrow(
+  await expect(
+    requireCompatibleDatabase(ctx.directPath, runCommand, { migrations: predecessor }),
+  ).rejects.toThrow(
     "the database is at migration 087_add_session_storage, newer than this impd's last, 086_add_image_file_metadata",
   );
 

@@ -162,7 +162,7 @@ test('it refuses revocation rights when a part declares that its rows stay', asy
 
 test('it opens with no parts when the physical tables of omitted parts are absent', async () => {
   const ctx = await setupTest();
-  const layout = await readTableLayout(ctx.db);
+  const layout = await readTableLayout(ctx.db, 'imps');
 
   const catalog = await openTableCatalog(ctx.db, { parcels: { id: 'id' } }, [...layout.keys()], {
     parts: 'none',
@@ -175,7 +175,7 @@ test('it opens with no parts when the physical tables of omitted parts are absen
 
 test('it refuses an unowned physical table even when running with no parts', async () => {
   const ctx = await setupTest();
-  const layout = await readTableLayout(ctx.db);
+  const layout = await readTableLayout(ctx.db, 'imps');
 
   const existing = [...layout.keys()].filter((name) => name !== 'checkpoints');
 
