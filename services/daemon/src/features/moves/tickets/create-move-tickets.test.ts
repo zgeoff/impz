@@ -689,6 +689,35 @@ test.each(['xfs', 'zfs'] as const)(
   },
 );
 
+test('it runs no zfs send and no zfs recv for a move between two ZFS hosts', async () => {
+  const source = buildStubZfsStorage('tank/source');
+  const target = buildStubZfsStorage('tank/target');
+
+  const ctx = await setupTest({
+    source: { createStorage: source.createStorage },
+    target: { createStorage: target.createStorage },
+  });
+
+  await createZfsUbuntuImage(ctx.source);
+  await createReadyImp(ctx.source.client, { name: 'dev', image: 'ubuntu' });
+
+  await ctx.source.client.checkpoints.create({ name: 'dev', label: 'v1' });
+  await ctx.source.client.imps.stop({ name: 'dev' });
+
+  const sent = await ctx.runMove('dev');
+
+  await ctx.waitForEnd(sent.ticket);
+
+  const moved = await ctx.target.client.imps.get({ name: 'dev' });
+
+  const commands = [...source.readPool().commands, ...target.readPool().commands];
+
+  expect({
+    state: moved.state,
+    streams: commands.filter((command) => /^zfs (?:send|recv|receive) /v.test(command)),
+  }).toStrictEqual({ state: 'stopped', streams: [] });
+});
+
 test.each(['xfs', 'zfs'] as const)(
   'it moves an imp there and back, with its checkpoints, between hosts on %s',
   async (backend) => {

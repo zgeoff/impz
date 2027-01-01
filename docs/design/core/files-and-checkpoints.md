@@ -338,6 +338,7 @@ Look beside each tick for the check. Unticked items remain open. Each path start
       `vm/storage/zfs/zfs-backend.test.ts`
 - [x] A disk goes as blocks between two ZFS hosts, as it does between two XFS hosts, because a cut
       read goes on at the byte it reached and a `zfs send` has to start again:
+      `it runs no zfs send and no zfs recv for a move between two ZFS hosts`,
       `it moves an imp there and back, with its checkpoints, between hosts on %s` and
       `it goes on at the byte that a cut read of a file reached, between hosts on %s` in
       `features/moves/tickets/create-move-tickets.test.ts`
