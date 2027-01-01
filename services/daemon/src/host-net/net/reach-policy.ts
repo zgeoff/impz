@@ -1,8 +1,8 @@
-import { buildRangeMatcher } from './build-range-matcher';
+import { buildRangeMatcher } from '@impz/shared/addresses/build-range-matcher';
+import { parseAddress } from '@impz/shared/addresses/parse-address';
 import { formatSubnet } from './derive-slot-address';
 import type { Subnet } from './derive-slot-address';
 import type { Ipv6Plan } from './ipv6-plan';
-import { parseAddress } from './parse-address';
 import type { Uplinks } from './read-uplinks';
 import {
   BLOCKED_RANGES6,

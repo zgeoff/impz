@@ -147,7 +147,7 @@ export async function createImpdTables(
       tailnetNames: options?.tailnetNames,
       moves: options?.moves ?? {
         readSelf: requireGuestRuntime,
-        isPeerAddress: requireGuestRuntime,
+        testCidr: null,
         clock: { now: db.log.now, sleep: requireGuestRuntime },
       },
       uploadFolder: options?.uploadFolder,

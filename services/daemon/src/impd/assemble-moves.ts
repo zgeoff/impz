@@ -2,6 +2,7 @@ import type { openTableCore } from '../core/tables/open-table-core';
 import { createMoves } from '../features/moves/create-moves';
 import { GENERATED_TABLES } from '../features/moves/generated-tables';
 import type { Rows } from '../features/moves/generated-tables';
+import { buildPeerRanges } from '../features/moves/peers/build-peer-ranges';
 import type { PeerSigner } from '../features/moves/peers/peer-signer';
 import type { PeerDeps } from '../features/moves/peers/send-to-peer';
 import { createMoveTickets } from '../features/moves/tickets/create-move-tickets';
@@ -58,6 +59,7 @@ export function assembleMoves(core: MovesCore) {
   const tables = core.openTables<Rows>(GENERATED_TABLES);
   const opened = createLateParts<OpenedMoves>('the tickets of moves open before their part runs');
   const assembly = core.moves;
+  const isPeerAddress = buildPeerRanges(assembly.testCidr).isAllowed;
 
   const trust = createTrustBundle({
     tables,
@@ -99,7 +101,7 @@ export function assembleMoves(core: MovesCore) {
         tickets,
         signer,
         readPeerUrl: host.readPeerUrl,
-        isPeerAddress: assembly.isPeerAddress,
+        isPeerAddress,
         readTrustEnd: trust.readTrustEnd,
         recordCall: host.recordCall,
         nowMs: host.nowMs,
@@ -111,7 +113,9 @@ export function assembleMoves(core: MovesCore) {
       return { tickets, respond };
     },
     part: createMoves({
-      ...assembly,
+      readSelf: assembly.readSelf,
+      clock: assembly.clock,
+      isPeerAddress,
       ...createMoveCallers(core),
       trust,
       queries: createTicketQueries({ tables }),

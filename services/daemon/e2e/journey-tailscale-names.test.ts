@@ -23,7 +23,7 @@ import {
   readTailnetMember,
   waitForTailnetIp,
 } from '@impz/e2e-harness/wait-for-tailnet-ip';
-import { parseServeStatus } from '../src/host-net/net/read-serve-ports';
+import { parseServeStatus } from '../src/features/tailnet-names/read-serve-ports';
 
 // One stack for every release, so the reboot back to the suite's settings
 // runs once the imp is gone.

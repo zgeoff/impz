@@ -1,6 +1,6 @@
 import { faker } from '@faker-js/faker';
-import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
 import type { CommandResult } from '../../platform/process/command-runner';
+import type { TailscaleStatus } from '../../services/access/auth/tailscale-status';
 
 interface StubTailnetNode {
   readonly node: string;

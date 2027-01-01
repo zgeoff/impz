@@ -1,5 +1,5 @@
-import type { TailscaleStatus } from '../../../host-net/net/tailscale-status';
 import { isAllowedOrigin } from '../../../platform/http/is-allowed-origin';
+import type { TailscaleStatus } from './tailscale-status';
 
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 

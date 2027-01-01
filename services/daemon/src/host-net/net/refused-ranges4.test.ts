@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildRangeMatcher } from './build-range-matcher';
+import { buildRangeMatcher } from '@impz/shared/addresses/build-range-matcher';
 import {
   BLOCKED_RANGES6,
   DOCUMENTATION_RANGES6,

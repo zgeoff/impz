@@ -5,14 +5,13 @@ import type { Files } from '../core/files/types';
 import { createSleepMemory } from '../core/life/saved-memory/create-sleep-memory';
 import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
-import { buildPeerRanges } from '../host-net/net/build-peer-ranges';
 import { readNetnsTapMac } from '../host-net/net/read-netns-tap-mac';
-import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import { ImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { waitAbortably } from '../platform/process/wait-abortably';
 import type { ApiAudit } from '../services/access/audit/api-audit';
+import type { TailscaleStatus } from '../services/access/auth/tailscale-status';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import { applyDeltaStream } from '../vm/storage/apply-delta-stream';
 import { DiskDeltaError } from '../vm/storage/disk-delta-error';
@@ -67,7 +66,7 @@ export function wireTicketHost(
   const boundaries = deps.moves ?? {};
   const pickWaitMs = boundaries.pickWaitMs ?? ((delayMs: number) => delayMs);
   const now = deps.clock.now;
-  const testCidr = buildPeerRanges(config.moves.testCidr).testCidr;
+  const testCidr = config.moves.testCidr;
 
   if (testCidr !== null) {
     getImpdLogger('move').warning(

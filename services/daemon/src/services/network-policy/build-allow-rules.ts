@@ -1,7 +1,7 @@
 import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { EgressPolicy } from '@impz/api';
-import { buildRangeMatcher } from '../../host-net/net/build-range-matcher';
-import { parseCidr } from '../../host-net/net/parse-cidr';
+import { buildRangeMatcher } from '@impz/shared/addresses/build-range-matcher';
+import { parseCidr } from '@impz/shared/addresses/parse-cidr';
 
 export interface AllowRules {
   readonly names: ReadonlySet<string>;
