@@ -1076,13 +1076,6 @@
               "error"
             ]
           },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "builder"
-            ]
-          },
           "vcpus": {
             "type": "integer",
             "exclusiveMinimum": 0,
@@ -1421,6 +1414,8 @@
           "state",
           "vcpus",
           "memoryMib",
+          "maxMemoryMib",
+          "backup",
           "diskMib",
           "ip",
           "slot",
@@ -1428,7 +1423,8 @@
           "httpPort",
           "url",
           "createdAt",
-          "lastActiveAt"
+          "lastActiveAt",
+          "cpu"
         ],
         "additionalProperties": false
       }
@@ -1519,13 +1515,6 @@
                 "sleeping",
                 "stopped",
                 "error"
-              ]
-            },
-            "kind": {
-              "type": "string",
-              "enum": [
-                "user",
-                "builder"
               ]
             },
             "vcpus": {
@@ -1866,6 +1855,8 @@
             "state",
             "vcpus",
             "memoryMib",
+            "maxMemoryMib",
+            "backup",
             "diskMib",
             "ip",
             "slot",
@@ -1873,7 +1864,8 @@
             "httpPort",
             "url",
             "createdAt",
-            "lastActiveAt"
+            "lastActiveAt",
+            "cpu"
           ],
           "additionalProperties": false
         }

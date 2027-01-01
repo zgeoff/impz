@@ -9,6 +9,7 @@ export function buildMockImpRow(overrides: Readonly<Partial<ImpRow>> = {}): ImpR
     state: 'running',
     vcpus: faker.number.int({ min: 1, max: 8 }),
     memoryMib: faker.number.int({ min: 128, max: 8192 }),
+    backup: true,
     slot: faker.number.int({ min: 1, max: 254 }),
     ip: faker.internet.ipv4(),
     port: faker.number.int({ min: 8000, max: 8999 }),

@@ -11,7 +11,7 @@ test('#formatImps notes why an imp boots cold and what it predates', () => {
     coldBootReason,
     outdated,
     ...imp
-  } = buildMockImp({ state: 'sleeping', kind: 'user' });
+  } = buildMockImp({ state: 'sleeping' });
 
   const rows = formatImps([
     { ...imp, nextBootReason: 'firecrackerVersion changed (v1.17.0 → v1.18.0)' },
@@ -24,7 +24,6 @@ test('#formatImps notes why an imp boots cold and what it predates', () => {
     { ...imp, name: 'v4', state: 'running', outdated: ['ipv6'] },
     { ...imp, name: 'away', state: 'stopped', move: 'moved' },
     { ...imp, name: 'here', state: 'stopped', move: 'receiving', outdated: ['agent'] },
-    { ...imp, name: 'build', kind: 'builder' },
   ]).split('\n');
 
   const notes = rows.map((row) => row.slice(rows[0]?.indexOf('NOTE')));
@@ -41,7 +40,6 @@ test('#formatImps notes why an imp boots cold and what it predates', () => {
     'no IPv6 until its next cold boot',
     'moved',
     'receiving; outdated: agent',
-    'image builder',
   ]);
 });
 
@@ -54,7 +52,7 @@ test('#formatImps notes an inner container that is down, and none that is up', (
     outdated,
     inner,
     ...imp
-  } = buildMockImp({ state: 'running', kind: 'user' });
+  } = buildMockImp({ state: 'running' });
 
   const rows = formatImps([
     { ...imp, name: 'down', inner: { up: false, restarts: 3 } },
@@ -83,6 +81,17 @@ test('#formatImps prints session counts and shows - for unavailable counts', () 
   expectTypeOf<Imp['sessions']>().toEqualTypeOf<number | undefined>();
 
   expect(column).toStrictEqual(['SESSIONS', '2', '0', '-', '-']);
+});
+
+test('#formatImps shows the most memory an imp can have only when it can grow', () => {
+  const rows = formatImps([
+    buildMockImp({ memoryMib: 1024, maxMemoryMib: 1024, pluggedMib: 0 }),
+    buildMockImp({ memoryMib: 1024, maxMemoryMib: 4096, pluggedMib: 512 }),
+  ]).split('\n');
+
+  const column = rows.map((row) => row.slice(rows[0]?.indexOf('MEMORY')).split(/\s{2,}/u)[0]);
+
+  expect(column).toStrictEqual(['MEMORY', '1024 MiB', '1536/4096 MiB']);
 });
 
 test("#formatImps shows what an imp's disk takes", () => {

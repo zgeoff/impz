@@ -26,7 +26,6 @@ const ImpRowSchema = ImpSchema.pick({
   state: true,
   vcpus: true,
   memoryMib: true,
-  maxMemoryMib: true,
   pluggedMib: true,
   backup: true,
   slot: true,
@@ -37,7 +36,6 @@ const ImpRowSchema = ImpSchema.pick({
   diskUsage: true,
   error: true,
   sessions: true,
-  cpu: true,
   coldBootReason: true,
 }).extend({
   lastActiveAt: z.iso.datetime(),

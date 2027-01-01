@@ -133,18 +133,9 @@ export { IMP_ERROR_STATUS_MAP } from './contract/imp-error-status-map';
 export { findOnlySchema } from './contract/find-only-schema';
 export type { ForbiddenReason } from './contract/imp-errors';
 export { isImpAllowed } from './rules/is-imp-allowed';
-export { ImpKindSchema, ImpSchema, ImpStateSchema } from './schemas/imp-schema';
+export { ImpSchema, ImpStateSchema } from './schemas/imp-schema';
 export type { ForkResult } from './schemas/fork-result-schema';
-
-export type {
-  Imp,
-  ImpAction,
-  ImpKind,
-  ImpState,
-  OutdatedPart,
-  UpdateResult,
-} from './schemas/imp-schema';
-
+export type { Imp, ImpAction, ImpState, OutdatedPart, UpdateResult } from './schemas/imp-schema';
 export { ProtocolSchemaSchema, buildProtocolSchema } from './protocols/build-protocol-schema';
 export type { MessageDirection, ProtocolSchema } from './protocols/build-protocol-schema';
 export { CONSOLE_SHELL } from './protocols/console-shell';

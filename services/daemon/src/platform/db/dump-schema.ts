@@ -18,7 +18,7 @@ const CUSTOM_IMPORTS = {
   AuditRefusal: '@impz/api',
   ColdBootCause: '@impz/api',
   GuestArch: '@impz/api',
-  ImpKind: '@impz/api',
+  ImpKind: './types',
   ImpState: '@impz/api',
   MoveSendStep: './types',
   SendOutcome: './types',

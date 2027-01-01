@@ -16,6 +16,8 @@ const MockImpSchema = ImpSchema.extend({
     .int()
     .positive()
     .default(() => faker.number.int({ min: 1, max: 32 }) * 128),
+  maxMemoryMib: ImpSchema.shape.maxMemoryMib.default(4096),
+  backup: ImpSchema.shape.backup.default(true),
   diskMib: z
     .int()
     .positive()
@@ -36,8 +38,7 @@ const MockImpSchema = ImpSchema.extend({
   url: z.url().default(() => faker.internet.url()),
   createdAt: z.date().default(() => faker.date.past()),
   lastActiveAt: z.date().default(() => faker.date.recent()),
-
-  cpu: ImpSchema.shape.cpu.unwrap().default(() => ({ limit: null, weight: 100 })),
+  cpu: ImpSchema.shape.cpu.default(() => ({ limit: null, weight: 100 })),
 });
 
 export function buildMockImp(overrides: Partial<Imp> = {}): Imp {

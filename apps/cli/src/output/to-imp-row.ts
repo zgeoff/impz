@@ -25,7 +25,7 @@ export function toImpRow(imp: Imp): Row {
 }
 
 function formatMemory(imp: Imp): string {
-  if (imp.maxMemoryMib === undefined) {
+  if (imp.maxMemoryMib === imp.memoryMib) {
     return `${String(imp.memoryMib)} MiB`;
   }
 

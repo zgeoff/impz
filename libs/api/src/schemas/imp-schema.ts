@@ -8,10 +8,6 @@ import { ProjectNameSchema } from './project-name-schema';
 
 export { ImpStateSchema } from './imp-state-schema';
 export type { ImpState } from './imp-state-schema';
-export const ImpKindSchema = z.enum(['user', 'builder']);
-
-export type ImpKind = z.infer<typeof ImpKindSchema>;
-
 const OutdatedPartSchema = z.enum(['firecracker', 'kernel', 'agent', 'impd', 'ipv6']);
 
 export type OutdatedPart = z.infer<typeof OutdatedPartSchema>;
@@ -40,16 +36,16 @@ const ImpFieldsBeforeSessions = {
   owner: PrincipalIdSchema.optional(),
   image: NameSchema,
   state: ImpStateSchema,
-
-  kind: ImpKindSchema.optional(),
   vcpus: z.int().positive(),
   memoryMib: z.int().positive(),
 
-  maxMemoryMib: z.int().positive().optional(),
+  // the same as memoryMib for an imp whose memory can't grow
+  maxMemoryMib: z.int().positive(),
 
   pluggedMib: z.int().nonnegative().optional(),
 
-  backup: z.boolean().optional(),
+  // whether backups include the imp
+  backup: z.boolean(),
 
   diskMib: z.int().positive(),
 
@@ -91,7 +87,7 @@ const ImpFieldsAfterSessions = {
 
   outdated: z.array(OutdatedPartSchema).readonly().optional(),
 
-  cpu: z.object({ limit: z.number().positive().nullable(), weight: z.int() }).optional(),
+  cpu: z.object({ limit: z.number().positive().nullable(), weight: z.int() }),
 };
 
 export const LegacyImpSchema = z.object({

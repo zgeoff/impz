@@ -43,7 +43,6 @@ export function wireImpViews(
   const toSeenImp = (record: ImpRecord, atMs = clock.now()): SeenImp => ({
     ...buildCoreImp(record, [], { isBusy: () => false, uses: () => ({}) }),
     imageName: record.imageName ?? 'unknown',
-    kind: record.kind,
     ip: record.ip,
     sleepVMID: record.sleepVMID,
     awakeMs:

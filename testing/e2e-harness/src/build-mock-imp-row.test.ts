@@ -9,6 +9,7 @@ test('it builds a default imp row', () => {
     state: 'running',
     vcpus: expect.toBeNumber(),
     memoryMib: expect.toBeNumber(),
+    backup: true,
     slot: expect.toBeNumber(),
     ip: expect.toBeString(),
     port: expect.toBeNumber(),

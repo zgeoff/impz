@@ -1,4 +1,4 @@
-import type { ImpKind, ImpState, PrincipalId } from '@impz/api';
+import type { ImpState, PrincipalId } from '@impz/api';
 import { appendImpChange } from './append-imp-change';
 import { appendImpEvent } from './append-imp-event';
 import { captureImpBefore, writeObservedImp } from './observe-imp-writes';
@@ -9,6 +9,7 @@ import type { ClaimView, ImpClaimColumns } from './to-imp-claim';
 import { toImpClash } from './to-imp-clash';
 import { toImpRecord } from './to-imp-record';
 import type { MoveState } from './to-move-claim';
+import type { ImpKind } from './types';
 import { withImpTransaction } from './with-imp-transaction';
 import type { ImpTransaction } from './with-imp-transaction';
 
