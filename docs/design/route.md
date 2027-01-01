@@ -390,13 +390,12 @@ upgrade, and moves stay off until every host runs this release, so no code reads
 
 ### 18. Clear out
 
-- **Deletes:** the unread columns and tables, the old import zones and the list of old paths.
+- **Deletes:** the unread columns and tables, the old import zones and the list of old paths. The
+  upgrade converts what a host holds, and [refuses](#work-that-is-still-open) what is still open.
 - **Keeps:** the marks, tickets, outcomes and handovers of old moves, and their triggers.
   `restore-db.sh` reads them to refuse a database copy that would run one imp on two hosts. The old
   stage names stay as well, because a stage with an old name can be
   [the only copy of a disk](#work-that-is-still-open).
-- **Migrates:** the upgrade converts what a host holds, and [refuses](#work-that-is-still-open) what
-  is still open.
 - **You notice:** nothing.
 - **Proof:** the list of old paths is gone. The upgrade test passes from `v9.0.0-rc.16`, there and
   back.
