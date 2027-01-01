@@ -382,7 +382,9 @@ Each line is a test of this feature, on the test daemon unless it says more.
       `it refuses a disk smaller than its image filesystem` and
       `it grows the filesystem of a new disk on the host before the first boot` in
       `core/life/grow/create-resizes.test.ts`
-- [ ] "it makes the imp from newer files when its image is replaced meanwhile"
+- [x] "it makes the imp from newer files when its image is replaced meanwhile":
+      `#imps.create makes the imp from newer files when its image is replaced meanwhile` in
+      `features/imps-api/create-imps-api.test.ts`
 - [x] "it names no imp that the caller can't see when a name is taken":
       `#imps.create refuses a taken name without naming an imp that the caller cannot see` in
       `features/imps-api/create-imps-api.test.ts`

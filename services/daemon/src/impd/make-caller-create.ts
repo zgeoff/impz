@@ -1,12 +1,13 @@
 import type { Operation as ApiOperation } from '@impz/api';
 import { readOperation, waitForChange } from '@impz/durable';
 import type { Operation, OperationRunner } from '@impz/durable';
+import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { toCreateAnswer } from '../api/to-create-answer';
 import type { LiveCredential } from '../api/types';
 import { toCreateParams } from '../core/create/to-create-params';
 import { toVisibleCreate } from '../core/create/to-visible-create';
-import type { CheckCreate, ImpCreation } from '../core/create/types';
+import type { CheckCreate, ImpCreation, StartedCreate } from '../core/create/types';
 import { parseOperationPrincipal } from '../core/events/parse-operation-principal';
 import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
@@ -17,6 +18,7 @@ import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../platform/errors/build-not-found-error';
 import { buildRetryConflictError } from '../platform/errors/build-retry-conflict-error';
+import { isImpdError } from '../platform/errors/impd-error';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { isOperationVisible } from '../services/access/principal/is-operation-visible';
 import { toImpOwner } from '../services/access/principal/to-imp-owner';
@@ -55,6 +57,8 @@ export interface CallerCreateDeps extends CreateReads {
   readonly toSeenImp: WiredImpViews['toSeenImp'];
 }
 
+type CallerCreateRequest = Parameters<CallerCreateDeps['creates']['startCreate']>[0];
+
 export function makeCallerCreate(deps: CallerCreateDeps): CreateImp {
   // Reads the end from the operation, so a repeated call gets the end that the first one got
   const waitForMade = async (operationID: string) => {
@@ -77,7 +81,7 @@ export function makeCallerCreate(deps: CallerCreateDeps): CreateImp {
 
     await requireAccess(deps.db, asking, null);
 
-    const started = await deps.creates.startCreate({
+    const request: CallerCreateRequest = {
       params: toCreateParams(params),
       principal: principal.id,
       retryKey: retryKey ?? null,
@@ -107,8 +111,9 @@ export function makeCallerCreate(deps: CallerCreateDeps): CreateImp {
           },
         };
       },
-    });
+    };
 
+    const started = await startWithImage(deps.creates, request);
     const operation = await readCreate(deps.db, started.operationId);
 
     // a retry may come after the caller lost its access, so its imp is read after this check
@@ -197,4 +202,29 @@ async function readTarget(db: ImpDatabase, create: Operation): Promise<ImpRecord
   const imp = create.targetId === null ? undefined : await readImpById(db, create.targetId);
 
   return imp ?? null;
+}
+
+// Starts the create once more when its image went after it was found: the name may have newer files
+// by now.
+async function startWithImage(
+  creates: CallerCreateDeps['creates'],
+  request: CallerCreateRequest,
+): Promise<StartedCreate> {
+  try {
+    return await creates.startCreate(request);
+  } catch (error) {
+    if (!isImageGone(error)) {
+      throw error;
+    }
+
+    return creates.startCreate(request);
+  }
+}
+
+function isImageGone(error: unknown): boolean {
+  if (isImpdError(error, 'NOT_FOUND')) {
+    return isRecord(error.data) && error.data['kind'] === 'image';
+  }
+
+  return isImpdError(error, 'FILES_MISSING');
 }

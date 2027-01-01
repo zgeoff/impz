@@ -1213,6 +1213,31 @@ test('#imps.create fails with NOT_FOUND when its image is removed after the rout
   ]);
 });
 
+test('#imps.create makes the imp from newer files when its image is replaced meanwhile', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+  await ctx.createTestImage('base-2');
+  await ctx.client.images.alias({ alias: 'tools', image: 'base-1' });
+
+  ctx.holdNextCreate();
+
+  const creating = createReadyImp(ctx.client, { name: 'dev-a', image: 'tools' });
+
+  await ctx.reachedCreate;
+
+  await ctx.client.images.alias({ alias: 'tools', image: 'base-2' });
+  await ctx.client.images.remove({ name: 'base-1' });
+
+  await runArtifactRetention(ctx);
+
+  ctx.releaseCreate();
+
+  const imp = await creating;
+
+  expect(imp.image).toBe('base-2');
+});
+
 test('#imps.create puts an imp in a project with its labels, and a get by project and name returns it', async () => {
   const ctx = await setupTest();
 
