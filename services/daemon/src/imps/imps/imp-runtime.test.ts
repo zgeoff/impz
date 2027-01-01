@@ -32,6 +32,7 @@ import type { ImpID } from '../../core/tables/types';
 import type { Check } from '../../core/write-imp/ask';
 import { readImpWorkIds } from '../../impd/read-imp-work-ids';
 import { readImpByName, updateImpActivity } from '../../platform/db/list-imps';
+import { buildTargetCaller } from '../../services/access/build-target-caller';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -96,7 +97,7 @@ test.each(
 
   await ctx.createTestImage('ubuntu');
 
-  const caller = buildMockPrincipal({ kind: 'tailnet', revokedBy: [] });
+  const caller = buildTargetCaller(buildMockPrincipal({ kind: 'tailnet', revokedBy: [] }));
   const target = { kind: 'name', name: 'reed', caller } as const;
   const options = { mode: row.mode, countAs: 'exec' } as const;
 
@@ -1269,7 +1270,10 @@ test('#readAgent refuses a caller whose credential is gone, as a follow does on 
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
-  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+  const caller = buildTargetCaller(
+    buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] }),
+  );
+
   const reading = ctx.impd.imps.readAgent({ kind: 'name', name: 'dev', caller });
 
   await expect(reading).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
@@ -1657,7 +1661,9 @@ test('#openGuest releases the count after a revoked credential fails its check',
 
   invariant(imp);
 
-  const caller = buildMockPrincipal({ credentialId: 'removed', revokedBy: ['removed'] });
+  const caller = buildTargetCaller(
+    buildMockPrincipal({ credentialId: 'removed', revokedBy: ['removed'] }),
+  );
 
   const opening = ctx.imps.openGuest(
     { kind: 'resolved', imp, caller },

@@ -3,7 +3,6 @@ import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createMoveClaims } from '../../impd/create-move-claims';
 import { createImp, readImpById } from '../../platform/db/list-imps';
-import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
@@ -48,7 +47,6 @@ async function setupTest() {
   const busy = new Set<string>();
 
   const core = await openTableCore(database.db, {
-    requireLiveCredential,
     columns: { ...columns, ...checkpointColumns },
     existing: [],
     reservedLabels: ['held', 'admin--bay'],

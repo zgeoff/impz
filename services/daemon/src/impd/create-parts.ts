@@ -173,7 +173,6 @@ interface PartCore
       | 'requireOwners'
       | 'transactions'
       | 'files'
-      | 'readCredential'
       | 'readViewImps'
     > {
   readonly db: ImpDatabase;

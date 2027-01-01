@@ -23,7 +23,7 @@ export type RequireCheck = (id: ImpID, by: Check, reference: string) => Promise<
 
 // An imp whose guest a call opens. The check runs after each wait: once the call has the imp's turn,
 // and again once the guest has started. A start that fails ends the call with its own error.
-export type CheckedTarget = ImpTarget & { readonly by?: Check };
+export type CheckedTarget<Live = unknown> = ImpTarget<Live> & { readonly by?: Check };
 
 // the same for a call that names no imp
 export type HostCheck = (trx: Trx) => Promise<Refused | null>;

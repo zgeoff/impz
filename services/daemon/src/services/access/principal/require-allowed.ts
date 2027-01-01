@@ -1,5 +1,5 @@
 import type { Scope } from '@impz/api';
-import type { LiveCredential } from '../../../platform/db/types';
+import type { LiveCredential } from '../../../api/types';
 import { buildForbiddenError } from '../../../platform/errors/build-not-found-error';
 import type { Target } from '../types';
 import { decide } from './decide';

@@ -1,5 +1,5 @@
 import type { ImpAttributes, Scope } from '@impz/api';
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 import { decide } from './decide';
 
 export function isImpVisible(

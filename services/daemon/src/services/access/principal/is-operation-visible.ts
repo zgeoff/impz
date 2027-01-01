@@ -1,5 +1,5 @@
 import type { ImpAttributes, PrincipalId } from '@impz/api';
-import type { LiveCredential } from '../../../platform/db/types';
+import type { LiveCredential } from '../../../api/types';
 import { isHostManager } from './is-host-manager';
 import { isImpVisible } from './is-imp-visible';
 

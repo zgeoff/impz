@@ -9,18 +9,18 @@ import type { GuestLink } from '../../core/drivers/network/slot-lease';
 import { resolveMaxMemoryMib } from '../../core/host-memory/elastic/resolve-max-memory-mib';
 import type { Claim } from '../../core/write-imp/claim';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
-import type { Principal } from '../../platform/caller/types';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
+import type { TargetCaller } from '../../platform/db/read-imp-by-target';
 import { requireFreeHostLabel } from '../../platform/db/require-free-host-label';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
-import type { LiveCredential } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImageRecord } from '../../services/images/storage/create-image';
 import type { AbsentImage } from '../../services/images/storage/image-record';
 import { createImpRecord, requireCreateCaller } from './create-imp-record';
+import type { LiveCredential } from './create-imp-record';
 import type { ImpContext } from './imp-context';
 
 export interface CreateImpInput {
@@ -72,7 +72,7 @@ export interface CreateImpInput {
 
   // the principal behind a call that makes the imp; the transaction that writes the imp's row
   // checks its credential first
-  readonly caller?: Readonly<Principal>;
+  readonly caller?: TargetCaller<LiveCredential>;
 
   // checks whether the source of a copied imp is still what the copy was made of, and whether the
   // caller can still copy it, first in the transaction that writes the imp's row

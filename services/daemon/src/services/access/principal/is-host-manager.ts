@@ -1,4 +1,4 @@
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 import { decide } from './decide';
 
 export function isHostManager(principal: Readonly<Principal>, nowMs: number): boolean {

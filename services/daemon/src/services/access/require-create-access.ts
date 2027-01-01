@@ -1,6 +1,6 @@
 import type { FitInput } from '@impz/api';
+import type { LiveCredential } from '../../api/types';
 import type { ImpQueries } from '../../platform/db/open-database';
-import type { LiveCredential } from '../../platform/db/types';
 import { requireAllowed } from './principal/require-allowed';
 import { requireNetworkScope } from './require-network-scope';
 import { requireTemplateSource } from './require-template-source';

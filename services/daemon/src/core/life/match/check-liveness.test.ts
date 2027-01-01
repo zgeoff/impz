@@ -8,6 +8,7 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createImp, readImpById, readImpByName } from '../../../platform/db/list-imps';
+import { buildTargetCaller } from '../../../services/access/build-target-caller';
 import {
   removeTokenRecord,
   writeTokenRecord,
@@ -1195,7 +1196,9 @@ test('#withImp refuses a caller whose token goes while the locked probe finds th
 
   await writeTokenRecord(ctx.db, token, []);
 
-  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const caller = buildTargetCaller(
+    buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] }),
+  );
 
   const turns = ctx.createTurns(async () => {
     await removeTokenRecord(ctx.db, token.id);

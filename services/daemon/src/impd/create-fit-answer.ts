@@ -1,5 +1,5 @@
 import type { Fit, FitInput } from '@impz/api';
-import type { ApiPart } from '../api/types';
+import type { ApiPart, LiveCredential } from '../api/types';
 import type { createFitReader } from '../core/fits/create-fit-reader';
 import type { CheckFit, FitAsk } from '../core/fits/types';
 import { withRefusal } from '../core/fits/with-refusal';
@@ -7,7 +7,6 @@ import { resolveMaxMemoryMib } from '../core/host-memory/elastic/resolve-max-mem
 import { isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { ImpDatabase } from '../platform/db/open-database';
-import type { LiveCredential } from '../platform/db/types';
 import { requireCreateAccess } from '../services/access/require-create-access';
 import { toCallerError } from '../services/access/to-caller-error';
 import type { ImageRecord } from '../services/images/storage/image-record';

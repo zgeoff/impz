@@ -1,4 +1,4 @@
-import type { LiveCredential } from '../../../platform/db/types';
+import type { LiveCredential } from '../../../api/types';
 import { hasAllGrant } from './has-all-grant';
 import { requireAllowed } from './require-allowed';
 

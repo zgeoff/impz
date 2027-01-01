@@ -3,13 +3,13 @@ import type { GrantID, OAuthClientID } from '@zgeoff/mcp-auth';
 import { toTagged } from '@zgeoff/std';
 import { sql } from 'kysely';
 import invariant from 'tiny-invariant';
+import type { GrantableSecret } from '../../../api/types';
 import { createImpdMcpAuth } from '../../../features/sign-in/oauth/create-impd-mcp-auth';
 import { createRevocations } from '../../../services/access/auth/revocations';
 import { loadTokenStore } from '../../../services/access/auth/token-store';
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { seedLegacyOAuthGrant } from '../../../test-utils/platform/seed-legacy-oauth-grant';
-import type { GrantableSecret } from '../../caller/types';
 import { readNames } from '../read-names';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
 

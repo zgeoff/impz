@@ -1,11 +1,11 @@
 import type { GuestArch } from '@impz/api';
+import type { LiveGuard } from '../api/types';
 import { formatOperationPrincipal } from '../core/events/format-operation-principal';
 import { isRefused } from '../core/tables/refused';
 import type { HeldRecord } from '../core/turns/types';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
-import type { LiveGuard } from '../platform/db/types';
 import { buildConflictError, buildNotFoundError } from '../platform/errors/build-not-found-error';
 import { ImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';

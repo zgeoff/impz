@@ -3,6 +3,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { buildClaimToken } from '../../core/claims/build-claim-token';
 import { createImp, readImpById } from '../../platform/db/list-imps';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { buildTargetCaller } from '../../services/access/build-target-caller';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -156,10 +157,9 @@ test('#withImp refuses a caller whose token was removed before its turn, and run
 
   const action = mock(() => Promise.resolve());
 
-  const caller = buildMockPrincipal({
-    credentialId: 'gone',
-    revokedBy: ['gone'],
-  });
+  const caller = buildTargetCaller(
+    buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] }),
+  );
 
   const refusal = ctx.turns.withImp({ kind: 'name', name: 'dev', caller }, action);
 
@@ -215,7 +215,10 @@ test("#withImp completes impd's repair of a sleeping imp whose memory is lost, t
     sleptAt: new Date(ctx.db.log.now()),
   });
 
-  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+  const caller = buildTargetCaller(
+    buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] }),
+  );
+
   const refusal = ctx.turns.withImp({ kind: 'name', name: 'dev', caller }, () => Promise.resolve());
 
   await expect(refusal).rejects.toMatchObject({ code: 'UNAUTHORIZED' });

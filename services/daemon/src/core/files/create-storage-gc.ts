@@ -1,6 +1,6 @@
 import type { DroppedStorage, OrphanStorage, StorageGc } from '@impz/api';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import type { LiveGuard } from '../../platform/db/types';
+import type { LiveCheck } from '../../platform/db/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { printSweep } from '../../vm/storage/print-sweep';
 import type { OrphanLogging } from '../../vm/storage/print-sweep';
@@ -26,7 +26,7 @@ interface ManualGcOptions extends GcOptions {
 
   // runs once, in the transaction that reads the live names, after the sweep's list and before its
   // first removal; the kept secret files go later without another check
-  readonly guard?: LiveGuard;
+  readonly guard?: LiveCheck;
 }
 
 export interface StorageGcService {

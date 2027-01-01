@@ -1,4 +1,10 @@
-import type { ImpAttributes, Imp as ImpView, publicParts } from '@impz/api';
+import type {
+  AccessGrant,
+  ImpAttributes,
+  Imp as ImpView,
+  PrincipalId,
+  publicParts,
+} from '@impz/api';
 import type { AnswerLimit, ProcedureAccess, PublicPart, PublicProcedure } from '@impz/api/public';
 import type { AnySchema, InferSchemaInput } from '@orpc/contract';
 import type * as z from 'zod';
@@ -7,20 +13,76 @@ import type { Refused } from '../core/tables/refused';
 import type { ImpID, Trx, Wire } from '../core/tables/types';
 import type { Check, HostCheck } from '../core/write-imp/ask';
 import type { Imp } from '../core/write-imp/imp';
-import type { LiveCredential } from '../platform/db/types';
+import type { ImpQueries } from '../platform/db/open-database';
 
 export interface PartAccess {
   readonly parts: readonly ApiPart[];
   readonly selection: 'all' | 'inner';
   readonly readCredential: (
     trx: Trx,
-    principal: LiveCredential['principal'],
+    principal: Principal,
     nowMs: number,
   ) => Promise<LiveCredential>;
 }
 
+export interface GrantableSecret {
+  readonly name: string;
+  readonly generation: string;
+}
+
+export interface Principal {
+  readonly id: PrincipalId;
+  readonly kind: 'token' | 'dashboard' | 'ssh' | 'tailnet' | 'oauth' | 'service' | 'host' | 'imp';
+
+  // for messages and the audit log
+  readonly display: string;
+
+  // how a lease names its holder; it can differ from `display`, such as a node name in place of a
+  // login
+  readonly leaseDisplay: string;
+  readonly grants: readonly AccessGrant[];
+
+  // empty for oauth and service
+  readonly grantable: readonly GrantableSecret[];
+  readonly imageRefPrefix: string | null;
+
+  // the ID that proved the identity, for the audit log
+  readonly credentialId: string;
+
+  // every token, grant or SSH key ID whose removal ends the principal; an OAuth grant that an imp
+  // token approved ends when either goes
+  readonly revokedBy: readonly string[];
+  readonly expiresAt: number | null;
+
+  // The ID in `revokedBy` that names neither a token nor an SSH key, such as a dashboard session's
+  // or an OAuth grant's. The way in that knows the credential answers whether it still holds, when a
+  // write asks again in its transaction, which `queries` reads.
+  readonly ownCredential?: {
+    readonly id: string;
+    readonly readLive: (queries: Pick<ImpQueries, 'selectFrom'>) => Promise<boolean>;
+  };
+
+  // set for an `imp` principal; a `self` grant reads it
+  readonly impId: string | null;
+
+  // false for a tagged tailnet node with no stable ID: a later node can take its name, so the imps
+  // it creates have no owner
+  readonly canOwn: boolean;
+}
+
+// A principal whose credential was found live, as its rows hold it at `nowMs`.
+export interface LiveCredential {
+  readonly principal: Principal;
+  readonly nowMs: number;
+}
+
+// Checks that the credential behind a call is still live, with the queries it is given, and
+// returns the principal as its rows hold it now. A service runs it first in the transaction of its
+// write; a call from impd itself passes none.
+export type LiveGuard = (queries?: ImpQueries) => Promise<LiveCredential>;
+
 export interface Caller {
-  readonly principal: LiveCredential['principal'];
+  readonly principal: Principal;
   readonly ended: AbortSignal;
 }
 

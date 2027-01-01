@@ -7,7 +7,6 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import type { LiveCredential, RequireLiveCredential } from '../../platform/db/types';
 import {
   buildNotFoundError,
   buildStoppingError,
@@ -29,7 +28,6 @@ interface TurnContext {
   readonly db: ImpDatabase;
   readonly now: () => number;
   readonly requireCheck: RequireCheck;
-  readonly requireLiveCredential: RequireLiveCredential;
   readonly listParked: () => readonly {
     readonly id: string;
     readonly canRetry: boolean;
@@ -65,9 +63,9 @@ export interface ImpTurns {
 
   // `live` is the caller as the turn's credential check read it, for an action that decides again;
   // undefined when the target names no caller, or carries the call's own check
-  readonly withImp: <T>(
-    target: CheckedTarget,
-    action: (imp: HeldRecord, live: LiveCredential | undefined) => Promise<T>,
+  readonly withImp: <T, Live>(
+    target: CheckedTarget<Live>,
+    action: (imp: HeldRecord, live: Live | undefined) => Promise<T>,
     options?: WithImpOptions,
   ) => Promise<T>;
 
@@ -319,9 +317,9 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
       return imp;
     },
     findImp: readAvailable,
-    withImp: async <T>(
-      target: CheckedTarget,
-      action: (imp: HeldRecord, live: LiveCredential | undefined) => Promise<T>,
+    withImp: async <T, Live>(
+      target: CheckedTarget<Live>,
+      action: (imp: HeldRecord, live: Live | undefined) => Promise<T>,
       options: WithImpOptions = {},
     ) => {
       turns.requireOutsideTransaction();

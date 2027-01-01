@@ -1,4 +1,4 @@
-import type { LiveGuard } from '../../platform/db/types';
+import type { LiveGuard } from '../../api/types';
 import { buildMockPrincipal } from '../identity/build-mock-principal';
 
 // A guard that finds the credential live, and records for each call whether the queries it got

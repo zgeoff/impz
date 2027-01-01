@@ -5,8 +5,7 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
-import type { RequireLiveCredential } from '../../../platform/db/types';
+import type { TargetCaller } from '../../../platform/db/read-imp-by-target';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
@@ -64,7 +63,6 @@ const RemovalSchema = z
 type RemovalRows = (trx: ImpTransaction) => Promise<void>;
 
 interface RemovalDeps {
-  readonly requireLiveCredential: RequireLiveCredential;
   readonly abandonedCaptures: {
     readonly pick: (
       entry: ReturnType<RemovalSteps['listParked']>[number],
@@ -165,7 +163,7 @@ export function createParkedRemovals(deps: RemovalDeps) {
   const remove = async <TLocked extends ImpRecord>(
     context: LockedRemovalSteps<TLocked>,
     imp: TLocked,
-    caller?: ImpTarget['caller'],
+    caller?: TargetCaller,
   ) => {
     invariant(context.isHeldRecord(imp), 'removal requires a live imp lock');
 
@@ -213,9 +211,7 @@ export function createParkedRemovals(deps: RemovalDeps) {
     if (pending !== undefined) {
       const rows = await deps.prepareRemoval(imp);
 
-      if (caller !== undefined) {
-        await deps.requireLiveCredential(context.db, caller, context.now());
-      }
+      await caller?.requireLive(context.db, context.now());
 
       await run(pending.id, imp, rows);
 
@@ -238,10 +234,7 @@ export function createParkedRemovals(deps: RemovalDeps) {
     await runner.failParked(
       parked.map((entry) => entry.id),
       async (trx, at) => {
-        if (caller !== undefined) {
-          await deps.requireLiveCredential(trx, caller, at);
-        }
-
+        await caller?.requireLive(trx, at);
         await context.requireClaim(trx, imp);
 
         const vmIds = new Set<string>();
@@ -321,7 +314,7 @@ export function createParkedRemovals(deps: RemovalDeps) {
       holder.context = context;
 
       return {
-        remove: (imp: TLocked, caller?: ImpTarget['caller']) => remove(context, imp, caller),
+        remove: (imp: TLocked, caller?: TargetCaller) => remove(context, imp, caller),
         resume: async (imp: TLocked, id: string) => {
           invariant(context.isHeldRecord(imp));
 

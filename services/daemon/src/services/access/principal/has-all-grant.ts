@@ -1,6 +1,6 @@
 import { hasScope } from '@impz/api';
 import type { Scope } from '@impz/api';
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 
 // Whether a grant on every imp reaches the scope, which is what a call that no grant on some imps
 // can stand in for needs.

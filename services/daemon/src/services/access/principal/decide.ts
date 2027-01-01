@@ -8,7 +8,7 @@ import {
 } from '@impz/api';
 import type { AccessGrant, ImpAttributes, Scope } from '@impz/api';
 import { match } from 'ts-pattern';
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 import type { Decision, Target } from '../types';
 import { describeExpired } from './describe-expired';
 import { toImpOwner } from './to-imp-owner';

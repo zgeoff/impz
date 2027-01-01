@@ -1,8 +1,7 @@
 import type { Fit, FitInput, OutdatedPart, StorageGc, SystemInfo } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
-import type { ApiPart } from '../../api/types';
+import type { ApiPart, LiveCredential, LiveGuard, Principal } from '../../api/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { LiveCredential, LiveGuard } from '../../platform/db/types';
 import type { HostResources } from '../../vm/host/host-resources';
 
 interface HostSettings {
@@ -99,7 +98,7 @@ export interface HostUpkeepDeps extends HostInfoDeps {
   readonly work: UpkeepWork;
   readonly readFit: (input: FitInput, live: LiveCredential) => Promise<Fit>;
   readonly requireLive: (
-    principal: LiveCredential['principal'],
+    principal: Principal,
     queries?: Parameters<LiveGuard>[0],
   ) => Promise<LiveCredential>;
 }

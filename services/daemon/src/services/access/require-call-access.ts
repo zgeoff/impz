@@ -1,4 +1,4 @@
-import type { Principal } from '../../platform/caller/types';
+import type { Principal } from '../../api/types';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { readAccessCheck } from './read-access-check';
 import type { CallAccessReaders, CallAccessRequest, ResolvedImps } from './types';

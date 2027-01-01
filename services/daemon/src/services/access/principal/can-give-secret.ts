@@ -1,5 +1,4 @@
-import type { SecretRef } from '../../../api/types';
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal, SecretRef } from '../../../api/types';
 import { hasAllGrant } from './has-all-grant';
 
 // Whether the caller may give an imp the secret under the binding that its generation names.

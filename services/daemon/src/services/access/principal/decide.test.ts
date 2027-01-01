@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { AccessGrant, ImpAttributes, Scope } from '@impz/api';
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 import { buildMockImpAttributes } from '../../../test-utils/identity/build-mock-imp-attributes';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import type { Decision, Target } from '../types';

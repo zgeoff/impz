@@ -1,4 +1,4 @@
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 import { ROOT_TOKEN_ID } from '../constants';
 
 type CredentialSubject = Pick<

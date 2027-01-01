@@ -1,5 +1,5 @@
 import { parseImpRef } from '@impz/api';
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import {
   buildForbiddenError,

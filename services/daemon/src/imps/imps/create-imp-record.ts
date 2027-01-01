@@ -9,13 +9,12 @@ import type { Hold } from '../../core/files/artifacts/types';
 import { buildSleepTag } from '../../core/files/build-sleep-tag';
 import { writeGuestLink } from '../../core/life/leases/write-guest-link';
 import type { Claim } from '../../core/write-imp/claim';
-import type { Principal } from '../../platform/caller/types';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
+import type { TargetCaller } from '../../platform/db/read-imp-by-target';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
-import type { LiveCredential } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { requireAllowed } from '../../services/access/principal/require-allowed';
@@ -24,6 +23,9 @@ import type { ImageRecord } from '../../services/images/storage/create-image';
 import type { AbsentImage } from '../../services/images/storage/image-record';
 import type { ImpClock, ImpDisk, ImpHost, ImpNetwork, ImpVms } from './imp-context';
 import { resolveImpName } from './resolve-imp-name';
+
+// the caller as its credential's rows hold it now, which is what access decides a write on
+export type LiveCredential = NonNullable<Parameters<typeof requireAllowed>[0]>;
 
 const CREATE_TRIES = 3;
 const OPEN_POLICY: EgressPolicy = { mode: 'open', allow: [] };
@@ -60,7 +62,7 @@ interface NewImpInput {
 
   // The principal behind the create. The transaction that writes the row checks its credential
   // first and decides the create again on the principal as its token's row holds it.
-  readonly caller?: Readonly<Principal> | undefined;
+  readonly caller?: TargetCaller<LiveCredential> | undefined;
 
   // runs first in the transaction that writes the row, for an imp made from another one
   readonly checkCopySource?: ((trx: ImpTransaction) => Promise<void>) | undefined;
@@ -74,14 +76,11 @@ interface NewImpInput {
 
 // Whether the caller, as its credential's rows hold it now, may make this imp from its sources
 export async function requireCreateCaller(
-  context: Pick<ImpHost & ImpClock, 'requireLiveCredential' | 'now'>,
+  context: Pick<ImpClock, 'now'>,
   queries: ImpQueries,
   input: Readonly<Pick<NewImpInput, 'caller' | 'name' | 'project' | 'labels' | 'checkSources'>>,
 ): Promise<void> {
-  const live =
-    input.caller === undefined
-      ? undefined
-      : await context.requireLiveCredential(queries, input.caller, context.now());
+  const live = await input.caller?.requireLive(queries, context.now());
 
   // the target of the access check: a create that names no imp is the empty name
   requireAllowed(live, 'manage', {

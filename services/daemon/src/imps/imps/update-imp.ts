@@ -31,6 +31,9 @@ export interface ImpUpdate {
   readonly labels?: Readonly<Record<string, string>> | undefined;
 }
 
+// the imp, with a caller whose check answers what access decides the change on
+type UpdateTarget = ImpTarget<NonNullable<Parameters<typeof requireImpChange>[0]>>;
+
 interface UpdateImpParts {
   readonly context: ImpHost & Pick<ImpVms, 'cgroups'>;
   readonly turns: Pick<ImpTurns, 'withImp'>;
@@ -42,7 +45,7 @@ interface UpdateImpParts {
 // against the placement it holds. The transaction checks again before writing settings.
 export function updateImp(
   parts: UpdateImpParts,
-  name: ImpTarget,
+  name: UpdateTarget,
   change: ImpUpdate,
 ): Promise<UpdateResult> {
   const context = parts.context;
@@ -85,7 +88,7 @@ export function updateImp(
         ...(change.labels !== undefined && { labels: becomes.labels }),
         ...(caller !== undefined && {
           check: async (trx, row, atMs) => {
-            const fresh = await context.requireLiveCredential(trx, caller, atMs);
+            const fresh = await caller.requireLive(trx, atMs);
 
             const target = toImpAttributes(row);
 

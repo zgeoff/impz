@@ -1,6 +1,6 @@
 import type { ImpRef } from '@impz/api';
+import type { LiveCredential, LiveGuard } from '../../api/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { LiveCredential, LiveGuard } from '../../platform/db/types';
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import type { ApiAudit } from './audit/api-audit';
 import { readAuditedImp } from './audit/read-audited-imp';

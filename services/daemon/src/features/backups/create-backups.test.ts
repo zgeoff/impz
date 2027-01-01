@@ -7,8 +7,7 @@ import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import type { Principal } from '../../platform/caller/types';
-import type { LiveCredential } from '../../platform/db/types';
+import type { LiveCredential, Principal } from '../../api/types';
 import { buildCredentialGoneError } from '../../services/access/build-credential-gone-error';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildStubHostCall } from '../../test-utils/identity/build-stub-host-call';

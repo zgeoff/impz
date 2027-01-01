@@ -1,5 +1,5 @@
+import type { LiveGuard } from '../../../api/types';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import type { LiveGuard } from '../../../platform/db/types';
 import { buildConflictError } from '../../../platform/errors/build-not-found-error';
 import { readImageByName } from './create-image';
 import type { ImageRecord } from './image-record';

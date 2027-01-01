@@ -1,7 +1,7 @@
 import type { Imp } from '@impz/api';
+import type { LiveCredential } from '../../api/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
-import type { LiveCredential } from '../../platform/db/types';
 import { isImpVisible } from './principal/is-imp-visible';
 import type { ImpLists } from './types';
 

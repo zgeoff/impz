@@ -1,4 +1,4 @@
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 import type { Revocations } from './revocations';
 
 // aborts once anything that the principal came from is removed; null when nothing can end it

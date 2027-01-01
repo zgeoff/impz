@@ -2,7 +2,7 @@ import invariant from 'tiny-invariant';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { ClaimViewSchema, toClaimKey } from '../../platform/db/to-imp-claim';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
-import type { ClaimToken, LiveCredential, RequireLiveCredential } from '../../platform/db/types';
+import type { ClaimToken } from '../../platform/db/types';
 import { buildClaimToken } from '../claims/build-claim-token';
 import { createClaims } from '../claims/create-claims';
 import { recoverClaims } from '../claims/recover-claims';
@@ -36,7 +36,6 @@ export interface ExtraTablePart {
 }
 
 interface TableCoreOptions<Columns extends ColumnMaps> {
-  readonly requireLiveCredential: RequireLiveCredential;
   readonly reservedLabels: readonly string[];
   readonly columns: Columns;
   readonly existing: readonly string[];
@@ -134,8 +133,6 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
       },
       ...writer,
     },
-    readCredential: (trx: Trx, principal: LiveCredential['principal'], nowMs: number) =>
-      options.requireLiveCredential(transactions.read(trx), principal, nowMs),
     openTables,
     files: createFiles(transactions),
     openHolds: createOpenHolds(),

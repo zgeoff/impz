@@ -1,5 +1,6 @@
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import type { LiveCredential } from '../api/types';
 import type { createPausedCapture } from '../core/capture/create-paused-capture';
 import type { createSyncedDiskCapture } from '../core/capture/create-synced-disk-capture';
 import { ImpClaimError } from '../core/claims/imp-claim-error';
@@ -15,10 +16,12 @@ import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
+import type { TargetCaller } from '../platform/db/read-imp-by-target';
 import type { ServicePorts } from '../platform/db/service-ports-schema';
 import { withImpSavepoint } from '../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
+import { buildTargetCaller } from '../services/access/build-target-caller';
 import { canGiveSecret } from '../services/access/principal/can-give-secret';
 import { toImpOwner } from '../services/access/principal/to-imp-owner';
 import { readImageArtifact } from '../services/images/storage/create-image';
@@ -29,13 +32,16 @@ import type { CheckpointCore } from './build-checkpoint-deps';
 import type { createGrantCopies } from './create-grant-copies';
 import type { ForkDeps } from './create-parts';
 
-type ForkInput = Parameters<ForkDeps['requireCreatable']>[0];
+interface ForkInput extends Omit<Parameters<ForkDeps['requireCreatable']>[0], 'caller'> {
+  readonly caller: TargetCaller<LiveCredential>;
+}
 
 type FilledForkInput = Parameters<ForkDeps['createImp']>[0]['input'];
 
 type FoundCheckpoint = Awaited<ReturnType<ForkDeps['readCheckpoint']>>;
 
-interface ForkCreateInput extends FilledForkInput {
+interface ForkCreateInput extends Omit<FilledForkInput, 'caller'> {
+  readonly caller: TargetCaller<LiveCredential>;
   readonly checkCopySource: (trx: ImpTransaction) => Promise<void>;
   readonly onInserted: (trx: ImpTransaction, fork: ImpRecord) => Promise<void>;
 }
@@ -81,6 +87,7 @@ export function buildForkDeps(
 
     const input: ForkCreateInput = {
       ...request.input,
+      caller: buildTargetCaller(principal),
       checkCopySource: async (connection) => {
         const refused = await joinCheck(core, connection, request.checkSource);
 
@@ -193,7 +200,8 @@ export function buildForkDeps(
     readDiskState: (storageKey) => host.storage.readPartState(storageKey, 'disk'),
     files: host.files,
     hold: host.hold,
-    requireCreatable: host.requireCreatable,
+    requireCreatable: (input) =>
+      host.requireCreatable({ ...input, caller: buildTargetCaller(input.caller) }),
     createImp,
     hasMemoryForks,
   };

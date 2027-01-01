@@ -14,7 +14,6 @@ import type { HeldRecord } from '../../core/turns/types';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase, OpenImpDatabase } from '../../platform/db/open-database';
-import type { LiveGuard } from '../../platform/db/types';
 import { NOT_BACKED_UP_REASON } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildBackoffMs } from '../../platform/process/build-backoff-ms';
@@ -71,16 +70,19 @@ interface RunSuccess {
   committed: boolean;
 }
 
+// rejects when the caller may no longer ask for the run
+type RunGuard = () => Promise<unknown>;
+
 interface BackupService {
   // finds when the last run before this start of impd worked, so a warning can tell
   readonly readProgress: () => Promise<void>;
   readonly listWarnings: () => readonly { readonly code: string; readonly message: string }[];
 
   // `guard` runs once the backup mutex is held, before its first repository work
-  readonly runBackup: (guard?: LiveGuard) => Promise<BackupRun>;
+  readonly runBackup: (guard?: RunGuard) => Promise<BackupRun>;
   readonly readStatus: () => Promise<BackupStatus>;
-  readonly restoreBackup: (input: RestoreInput, guard?: LiveGuard) => Promise<BackupRestore>;
-  readonly checkBackups: (subset?: string, guard?: LiveGuard) => Promise<void>;
+  readonly restoreBackup: (input: RestoreInput, guard?: RunGuard) => Promise<BackupRestore>;
+  readonly checkBackups: (subset?: string, guard?: RunGuard) => Promise<void>;
   readonly runScheduled: () => Promise<void>;
 }
 
@@ -304,7 +306,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     }
   };
 
-  const runBackup = async (guard?: LiveGuard): Promise<BackupRun> => {
+  const runBackup = async (guard?: RunGuard): Promise<BackupRun> => {
     await withFailure(() => diskBudget.requireRoom(0));
     await guard?.();
 

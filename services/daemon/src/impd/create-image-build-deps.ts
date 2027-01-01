@@ -1,9 +1,9 @@
 import { ERROR_STATUS_MAP } from '@impz/api';
+import type { Principal } from '../api/types';
 import type { Config } from '../config';
 import type { DiskBudget } from '../core/files/disk-budget';
 import { isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
-import type { Principal } from '../platform/caller/types';
 import type { ImpQueries } from '../platform/db/open-database';
 import { ImpdError } from '../platform/errors/impd-error';
 import { startRealTimer } from '../platform/process/start-real-timer';

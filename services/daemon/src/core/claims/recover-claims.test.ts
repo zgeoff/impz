@@ -15,7 +15,6 @@ import { createImpdOperations } from '../../impd/register-reconcilers';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import { seedImp } from '../../test-utils/platform/seed-imp';
 import { seedImpClaim } from '../../test-utils/platform/seed-imp-claim';
 import { writeImpFact } from '../state/write-imp-fact';
@@ -62,7 +61,6 @@ async function setupTest() {
   });
 
   const tableOptions = {
-    requireLiveCredential,
     columns: {},
     existing: [],
     reservedLabels: [],

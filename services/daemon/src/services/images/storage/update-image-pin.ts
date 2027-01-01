@@ -1,6 +1,6 @@
 import invariant from 'tiny-invariant';
+import type { LiveGuard } from '../../../api/types';
 import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
-import type { LiveGuard } from '../../../platform/db/types';
 import type { RequireImagePin } from '../types';
 import { readImageByName } from './create-image';
 import type { ImageRecord } from './image-record';

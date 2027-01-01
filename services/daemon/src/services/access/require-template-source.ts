@@ -1,5 +1,5 @@
 import { formatImpRef } from '@impz/api';
-import type { Principal } from '../../platform/caller/types';
+import type { Principal } from '../../api/types';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';

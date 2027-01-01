@@ -1,4 +1,4 @@
-import type { Principal } from '../platform/caller/types';
+import type { Principal } from '../api/types';
 import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
 import { ImpdError } from '../platform/errors/impd-error';
 import { toCallerError } from '../services/access/to-caller-error';

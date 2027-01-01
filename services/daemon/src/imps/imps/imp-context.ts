@@ -46,7 +46,7 @@ import type { VMUsageReader } from '../../core/usage/create-vm-usage';
 import type { RequireCheck } from '../../core/write-imp/ask';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import type { ClaimToken, RequireLiveCredential } from '../../platform/db/types';
+import type { ClaimToken } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { startRealTimer } from '../../platform/process/start-real-timer';
@@ -106,7 +106,6 @@ export interface ImpServiceDeps {
     readonly forget: (id: string) => void;
   };
   readonly requireCheck: RequireCheck;
-  readonly requireLiveCredential: RequireLiveCredential;
   readonly readVMStart?: (impID: string, vmID: string) => number | undefined;
   readonly usageStarts: UsageStarts;
   readonly featureKinds?: readonly string[];
@@ -199,7 +198,6 @@ export interface ImpHost {
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
   readonly requireCheck: RequireCheck;
-  readonly requireLiveCredential: RequireLiveCredential;
   readonly operations: Pick<OperationRunner<ImpTransaction>, 'listParked' | 'failParked'>;
   readonly identity: HostIdentity;
   readonly host: HostResources;
@@ -354,7 +352,6 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     config: deps.config,
     db: deps.db,
     requireCheck: deps.requireCheck,
-    requireLiveCredential: deps.requireLiveCredential,
     identity: deps.identity,
     host: deps.host,
   };

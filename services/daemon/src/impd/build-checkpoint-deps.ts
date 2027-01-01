@@ -5,9 +5,10 @@ import type { DiskBudget } from '../core/files/disk-budget';
 import type { openTableCore } from '../core/tables/open-table-core';
 import type { HeldRecord } from '../core/turns/types';
 import type { CheckedTarget } from '../core/write-imp/ask';
-import type { Principal } from '../platform/caller/types';
 import type { ImpDatabase } from '../platform/db/open-database';
+import type { TargetCaller } from '../platform/db/read-imp-by-target';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
+import { buildTargetCaller } from '../services/access/build-target-caller';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import type { CheckpointDeps } from './create-parts';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
@@ -35,7 +36,7 @@ interface CheckpointHost {
   readonly startRestore: (
     imp: HeldRecord,
     source: RestoreSource,
-    caller: Principal,
+    caller: TargetCaller,
   ) => Promise<unknown>;
   readonly storage: Pick<StorageBackend, 'readPartState'>;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom'>;
@@ -76,7 +77,7 @@ export function buildCheckpointDeps(
             });
           },
           restore: async (checkpoint) => {
-            await host.startRestore(held, checkpoint, principal);
+            await host.startRestore(held, checkpoint, buildTargetCaller(principal));
           },
         });
       }),
