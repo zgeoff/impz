@@ -18,10 +18,10 @@ test('it keeps an artifact that a tag names', async () => {
   await ctx.seed.impDisk('imp-a', 'disk of a');
 
   const taggedResult = await ctx.artifacts.createArtifact({
-    kind: 'image',
+    kind: 'boot-template',
     origin: null,
     source: { kind: 'imp-disk', impId: 'imp-a' },
-    tag: { scope: 'images', name: 'ubuntu' },
+    tag: { scope: 'boot', name: 'default' },
   });
 
   const tagged = ctx.requireCreated(taggedResult);

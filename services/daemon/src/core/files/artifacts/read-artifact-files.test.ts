@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { rm } from 'node:fs/promises';
 import { createImage } from '../../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
+import { createNamedImageArtifact } from '../../../test-utils/vm/create-named-image-artifact';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { seedLegacyImageFiles } from '../../../test-utils/vm/seed-legacy-image-files';
 import type { Artifact } from './types';
@@ -11,13 +12,16 @@ async function setupTest() {
 
   await ctx.seed.impDisk('imp-a', 'disk of a');
 
+  const files = {
+    kind: 'image',
+    origin: null,
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+  } as const;
+
   const createImageArtifact = async (name: string | null) => {
-    const created = await ctx.artifacts.createArtifact({
-      kind: 'image',
-      origin: null,
-      source: { kind: 'imp-disk', impId: 'imp-a' },
-      ...(name === null ? { holder: 'pin:keep' } : { tag: { scope: 'images', name } }),
-    });
+    const created = await (name === null
+      ? ctx.artifacts.createArtifact({ ...files, holder: 'pin:keep' })
+      : createNamedImageArtifact(ctx, { name, ref: null, files }));
 
     return ctx.requireCreated(created);
   };

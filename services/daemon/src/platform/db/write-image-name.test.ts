@@ -29,6 +29,28 @@ test('it moves a name to other files, and keeps when it was first written', asyn
   ]);
 });
 
+test('it leaves the other names of the files it moves a name from', async () => {
+  const ctx = await createTestDatabase();
+  const older = await createImage(ctx.db, buildMockNewImage({ name: 'web', digest: 'sha256:1' }));
+  const newer = await createImage(ctx.db, buildMockNewImage({ name: 'other', digest: 'sha256:2' }));
+
+  await withImpTransaction(ctx.db, (trx) =>
+    writeImageName(trx, older.id, 'web-old', { ref: null, atMs: 20 }),
+  );
+
+  await withImpTransaction(ctx.db, (trx) =>
+    writeImageName(trx, newer.id, 'web', { ref: null, atMs: 30 }),
+  );
+
+  const images = await listImages(ctx.db);
+
+  expect(images.map((image) => ({ name: image.name, id: image.id }))).toStrictEqual([
+    { name: 'other', id: newer.id },
+    { name: 'web', id: newer.id },
+    { name: 'web-old', id: older.id },
+  ]);
+});
+
 test('it leaves the aliases of a name it moves', async () => {
   const ctx = await createTestDatabase();
   const older = await createImage(ctx.db, buildMockNewImage({ name: 'web', digest: 'sha256:1' }));

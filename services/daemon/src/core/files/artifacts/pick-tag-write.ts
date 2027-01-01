@@ -10,12 +10,6 @@ interface TagWriteInput {
 
   // the artifact that the tag names now
   readonly namedId: string | null;
-
-  // the kind of that artifact
-  readonly namedKind?: ArtifactKind | null;
-
-  // the tag that exists is an alias of an image name, which no write takes
-  readonly isAlias?: boolean;
 }
 
 export function pickTagWrite(input: Readonly<TagWriteInput>): TagWrite {
@@ -31,27 +25,11 @@ export function pickTagWrite(input: Readonly<TagWriteInput>): TagWrite {
     return { kind: 'insert' };
   }
 
-  if (input.isAlias === true) {
-    return {
-      kind: 'refuse',
-      refusal: { code: 'ARTIFACT_TAG_TAKEN', tag: stored, artifactId: input.namedId },
-    };
-  }
-
   if (input.namedId === input.artifactId) {
     return { kind: 'keep' };
   }
 
-  const changesTemplateKind = (input.namedKind === 'template') !== (input.kind === 'template');
-
-  if (input.tag.scope === 'images' && changesTemplateKind) {
-    return {
-      kind: 'refuse',
-      refusal: { code: 'ARTIFACT_TAG_TAKEN', tag: stored, artifactId: input.namedId },
-    };
-  }
-
-  if (input.tag.scope === 'images' || isSleepTag) {
+  if (isSleepTag) {
     return { kind: 'move' };
   }
 

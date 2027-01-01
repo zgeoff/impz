@@ -29,14 +29,7 @@ const FilesSourceSchema = z.object({
 });
 
 const OriginSchema = z.object({ impId: z.string() });
-
-const TagSchema = z.object({
-  scope: z.string(),
-  name: z.string(),
-
-  // an image's name tag takes the ref of the add that wrote it
-  ref: z.string().nullable(),
-});
+const TagSchema = z.object({ scope: z.string(), name: z.string() });
 
 export const ArtifactCreateParamsSchema = z.object({
   artifactId: z.string(),
