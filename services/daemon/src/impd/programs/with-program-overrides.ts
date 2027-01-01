@@ -1,23 +1,22 @@
-import { formatImpTarget } from '../../platform/db/read-imp-by-target';
-import type { ExecBackend, OpenGuestProgram } from '../../services/programs/types';
+import { toAgentStart } from '../../services/programs/to-agent-start';
+import type { ExecBackend, OpenProgram } from '../../services/programs/types';
 
 export function withProgramOverrides(
-  open: OpenGuestProgram,
+  open: OpenProgram,
   agent: Partial<ExecBackend> | undefined,
-): OpenGuestProgram {
+): OpenProgram {
   if (agent === undefined) {
     return open;
   }
 
-  return (opening) => {
-    const start = opening.start;
-    const target = opening.target;
-    const name = formatImpTarget(target);
+  return async (id, by, opening) => {
+    const start = toAgentStart(opening.start);
 
-    if (start.kind === 'attach') {
-      return agent.openAttach?.(name, start.request, target) ?? open(opening);
-    }
+    const stream =
+      start.kind === 'attach'
+        ? await agent.openAttach?.(id, start.request)
+        : await agent.openExec?.(id, start.request);
 
-    return agent.openExec?.(name, start.request, start.feature, target) ?? open(opening);
+    return stream === undefined ? open(id, by, opening) : { ...stream, impID: id, name: id };
   };
 }

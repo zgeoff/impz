@@ -645,16 +645,7 @@ test('it closes the guest viewer and lets the use go when the caller leaves duri
 
   const controller = new AbortController();
 
-  const opening = ctx.imps.openAttach(
-    imp.name,
-    { session: 'main' },
-    {
-      kind: 'name',
-      name: imp.name,
-      signal: controller.signal,
-    },
-  );
-
+  const opening = ctx.imps.openAttach(imp.name, { session: 'main' }, { signal: controller.signal });
   const cancelled = expect(opening).rejects.toThrow('viewer left');
 
   await ctx.gate.reached;

@@ -71,7 +71,7 @@ test('it refuses an outer exec to an imp with no agent version on record', async
 
   rmSync(paths.vmIdentity);
 
-  const opening = ctx.imps.openExec('dev', { argv: ['sh'], tty: true, outer: true }, 'outer-exec');
+  const opening = ctx.imps.openExec('dev', { argv: ['sh'], tty: true, outer: true });
 
   await expect(opening).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
   await expect(opening).rejects.toThrow("impd has no record of the imp's agent version");
@@ -104,7 +104,7 @@ test.each([
   );
 
   await expect(
-    ctx.imps.openExec('dev', { argv: ['sh'], tty: true, outer: true }, 'outer-exec'),
+    ctx.imps.openExec('dev', { argv: ['sh'], tty: true, outer: true }),
   ).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
 
   expect(agent.received).toBeEmpty();
@@ -197,11 +197,7 @@ test('it sends an outer exec to an agent from 0.16.0', async () => {
     { stack: ctx.stack },
   );
 
-  const stream = await ctx.imps.openExec(
-    'dev',
-    { argv: ['sh'], tty: true, outer: true },
-    'outer-exec',
-  );
+  const stream = await ctx.imps.openExec('dev', { argv: ['sh'], tty: true, outer: true });
 
   stream.close();
 
@@ -231,7 +227,7 @@ test('it opens an exec with the ID of the imp it opened in', async () => {
 
   stream.close();
 
-  expect(stream.impId).toBe(imp.id);
+  expect<string>(stream.impID).toBe(imp.id);
 });
 
 test('it runs an exec through the agent for the resolved VM', async () => {
@@ -258,7 +254,7 @@ test('it runs an exec through the agent for the resolved VM', async () => {
 
   const events = await Array.fromAsync(stream.events());
 
-  expect({ impID: stream.impId, commands, events }).toStrictEqual({
+  expect<unknown>({ impID: stream.impID, commands, events }).toStrictEqual({
     impID: imp.id,
     commands: [['fail']],
     events: [{ type: 'exit', code: 3, signal: 0 }],
@@ -292,44 +288,16 @@ test.each([
 
     invariant(read !== undefined, 'the read found the first imp');
 
-    const opening = ctx.imps.openExec('dev', example.request, undefined, {
-      kind: 'resolved',
-      imp: read,
-    });
+    const opening = ctx.imps.openExec('dev', example.request, { id: read.id });
 
     await expect(opening).rejects.toMatchObject({
       code: 'NOT_FOUND',
-      message: 'imp dev not found',
+      message: `imp ${read.id} not found`,
     });
 
     expect(agent.received).toStrictEqual([]);
   },
 );
-
-test('it fails an exec on a name read as holding no imp as not found, and runs nothing in an imp made under it since', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const after = await ctx.imps.createImp({ name: 'dev' });
-
-  const agent = await startStubAgent(
-    buildTestVmPaths(ctx.dataDir, after.id).vsockSocket,
-    (socket) => {
-      socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
-    },
-    { stack: ctx.stack },
-  );
-
-  const opening = ctx.imps.openExec('dev', { argv: ['sh'], tty: false }, undefined, {
-    kind: 'none',
-    name: 'dev',
-  });
-
-  await expect(opening).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'imp dev not found' });
-
-  expect(agent.received).toStrictEqual([]);
-});
 
 test('it fails an attach on an imp read before its name moved to another imp as not found, and runs nothing in the other', async () => {
   const ctx = await setupTest();
@@ -353,7 +321,7 @@ test('it fails an attach on an imp read before its name moved to another imp as 
 
   invariant(read !== undefined, 'the read found the first imp');
 
-  const attaching = ctx.imps.openAttach('dev', { session: 's1' }, { kind: 'resolved', imp: read });
+  const attaching = ctx.imps.openAttach('dev', { session: 's1' }, { id: read.id });
 
   await expect(attaching).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
@@ -445,19 +413,16 @@ test('it sends an exec without CAP_SYS_ADMIN to an agent from 0.20.0', async () 
   ]);
 });
 
-test('it refuses an attach without a wake to an image builder', async () => {
+test('it answers NOT_FOUND for an attach without a wake to an image builder', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.imps.createImp({ name: 'imp-build-x', kind: 'builder' });
+
+  const builder = await ctx.imps.createImp({ name: 'imp-build-x', kind: 'builder' });
 
   await expect(
     ctx.imps.openAttach('imp-build-x', { session: 'main', wake: false }),
-  ).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    message:
-      'imp-build-x is an image builder that impd made for one build; impd removes it when the build ends',
-  });
+  ).rejects.toMatchObject({ code: 'NOT_FOUND', message: `imp ${builder.id} not found` });
 });
 
 test('it refuses an exec that requires the broker without a grant', async () => {
@@ -603,11 +568,12 @@ test('it refuses the broker requirement for an outer exec', async () => {
   await seedGrant(ctx, 'dev', 'gh');
 
   await expect(
-    ctx.imps.openExec(
-      'dev',
-      { argv: ['true'], tty: false, require: ['broker'], outer: true },
-      'outer-exec',
-    ),
+    ctx.imps.openExec('dev', {
+      argv: ['true'],
+      tty: false,
+      require: ['broker'],
+      outer: true,
+    }),
   ).rejects.toMatchObject({
     code: 'BROKER_NOT_READY',
     message: 'a command in the agent gets no set-up',

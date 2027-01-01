@@ -28,9 +28,9 @@ service, [`ProgramRequest`](../../../services/daemon/src/services/programs/types
 and [`OpenProgram`](../../../services/daemon/src/services/programs/types.ts) is what commands and
 SSH call. `addSetUp` takes the one thing that a guest needs before a program starts, and
 `onSessionOpened` a listener that hears of each new session. The service reaches the guest agent
-only through [`ProgramDrivers`](../../../services/daemon/src/services/programs/types.ts). The
-sketches on this page show the calls of the core that the end of the old wiring leads to.
-[Remaining work](#remaining-work) lists where the code differs from them.
+only through [`ProgramDrivers`](../../../services/daemon/src/services/programs/types.ts), and opens
+a guest only through [`ProgramGuests`](../../../services/daemon/src/services/programs/types.ts),
+which the wiring makes for one caller.
 
 ## Opening one
 
@@ -241,12 +241,12 @@ const tables = deps.openTables<ProgramTables>({
 
 ## What holds each boundary
 
-| Boundary                         | Held by                                                             | What that can't see                 |
-| -------------------------------- | ------------------------------------------------------------------- | ----------------------------------- |
-| the service knows no feature     | a type: it gets functions, a refusal's code and a text              | nothing known                       |
-| the agent comes as calls         | lint: it imports only types from the agent client and `platform/db` | nothing known                       |
-| the turn stays short             | the two limits of 10 s                                              | a `prepare` that ignores its signal |
-| nobody opens a program around it | review: `openStream` is in no feature's deps                        | a feature that asks a driver for it |
+| Boundary                         | Held by                                                | What that can't see                 |
+| -------------------------------- | ------------------------------------------------------ | ----------------------------------- |
+| the service knows no feature     | a type: it gets functions, a refusal's code and a text | nothing known                       |
+| the agent comes as calls         | lint: it imports only types from the agent client      | nothing known                       |
+| the turn stays short             | the two limits of 10 s                                 | a `prepare` that ignores its signal |
+| nobody opens a program around it | review: `openStream` is in no feature's deps           | a feature that asks a driver for it |
 
 ## Builder decides
 
@@ -259,16 +259,6 @@ const tables = deps.openTables<ProgramTables>({
   for two that clash.
 - The rows about prepared sessions live here, because only this service knows that a session began
   with the set-up. The broker never reads them.
-
-## Remaining work
-
-- Take an imp ID and a `Check`, and answer with a `Refused`. Now the service takes an
-  [`ImpTarget`](../../../services/daemon/src/platform/db/read-imp-by-target.ts), and a refusal is a
-  thrown error. Commands and SSH already call `openProgram` as this page shows it, through the
-  [wiring](../../../services/daemon/src/impd/programs/make-open-program.ts). Remove that file when
-  the core opens the guest by its ID.
-- Remove [`ProgramRuntime`](../../../services/daemon/src/services/programs/types.ts), the calls of
-  the imp runtime that the service opens a guest with, when the core opens the guest by its ID.
 
 ## Done when
 

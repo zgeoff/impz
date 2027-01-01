@@ -39,7 +39,6 @@ type Runtime = Pick<GuestRuntime, 'openGuest'> &
   Omit<IdleSleepAssembly, 'settings'> &
   WatchdogRuntime &
   Pick<TelemetryAssembly, 'readUsage'> & {
-    readonly dialImp: CommandDrivers['programRuntime']['dial'];
     readonly readSleptServices: (
       imp: Readonly<{ id: string }>,
     ) => ReturnType<GuestServiceDrivers['readLegacyServices']>;
@@ -156,7 +155,6 @@ function buildRuntimeBindings(
         openGuest: (target, options) => readRuntime().openGuest(target, options),
         withImp: (target, work, options) =>
           readRuntime().withImp(target, work, { ...options, startsGuest: true }),
-        dial: (imp) => readRuntime().dialImp(imp),
         findPaths: deps.storage.resolveImpPaths,
       },
       agent: deps.agent,

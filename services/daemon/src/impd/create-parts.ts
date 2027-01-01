@@ -42,8 +42,6 @@ import type { SshDeps } from '../features/ssh/types';
 import { readServePorts } from '../features/tailnet-names/read-serve-ports';
 import { createTunnels } from '../features/tunnels/create-tunnels';
 import { createWatchdog } from '../features/watchdog/create-watchdog';
-import { readImpById } from '../platform/db/list-imps';
-import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { ImpdError } from '../platform/errors/impd-error';
 import { SECURE_SESSION_COOKIE, SESSION_COOKIE } from '../platform/http/session-cookie';
@@ -75,7 +73,6 @@ import { createSecretsAndGrantsPart } from '../services/secrets-and-grants/creat
 import { createTokenSecrets } from '../services/secrets-and-grants/create-token-secrets';
 import { openSecretTables } from '../services/secrets-and-grants/storage/open-secret-tables';
 import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
-import type { ConnectedExecStream } from '../vm/agent-client/exec-stream';
 import { assembleMoves } from './assemble-moves';
 import { assemblePublicExposure } from './assemble-public-exposure';
 import { assembleTailnetNames } from './assemble-tailnet-names';
@@ -299,13 +296,9 @@ export function createParts(
   const wakeProxy = createWakeProxy(core.wakeProxy);
   const sessionTurns = createTurnQueue();
 
-  const programs = createPrograms<ImpRecord, ConnectedExecStream>({
-    refuseOpenTimeout: (imp, durationMs) =>
-      new ImpdError('BAD_GATEWAY', {
-        message: `${imp.name}: exec did not open within ${String(durationMs)} ms after setup`,
-      }),
+  const programs = createPrograms({
     withSession: sessionTurns.runExclusive,
-    readCurrent: (id) => readImpById(core.db, id),
+    readImp: core.imps.readImp,
     logFailure: (imp, stage, error) => {
       getImpdLogger('imps')
         .with({ imp: imp.name })
@@ -316,7 +309,7 @@ export function createParts(
   const preparedSessions = createPreparedSessions({ ...core, now });
 
   const setupPrograms = (prepareGuest: BrokerService['prepareGuest'], startTimer: StartTimer) => {
-    addBrokerSetUp(programs, core.programRuntime.dial, { prepareGuest, startTimer });
+    addBrokerSetUp(programs, { prepareGuest, startTimer });
   };
 
   if (selection === 'none') {
@@ -348,7 +341,7 @@ export function createParts(
       writeImageMetadata,
       wakeProxy,
       setupPrograms,
-      openGuestProgram: () => Promise.reject(new Error('This impd has no parts.')),
+      openProgram: () => Promise.reject(new Error('This impd has no parts.')),
       audit,
       revocations,
     };
@@ -538,7 +531,7 @@ export function createParts(
     writeImageMetadata,
     wakeProxy,
     setupPrograms,
-    openGuestProgram: programAccess.openGuestProgram,
+    openProgram: programAccess.openProgram,
     audit,
     revocations,
   };

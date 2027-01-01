@@ -12,23 +12,35 @@ import type { Refused } from '../core/tables/refused';
 import type { HeldRecord } from '../core/turns/types';
 import type { OpenImpGuest } from '../core/uses/create-guest-opener';
 import type { CheckedTarget } from '../core/write-imp/ask';
+import type { ImpRecord } from '../platform/db/list-imps';
 import type { CommandRunner } from '../platform/process/command-runner';
 import type { TickerTimer } from '../platform/process/ticker';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import type { TailscaleStatus } from '../services/access/auth/tailscale-status';
 import type { AccessTables } from '../services/access/storage/types';
-import type { ExecBackend, ProgramRuntime } from '../services/programs/types';
+import type { ExecBackend } from '../services/programs/types';
+import type { ImpPaths } from '../vm/storage/build-imp-paths';
 import type { assembleTelemetry } from './assemble-telemetry';
 import type { buildWatchdogDrivers } from './build-watchdog-drivers';
 import type { GuestServiceDeps, HostSelf, createWakeProxy } from './create-parts';
 
 // opens the guest of any imp, and finds the files that say what its agent can do
-export interface GuestRuntime extends Pick<ProgramRuntime, 'findPaths'> {
+export interface GuestRuntime {
   readonly openGuest: OpenImpGuest;
+  readonly findPaths: (id: string) => ImpPaths;
+}
+
+interface ProgramRuntime extends GuestRuntime {
+  // runs the work on the imp's turn
+  readonly withImp: <Result>(
+    target: CheckedTarget,
+    work: (imp: ImpRecord) => Promise<Result>,
+    options: Readonly<{ signal?: AbortSignal }>,
+  ) => Promise<Result>;
 }
 
 export interface CommandDrivers {
-  readonly programRuntime: ProgramRuntime & GuestRuntime;
+  readonly programRuntime: ProgramRuntime;
   readonly agent?: Partial<ExecBackend> | undefined;
   readonly createAudit?: ((access: AccessTables) => ApiAudit) | undefined;
   readonly now?: (() => number) | undefined;

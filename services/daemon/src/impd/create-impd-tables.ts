@@ -115,7 +115,6 @@ export async function createImpdTables(
       programRuntime: {
         openGuest: requireGuestRuntime,
         withImp: requireGuestRuntime,
-        dial: requireGuestRuntime,
         findPaths: requireGuestRuntime,
       },
       ...options?.commands,
@@ -184,7 +183,7 @@ export async function createImpdTables(
     https: registered.https,
     tailnetNames: registered.tailnetNames,
     setupPrograms: registered.setupPrograms,
-    openGuestProgram: registered.openGuestProgram,
+    openProgram: registered.openProgram,
     forImps: {
       checks: {
         requireCheck: makeRequireCheck({

@@ -153,11 +153,12 @@ test("it removes an imp's session logs when the imp is destroyed", async () => {
     { stack: ctx.stack },
   );
 
-  const stream = await ctx.imps.openExec(
-    'dev',
-    { argv: ['sh'], tty: true, session: 'main', log: true },
-    'session-log',
-  );
+  const stream = await ctx.imps.openExec('dev', {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+    log: true,
+  });
 
   await waitFor(async () => {
     const logs = await ctx.client.sessions.logs({ name: 'dev' });
@@ -231,11 +232,12 @@ test.each([
       { stack: ctx.stack },
     );
 
-    const stream = await ctx.imps.openExec(
-      'dev',
-      { argv: ['sh'], tty: true, session: 'main', log: true },
-      'session-log',
-    );
+    const stream = await ctx.imps.openExec('dev', {
+      argv: ['sh'],
+      tty: true,
+      session: 'main',
+      log: true,
+    });
 
     // impd taps a session once its log is live, and a stop closes only a live log
     await waitFor(() => {
@@ -319,11 +321,12 @@ test('it logs a previously removed generation when the imp returns under the sam
     { stack: ctx.stack },
   );
 
-  const firstStream = await ctx.imps.openExec(
-    'dev',
-    { argv: ['sh'], tty: true, session: 'main', log: true },
-    'session-log',
-  );
+  const firstStream = await ctx.imps.openExec('dev', {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+    log: true,
+  });
 
   await waitFor(async () => {
     const logs = await ctx.client.sessions.logs({ name: 'dev' });
@@ -379,11 +382,12 @@ test('it logs a previously removed generation when the imp returns under the sam
     { stack: ctx.stack },
   );
 
-  const stream = await ctx.imps.openExec(
-    'dev',
-    { argv: ['sh'], tty: true, session: 'main', log: true },
-    'session-log',
-  );
+  const stream = await ctx.imps.openExec('dev', {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+    log: true,
+  });
 
   onTestFinished(stream.close);
 

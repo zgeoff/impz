@@ -1,40 +1,81 @@
+import type { Check } from '@impz/daemon/host/core/ask';
+import { isRefused } from '@impz/daemon/host/core/refused';
+import type { ImpID } from '@impz/daemon/host/core/types';
 import type { Impd } from '@impz/daemon/host/impd/create-impd';
+import { toTagged } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 
-type Opening = NonNullable<Parameters<Impd['openGuestProgram']>[0]>;
+type Opening = NonNullable<Parameters<Impd['openProgram']>[3]>;
 
-type ExecStart = Exclude<Opening['start'], { readonly kind: 'attach' | 'sftp' }>;
+type ExecRequest = Exclude<Opening['start'], { readonly kind: 'attach' | 'sftp' }>['request'];
 
-type AttachStart = Extract<Opening['start'], { readonly kind: 'attach' }>;
+type AttachRequest = Extract<Opening['start'], { readonly kind: 'attach' }>['request'];
 
-type OpenGuestProgram = (opening: Opening) => ReturnType<Impd['openGuestProgram']>;
+interface ProgramOpens {
+  readonly openProgram: (id: ImpID, by: Check, opening: Opening) => ReturnType<Impd['openProgram']>;
+  readonly readImpID: (name: string) => Promise<string | undefined>;
+}
 
-// The programs of an impd by the request a guest agent takes, for a test that calls no route.
-export function buildProgramOpens(openProgram: OpenGuestProgram) {
+interface ProgramCall {
+  // the imp that an earlier read found, in place of the one that has the name now
+  readonly id?: string;
+  readonly by?: Check;
+  readonly signal?: AbortSignal;
+}
+
+// The programs of an impd by the request a guest agent takes, for a test that calls no route. Each
+// one throws its refusal.
+export function buildProgramOpens(impd: ProgramOpens) {
+  const requireImpID = async (name: string, known: string | undefined): Promise<ImpID> => {
+    const id = known === undefined ? await impd.readImpID(name) : known;
+
+    if (id === undefined) {
+      throw Object.assign(new Error(`imp ${name} not found`), { code: 'NOT_FOUND' });
+    }
+
+    return toTagged<ImpID>(id);
+  };
+
+  const open = async (
+    name: string,
+    call: ProgramCall,
+    opening: Pick<Opening, 'start' | 'wakes'>,
+    required: ExecRequest['require'],
+  ) => {
+    const id = await requireImpID(name, call.id);
+
+    const opened = await impd.openProgram(id, call.by ?? (() => Promise.resolve(null)), {
+      ...opening,
+      needsSetUp: required?.includes('broker') === true,
+      signal: call.signal ?? new AbortController().signal,
+    });
+
+    if (isRefused(opened)) {
+      throw Object.assign(new Error(opened.message), { code: opened.code, data: opened.data });
+    }
+
+    return opened;
+  };
+
   return {
-    openExec: (
-      name: string,
-      request: ExecStart['request'],
-      feature?: ExecStart['feature'],
-      target?: Opening['target'],
-    ) =>
-      openProgram({
-        target: target ?? { kind: 'name', name },
-        start: { kind: pickStartKind(request), request, feature },
-        wakes: true,
-        needsSetUp: request.require?.includes('broker') === true,
-      }),
-    openAttach: (name: string, request: AttachStart['request'], target?: Opening['target']) =>
-      openProgram({
-        target: target ?? { kind: 'name', name },
-        start: { kind: 'attach', request },
-        wakes: request.wake ?? true,
-        needsSetUp: request.require?.includes('broker') === true,
-      }),
+    openExec: (name: string, request: ExecRequest, call: ProgramCall = {}) =>
+      open(
+        name,
+        call,
+        { start: { kind: pickStartKind(request), request }, wakes: true },
+        request.require,
+      ),
+    openAttach: (name: string, request: AttachRequest, call: ProgramCall = {}) =>
+      open(
+        name,
+        call,
+        { start: { kind: 'attach', request }, wakes: request.wake ?? true },
+        request.require,
+      ),
   };
 }
 
-function pickStartKind(request: ExecStart['request']) {
+function pickStartKind(request: ExecRequest) {
   return match(request)
     .with({ outer: true }, () => 'agent' as const)
     .when(

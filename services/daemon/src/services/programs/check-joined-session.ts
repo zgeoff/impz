@@ -1,11 +1,11 @@
 import type { SessionInfo } from '@impz/agent-protocol';
-import { ImpdError } from '../../platform/errors/impd-error';
+import type { Refused } from '../../core/tables/refused';
 import type { ExecStream } from '../../vm/agent-client/exec-stream';
 import type { PreparedSessions } from './types';
 
 export interface SessionCheckDeps {
   readonly preparedSessions: PreparedSessions;
-  readonly buildSetUpError: (message: string) => Error;
+  readonly buildSetUpRefusal: (message: string) => Refused;
 }
 
 interface CheckJoinedSessionOptions {
@@ -19,7 +19,7 @@ interface CheckJoinedSessionOptions {
 export async function checkJoinedSession(
   deps: SessionCheckDeps,
   options: CheckJoinedSessionOptions,
-): Promise<Error | null> {
+): Promise<Refused | null> {
   const impId = options.impId;
   const name = options.name;
   const resumeGeneration = options.resumeGeneration;
@@ -44,10 +44,11 @@ export async function checkJoinedSession(
   return null;
 }
 
+// null when the guest lists no such session
 export async function readPreparedGeneration(
   deps: SessionCheckDeps,
   options: Omit<CheckJoinedSessionOptions, 'resumeGeneration'>,
-): Promise<string | null> {
+): Promise<string | Refused | null> {
   const session = options.sessions.find((item) => item.name === options.name);
 
   if (session === undefined) {
@@ -58,11 +59,7 @@ export async function readPreparedGeneration(
 
   const refusal = await checkRecorded(deps, options.impId, generation, options.name);
 
-  if (refusal !== null) {
-    throw refusal;
-  }
-
-  return session.executionGeneration;
+  return refusal ?? session.executionGeneration;
 }
 
 interface CheckOpenedSessionOptions {
@@ -70,40 +67,35 @@ interface CheckOpenedSessionOptions {
   readonly name: string;
   readonly stream: Pick<ExecStream, 'created' | 'output'>;
   readonly sessions: readonly SessionInfo[];
-  readonly signal: AbortSignal | undefined;
+  readonly signal: AbortSignal;
 }
 
 export async function checkOpenedSession(
   deps: SessionCheckDeps,
   options: CheckOpenedSessionOptions,
-): Promise<Error | null> {
-  options.signal?.throwIfAborted();
+): Promise<Refused | null> {
+  options.signal.throwIfAborted();
+
   const impId = options.impId;
   const output = options.stream.output;
   const generation = output?.continuity === 'offsets' ? output.executionGeneration : undefined;
 
   if (!options.stream.created) {
-    return checkRecorded(deps, impId, generation, options.name);
+    const joined = await checkRecorded(deps, impId, generation, options.name);
+
+    return joined;
   }
 
-  if (generation !== undefined) {
-    // The agent keeps an exited run listed while a resume can still attach to it.
-    const listed = options.sessions.flatMap((session) =>
-      session.executionGeneration === '' ? [] : [session.executionGeneration],
-    );
-
-    const refused = await deps.preparedSessions.write(impId, {
-      generation,
-      listed,
-      signal: options.signal,
-    });
-
-    if (refused !== null) {
-      return new ImpdError(refused.code, { message: refused.message, data: refused.data });
-    }
+  if (generation === undefined) {
+    return null;
   }
 
-  return null;
+  // The agent keeps an exited run listed while a resume can still attach to it.
+  const listed = options.sessions.flatMap((session) =>
+    session.executionGeneration === '' ? [] : [session.executionGeneration],
+  );
+
+  return deps.preparedSessions.write(impId, { generation, listed, signal: options.signal });
 }
 
 async function checkRecorded(
@@ -111,13 +103,13 @@ async function checkRecorded(
   impId: string,
   generation: string | undefined,
   name: string,
-): Promise<Error | null> {
+): Promise<Refused | null> {
   const isRecorded =
     generation === undefined ? false : await deps.preparedSessions.probe(impId, generation);
 
   return isRecorded
     ? null
-    : deps.buildSetUpError(
+    : deps.buildSetUpRefusal(
         `session ${name} was started without the set-up; end it and start another`,
       );
 }

@@ -20,7 +20,6 @@ import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { getSignalName } from '../platform/process/get-signal-name';
 import { createCallerChecks } from '../services/access/create-caller-checks';
 import { toCallerError } from '../services/access/to-caller-error';
-import type { ProgramRuntime } from '../services/programs/types';
 import { AgentError } from '../vm/agent-client/agent-connection';
 import { isAgentError } from '../vm/agent-client/is-agent-error';
 import {
@@ -38,7 +37,7 @@ import type { GuestServiceDeps } from './create-parts';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { makeDeclaredRefusal } from './make-declared-refusal';
 import { makeGuestOpener } from './make-guest-opener';
-import type { GuestServiceDrivers } from './types';
+import type { GuestRuntime, GuestServiceDrivers } from './types';
 
 export interface GuestServiceCore extends Pick<
   Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>,
@@ -94,7 +93,7 @@ export function wireGuestServiceDeps(
 
 function buildGuestServiceCalls(
   now: () => number,
-  findPaths: ProgramRuntime['findPaths'],
+  findPaths: GuestRuntime['findPaths'],
 ): GuestServiceDeps['guest'] {
   const askGuest = <T>(opened: OpenGuest, service: string, send: () => Promise<T>) =>
     sendServiceRequest(service, () => {

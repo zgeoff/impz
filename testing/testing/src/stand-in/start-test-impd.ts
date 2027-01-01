@@ -840,7 +840,14 @@ export async function startTestImpd(
           { ...impd.imps, toApi: impd.views.toApi },
           { images: impd.images, creates: impd.governed.creates },
         ),
-        ...buildProgramOpens(impd.openGuestProgram),
+        ...buildProgramOpens({
+          openProgram: (...opening) => impd.openProgram(null, ...opening),
+          readImpID: async (name) => {
+            const imp = await impd.imps.readImpRecord(name);
+
+            return imp?.id;
+          },
+        }),
       },
     };
 

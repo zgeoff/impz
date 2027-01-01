@@ -1083,18 +1083,22 @@ test('it ends an export stopped while its exec opens, closes the exec and remove
   expect(imps).toStrictEqual([]);
 });
 
-test('it refuses an exec in a builder', async () => {
+test('it answers NOT_FOUND for an exec in a builder', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.impd.imps.createImp({ name: 'imp-build-x', image: 'base', kind: 'builder' });
+
+  const builder = await ctx.impd.imps.createImp({
+    name: 'imp-build-x',
+    image: 'base',
+    kind: 'builder',
+  });
 
   const opening = ctx.impd.imps.openExec('imp-build-x', { argv: ['sh'], tty: false });
 
   await expect(opening).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    message:
-      'imp-build-x is an image builder that impd made for one build; impd removes it when the build ends',
+    code: 'NOT_FOUND',
+    message: `imp ${builder.id} not found`,
   });
 });
 

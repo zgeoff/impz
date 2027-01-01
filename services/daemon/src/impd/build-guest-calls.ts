@@ -1,6 +1,5 @@
 import { withRefusal } from '../core/fits/with-refusal';
 import type { OpenGuest } from '../core/uses/types';
-import type { ProgramRuntime } from '../services/programs/types';
 import type { AgentFeature } from '../vm/agent-client/build-agent-outdated-error';
 import { openDialStream } from '../vm/agent-client/dial-stream';
 import type { DialTarget } from '../vm/agent-client/dial-stream';
@@ -8,10 +7,11 @@ import { openAccept, openListener } from '../vm/agent-client/open-listener';
 import type { ListenSpec } from '../vm/agent-client/open-listener';
 import { requireFeature } from '../vm/sleep/require-feature';
 import { toAgentRefusal } from './to-agent-refusal';
+import type { GuestRuntime } from './types';
 
 // What a tunnel and a login ask of the agent of a guest that is open. An older agent that can't do
 // it is refused before anything is sent.
-export function buildGuestCalls(findPaths: ProgramRuntime['findPaths']) {
+export function buildGuestCalls(findPaths: GuestRuntime['findPaths']) {
   const askGuest = <T>(
     guest: OpenGuest,
     feature: AgentFeature,
