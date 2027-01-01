@@ -1,8 +1,9 @@
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import type { Refused } from '../core/tables/refused';
-import { buildMovingError, buildNotFoundError } from '../platform/errors/build-not-found-error';
+import { buildNotFoundError } from '../platform/errors/build-not-found-error';
 import { ImpdError } from '../platform/errors/impd-error';
+import { MOVING_RETRY_AFTER_S } from './constants';
 import type { PartCaller, ProcedureRegistry } from './types';
 
 interface RefusalOptions {
@@ -66,4 +67,11 @@ function toImpError(code: string, name: string) {
   }
 
   return code === 'MOVING' ? buildMovingError(name) : null;
+}
+
+function buildMovingError(name: string): ImpdError {
+  return new ImpdError('MOVING', {
+    message: `${name} is moving between hosts; try again in ${String(MOVING_RETRY_AFTER_S)} s`,
+    data: { retryAfterS: MOVING_RETRY_AFTER_S },
+  });
 }

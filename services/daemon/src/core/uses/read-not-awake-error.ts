@@ -1,7 +1,7 @@
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
-import { buildInvalidStateError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
+import { buildInvalidStateError } from '../state/build-invalid-state-error';
 import { listColdBoots } from '../state/list-cold-boots';
 
 export async function readNotAwakeError(
