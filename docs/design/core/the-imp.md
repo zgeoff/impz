@@ -361,7 +361,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       because a backup takes no such imp.
 - [x] "it answers a repeated create after its image was removed" passes:
       `it answers a repeated create with the first imp after its image has gone` in
-      `core/create/create-new-imps.test.ts`
+      `core/create/create-new-imps.test.ts`. An image that an imp uses can't be removed, so the test
+      takes away the alias that the create named.
 - [x] "it refuses a copy with a field it doesn't know, and writes nothing" passes:
       `it refuses a copy with a field that it does not know, and writes nothing` in
       `impd/build-arrival-host.test.ts` for a move, and

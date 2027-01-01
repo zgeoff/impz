@@ -148,8 +148,7 @@ const hasEnded = (route: ImpRoute) => route.until?.aborted === true;
 - The core writes the time of the request, since the use is opened with `isRequest`.
 - `forward` reads the client's address from the socket. For an `api` route the proxy calls `forward`
   with impd's own address, and a request on a path that checks its caller gets a new peer handle.
-- An abort ends the use at once. The connection ends later, when the transport has closed it, and
-  `afterSlotFreed` waits for that.
+- An abort ends the use at once. `afterSlotFreed` also waits until `forward` has called `release`.
 - The proxy dials the guest's address itself. The guest's agent takes no part.
 - A client that leaves ends its request to the imp, and never the wake.
 - `release` is called once, however the request ends, also when a step throws.
