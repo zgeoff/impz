@@ -45,7 +45,7 @@ export function createStubShell(options: Readonly<StubShellOptions> = {}) {
     requests.push(run);
 
     const command = parseCommand(run.argv);
-    const [stdin, copy] = run.stdin.tee();
+    const stdin = createKeptStream();
     const ended = Promise.withResolvers<TestExit>();
     const state = { isOver: false };
 
@@ -70,21 +70,24 @@ export function createStubShell(options: Readonly<StubShellOptions> = {}) {
     });
 
     const readKeys = async (): Promise<TestExit> => {
-      for await (const chunk of copy) {
+      for await (const chunk of run.stdin) {
         const text = new TextDecoder().decode(chunk);
 
         input.push(text);
+        stdin.write(chunk);
 
         if (run.tty && text.includes('\u0003')) {
           return { code: 0, signal: SIGINT };
         }
       }
 
+      stdin.close();
+
       return ended.promise;
     };
 
     const runCommand = COMMANDS.get(command.verb) ?? (() => ended.promise);
-    const exiting = runCommand({ run, args: command.args, stdin, files, wait });
+    const exiting = runCommand({ run, args: command.args, stdin: stdin.stream, files, wait });
 
     const exit = await Promise.race([ended.promise, readKeys(), exiting]);
 
@@ -132,6 +135,30 @@ function parseCommand(argv: readonly string[]): ParsedCommand {
   const [verb = '', ...args] = script.split(' ');
 
   return { text: script, verb, args };
+}
+
+// The command's side of stdin, which it may leave unread. Bun 1.5.0 stalls a tee with a branch that
+// nobody reads.
+function createKeptStream() {
+  const held: { controller: ReadableStreamDefaultController<Uint8Array> | null } = {
+    controller: null,
+  };
+
+  const stream = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      held.controller = controller;
+    },
+  });
+
+  return {
+    stream,
+    write: (chunk: Uint8Array): void => {
+      held.controller?.enqueue(chunk);
+    },
+    close: (): void => {
+      held.controller?.close();
+    },
+  };
 }
 
 async function runCat(command: Readonly<StubCommand>): Promise<TestExit> {

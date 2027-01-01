@@ -1,10 +1,8 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
-import { buildStubExecAgent } from '@impz/daemon/test-utils';
-import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { network } from '@impz/shared/test-utils/network';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { createStubShell } from '@impz/testing/stand-in/vm/create-stub-shell';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { http } from 'msw';
 import { createImpClient } from '../create-imp-client';
@@ -20,8 +18,9 @@ async function setupTest() {
   onTestFinished(() => stack.disposeAsync());
 
   const rootToken = 'root-token';
+  const shell = createStubShell();
 
-  const harness = await startTestImpd(stack, { rootToken });
+  const harness = await startTestImpd(stack, { rootToken, guest: { exec: shell.exec } });
 
   const impd = harness.impd;
 
@@ -29,17 +28,13 @@ async function setupTest() {
 
   const url = harness.url;
   const client = createImpClient({ url, token: rootToken });
-  const agent = buildStubExecAgent();
 
   return {
-    stack,
-    dataDir: harness.dataDir,
     createTestImage: harness.createTestImage,
-    fake: harness.fake,
     impd,
     url,
     client,
-    agent,
+    shell,
     rootToken,
   };
 }
@@ -85,11 +80,7 @@ test('it reads a start that impd answers without output as continuity none', asy
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const started = mock<(info: ExecStarted) => void>();
 
@@ -105,7 +96,7 @@ test('it reads a start that impd answers without output as continuity none', asy
   const outcome = await session.outcome;
 
   expect(started).toHaveBeenCalledExactlyOnceWith({
-    pid: 42,
+    pid: 101,
     session: null,
     created: false,
     groupKill: false,
@@ -136,7 +127,7 @@ test('it asks impd before it sends a start that requires anything', async () => 
   const session = openExecSession({
     baseUrl: 'http://impd.test',
     token: ctx.rootToken,
-    start: { name: 'dev', argv: ['tick'], tty: false, require: ['broker'] },
+    start: { name: 'dev', argv: ['sleepy'], tty: false, require: ['broker'] },
     onStarted: () => {},
     onOutput: () => {},
     connect: (url, headers) =>
@@ -155,7 +146,7 @@ test('it asks impd before it sends a start that requires anything', async () => 
   });
 
   expect(calls).toHaveBeenCalledExactlyOnceWith('/rpc/system/features');
-  expect(ctx.agent.requests).toStrictEqual([]);
+  expect(ctx.shell.requests).toStrictEqual([]);
 });
 
 test('it sends a resize made while the start waits on impd after the start', async () => {
@@ -163,11 +154,7 @@ test('it sends a resize made while the start waits on impd after the start', asy
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
@@ -187,7 +174,7 @@ test('it sends a resize made while the start waits on impd after the start', asy
   held.session = openExecSession({
     baseUrl: 'http://impd.test',
     token: ctx.rootToken,
-    start: { name: 'dev', argv: ['wait'], tty: false, require: ['broker'] },
+    start: { name: 'dev', argv: ['sleepy'], tty: true, require: ['broker'] },
 
     onStarted: () => {
       held.session?.sendSignal('SIGTERM');
@@ -202,7 +189,7 @@ test('it sends a resize made while the start waits on impd after the start', asy
   const outcome = await held.session.outcome;
 
   expect(outcome).toStrictEqual({ kind: 'exit', code: null, signal: 'SIGTERM' });
-  expect(ctx.agent.input).toStrictEqual(['resize:100x40', 'signal:15']);
+  expect(ctx.shell.input).toStrictEqual(['resize:100x40']);
 });
 
 test('it sends a signal made before the socket opens after the start', async () => {
@@ -210,16 +197,12 @@ test('it sends a signal made before the socket opens after the start', async () 
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const session = openExecSession({
     baseUrl: ctx.url,
     token: ctx.rootToken,
-    start: { name: 'dev', argv: ['wait'], tty: false },
+    start: { name: 'dev', argv: ['sleepy'], tty: false },
     onStarted: () => {},
     onOutput: () => {},
     connect: (url, headers) => new WebSocket(url, { headers: { ...headers } }),
@@ -229,7 +212,7 @@ test('it sends a signal made before the socket opens after the start', async () 
 
   const outcome = await session.outcome;
 
-  expect(ctx.agent.input).toStrictEqual(['signal:15']);
+  expect(ctx.shell.signals).toStrictEqual(['sleepy:15']);
   expect(outcome).toMatchObject({ signal: 'SIGTERM' });
 });
 
@@ -238,11 +221,7 @@ test('it counts stdin held while the start waits on impd toward backpressure', a
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
@@ -308,11 +287,7 @@ test('it reports an output handler that throws as a local error with what it thr
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const thrown = new Error('EPIPE');
 

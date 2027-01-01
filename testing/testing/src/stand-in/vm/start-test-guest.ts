@@ -189,6 +189,9 @@ export async function startTestGuest(
 
       await startBoot();
     },
+
+    // a process in the imp that connects to a reverse forward
+    connect: (target: number | string) => guests.readGuest(GUEST_ID).connect(target),
     close: (): void => {
       guests.endOnVm(GUEST_ID, true);
     },

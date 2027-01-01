@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decodeJsonPayload } from '@impz/agent-protocol';
 import { openExecStream } from '@impz/daemon/host/vm/agent-client/exec-stream';
+import { openListener } from '@impz/daemon/test-utils';
 import { dialStubAgent } from '@impz/daemon/test-utils/vm/dial-stub-agent';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { readGuestReply } from '../../test-utils/read-guest-reply';
 import { startTestGuest } from './start-test-guest';
@@ -197,6 +199,56 @@ test.each(['session.tap', 'session.attach-checked'])(
     });
   },
 );
+
+test('it says that it kills the group of an exec with a kill grace', async () => {
+  const ctx = setupTest();
+
+  await ctx.startGuest();
+
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), {
+    argv: ['sh'],
+    tty: false,
+    killGraceMs: 2000,
+  });
+
+  onTestFinished(stream.close);
+
+  expect(stream.groupKill).toBeTrue();
+});
+
+test('it ignores the kill grace as an agent from before it', async () => {
+  const ctx = setupTest();
+
+  await ctx.startGuest({ lacksKillGrace: true });
+
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), {
+    argv: ['sh'],
+    tty: false,
+    killGraceMs: 2000,
+  });
+
+  onTestFinished(stream.close);
+
+  expect(stream.groupKill).toBeFalse();
+});
+
+test('it connects a process in the imp to a listener that impd opened', async () => {
+  const ctx = setupTest();
+
+  const guest = await ctx.startGuest();
+
+  const listener = await openListener(dialStubAgent(ctx.vsockPath), {
+    network: 'unix',
+    path: '/tmp/app.sock',
+  });
+
+  onTestFinished(listener.close);
+  ignoreRejection(guest.connect('/tmp/app.sock'), 'nobody accepts the connection');
+
+  const first = await listener.connections()[Symbol.asyncIterator]().next();
+
+  expect(first).toStrictEqual({ done: false, value: 1 });
+});
 
 test('it runs a session until the test ends its program', async () => {
   const ctx = setupTest();
