@@ -23,11 +23,7 @@ export async function readCoreImp(db: ImpQueries, id: ImpID, activity: Activity)
   return { imp: await readImpOfRow(db, row, activity), row };
 }
 
-export async function readImpOfRow(
-  db: ImpQueries,
-  row: ImpRecord,
-  activity: Activity,
-): Promise<Imp> {
+async function readImpOfRow(db: ImpQueries, row: ImpRecord, activity: Activity): Promise<Imp> {
   const coldBoots = await readColdBoots(db, [row.id]);
 
   return buildCoreImp(row, coldBoots.get(row.id) ?? [], activity);
@@ -79,7 +75,7 @@ export async function readCoreImps(
   return rows.map((row) => buildCoreImp(toImpRecord(row), boots.get(row.id) ?? [], activity));
 }
 
-async function readColdBoots(db: ImpQueries, ids: readonly string[]) {
+export async function readColdBoots(db: ImpQueries, ids: readonly string[]) {
   const rows = await db
     .selectFrom('imp_cold_boots')
     .select(['imp_id', 'boot_id as bootID', 'at as atMs', 'cause'])

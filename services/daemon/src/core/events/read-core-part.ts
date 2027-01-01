@@ -2,7 +2,7 @@ import type { ImpLogEntry } from '../../platform/db/imp-log-entry';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { Imp } from '../write-imp/imp';
-import { readImpOfRow } from '../write-imp/read-core-imp';
+import { readColdBoots } from '../write-imp/read-core-imp';
 import type { Activity } from '../write-imp/read-core-imp';
 import { toCoreFact } from './to-core-fact';
 
@@ -14,7 +14,6 @@ interface CorePart {
   readonly was: ImpPart | null;
 }
 
-// What the core's own reader needs beside an entry. Null for an entry that is no fact of the core's.
 export async function readCorePart(
   trx: ImpTransaction,
   entry: Readonly<ImpLogEntry>,
@@ -41,7 +40,15 @@ async function readImpPart(
     return null;
   }
 
-  const imp = await readImpOfRow(trx, record, activity);
+  const boots = await readColdBoots(trx, [record.id]);
 
-  return { coldBoots: imp.coldBoots, isBusy: imp.isBusy, uses: imp.uses };
+  return {
+    coldBoots: (boots.get(record.id) ?? []).map((boot) => ({
+      bootID: boot.bootID,
+      atMs: boot.atMs,
+      cause: boot.cause,
+    })),
+    isBusy: activity.isBusy(record.id),
+    uses: activity.uses(record.id),
+  };
 }

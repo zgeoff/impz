@@ -301,7 +301,7 @@ const cancelOperation = (deps: EventDeps, caller: Caller, operationID: string) =
 | a client that reads too slowly | it waits at its position, and may get `Reset` | nothing                                                                        |
 
 The core cuts the log every hour, at 7 days or 100,000 events. It holds one row for each fact and
-none for a step of an operation, so the cut and the limit of a page count facts alone. This feature
+none for a step of an operation, because the cut and the limit of a page count rows. This feature
 has no table, hook, loop or stored work of its own, and adds nothing to an answer of another part.
 Its only state is the position of each open stream.
 

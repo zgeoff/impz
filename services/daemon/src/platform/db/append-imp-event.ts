@@ -2,7 +2,7 @@ import { appendEvent } from '@impz/durable';
 import { P, match } from 'ts-pattern';
 import type { ImpLogEntry, LoggedCheckpoint, StoredImpLogEntry } from './imp-log-entry';
 import type { ImpRecord } from './list-imps';
-import { readCorePart } from './observe-imp-writes';
+import { publishCoreEvent, readCorePart } from './observe-imp-writes';
 import type { ImpQueries } from './open-database';
 import { toJsonValue } from './to-json-value';
 
@@ -22,6 +22,10 @@ export async function appendImpEvent(
     operationId: null,
     payload: toJsonValue({ ...toStoredEntry(entry), ...(core !== null && { core }) }),
   });
+
+  if (core !== null) {
+    publishCoreEvent(db);
+  }
 }
 
 function findTargetId(entry: Readonly<ImpLogEntry>): string | null {

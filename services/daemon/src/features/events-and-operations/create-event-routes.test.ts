@@ -731,10 +731,14 @@ test('it fills a page with facts, each of them once, and with none of the work b
   const page = await ctx.client.events.list({ ...before.position, limit: 3 });
   const head = await ctx.readHead();
 
-  expect({
-    facts: page.events.map((event) => (event.ev === 'ImpChanged' ? event.reason : event.ev)),
-    rows: head - before.position.after,
-  }).toStrictEqual({ facts: ['slept', 'GovernorDecision', 'woke'], rows: 3 });
+  expect({ events: page.events, rows: head - before.position.after }).toStrictEqual({
+    events: [
+      expect.objectContaining({ ev: 'ImpChanged', reason: 'slept' }),
+      expect.objectContaining({ ev: 'GovernorDecision' }),
+      expect.objectContaining({ ev: 'ImpChanged', reason: 'woke' }),
+    ],
+    rows: 3,
+  });
 });
 
 test('it sends a stream that resumes across an impd restart every event it missed', async () => {
