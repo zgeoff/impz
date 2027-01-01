@@ -49,7 +49,8 @@ export interface TestGuestsOptions {
   // the guest waits in a boot template, and serves once it is claimed
   readonly isParked?: boolean;
 
-  // an agent from before the output offsets, which has no session.tap and no offset fields
+  // an agent from before the output offsets, which has no offset fields, no session.tap and no
+  // session.attach-checked, and keeps no log
   readonly lacksOffsets?: boolean | undefined;
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
 
@@ -269,7 +270,9 @@ export function createTestGuests(
         return;
       }
 
-      const isTooNew = options.lacksOffsets === true && request.op === 'session.tap';
+      const isTooNew =
+        options.lacksOffsets === true &&
+        (request.op === 'session.tap' || request.op === 'session.attach-checked');
 
       if (isTooNew || !isOneOf(request.op, GUEST_OPERATIONS)) {
         sendRefusal(socket, 'UNKNOWN_OP', `the test guest has no op ${request.op}`);
@@ -413,6 +416,7 @@ export function createTestGuests(
         guest.services.start();
 
         guest.vm.startedAtMs = options.clock.now();
+        guest.vm.bootSteps = [];
       }
 
       guest.vm.readBootId = vm.readBootId;

@@ -24,7 +24,8 @@ export interface TestGuestStartOptions {
   // the ops an older agent doesn't know, which it answers with UNKNOWN_OP
   readonly lacks?: readonly string[];
 
-  // an agent from before the output offsets, which has no session.tap and no offset fields
+  // an agent from before the output offsets, which has no offset fields, no session.tap and no
+  // session.attach-checked, and keeps no log
   readonly lacksOffsets?: boolean;
 
   // ends the guest; with none, it ends with the test

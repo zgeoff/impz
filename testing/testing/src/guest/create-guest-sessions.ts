@@ -200,7 +200,7 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
       pid: options.allocatePid(),
       generation: randomBytes(16).toString('hex'),
       bootId: options.readBootId(),
-      isLogged: request.log === true,
+      isLogged: request.log === true && options.lacksOffsets !== true,
       dropSysAdmin: request.dropSysAdmin === true,
       startedUnixMs: Date.now(),
       ring: createOutputRing(RING_BYTES),

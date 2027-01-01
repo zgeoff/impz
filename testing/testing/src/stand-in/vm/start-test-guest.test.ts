@@ -88,7 +88,14 @@ test('it takes the place of a guest that listens on the socket already', async (
 
   const reply = await ctx.readReply({ op: 'ping' });
 
-  expect(reply).toHaveProperty('boot_id', 'boot-1');
+  expect(reply).toStrictEqual({
+    ok: true,
+    version: expect.toBeString(),
+    uptime_ms: expect.toBeNumber(),
+    boot_id: 'boot-1',
+    boot_steps: [],
+    inner: { up: true, restarts: 0 },
+  });
 });
 
 test('it keeps the first frame of each connection, and the request it holds', async () => {
@@ -121,6 +128,16 @@ test('it answers an op that its agent lacks with UNKNOWN_OP', async () => {
   expect(reply).toStrictEqual({
     error: { code: 'UNKNOWN_OP', message: 'unknown op session.kill' },
   });
+});
+
+test('it serves the ops that its agent has beside one it lacks', async () => {
+  const ctx = setupTest();
+
+  await ctx.startGuest({ lacks: ['session.kill'] });
+
+  const reply = await ctx.readReply({ op: 'freeze' });
+
+  expect(reply).toStrictEqual({ ok: true });
 });
 
 test('it answers every request of an op with the error it was told', async () => {
@@ -166,17 +183,20 @@ test('it leaves the output places out of its sessions as an agent from before th
   });
 });
 
-test('it has no session.tap as an agent from before the output places', async () => {
-  const ctx = setupTest();
+test.each(['session.tap', 'session.attach-checked'])(
+  'it has no %s as an agent from before the output places',
+  async (op) => {
+    const ctx = setupTest();
 
-  await ctx.startGuest({ lacksOffsets: true });
+    await ctx.startGuest({ lacksOffsets: true });
 
-  const reply = await ctx.readReply({ op: 'session.tap', session: 'main' });
+    const reply = await ctx.readReply({ op, session: 'main' });
 
-  expect(reply).toStrictEqual({
-    error: { code: 'UNKNOWN_OP', message: 'the test guest has no op session.tap' },
-  });
-});
+    expect(reply).toStrictEqual({
+      error: { code: 'UNKNOWN_OP', message: `the test guest has no op ${op}` },
+    });
+  },
+);
 
 test('it runs a session until the test ends its program', async () => {
   const ctx = setupTest();
@@ -326,28 +346,42 @@ test('it serves once it is claimed, and lists the steps of its boot', async () =
 
   await ctx.startGuest({ isParked: true, bootId: 'boot-0' });
 
-  const claimed = await ctx.readReply({
+  await ctx.readReply({
     op: 'claim',
     claim: { hostname: 'alpha', ip: '10.100.0.2', seed: new Uint8Array(32) },
   });
 
-  const ping = await ctx.readReply({ op: 'ping' });
+  const reply = await ctx.readReply({ op: 'ping' });
 
-  expect([claimed, ping]).toStrictEqual([
-    { ok: true },
-    {
-      ok: true,
-      version: expect.toBeString(),
-      uptime_ms: expect.toBeNumber(),
-      boot_id: 'boot-0',
-      boot_steps: [
-        { name: 'claim', ms: 3 },
-        { name: 'mount', ms: 40 },
-        { name: 'ready', ms: 2 },
-      ],
-      inner: { up: true, restarts: 0 },
-    },
-  ]);
+  expect(reply).toStrictEqual({
+    ok: true,
+    version: expect.toBeString(),
+    uptime_ms: expect.toBeNumber(),
+    boot_id: 'boot-0',
+    boot_steps: [
+      { name: 'claim', ms: 3 },
+      { name: 'mount', ms: 40 },
+      { name: 'ready', ms: 2 },
+    ],
+    inner: { up: true, restarts: 0 },
+  });
+});
+
+test('it lists no steps of its claim after a reboot', async () => {
+  const ctx = setupTest();
+
+  const guest = await ctx.startGuest({ isParked: true });
+
+  await ctx.readReply({
+    op: 'claim',
+    claim: { hostname: 'alpha', ip: '10.100.0.2', seed: new Uint8Array(32) },
+  });
+
+  await guest.reboot();
+
+  const reply = await ctx.readReply({ op: 'ping' });
+
+  expect(reply).toHaveProperty('boot_steps', []);
 });
 
 test('it answers no connection once it is closed', async () => {
