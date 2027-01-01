@@ -2,6 +2,8 @@ import type { JsonValue } from '@bufbuild/protobuf';
 import type { ServicesList } from '@impz/agent-protocol';
 import type { TryResult } from '@impz/shared/limits/keyed-mutex';
 import invariant from 'tiny-invariant';
+import { createNewImps } from '../../core/create/create-new-imps';
+import type { NewImpDeps } from '../../core/create/types';
 import type { AgentDial } from '../../core/drivers/vm/types';
 import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
 import { createResizes } from '../../core/life/grow/create-resizes';
@@ -66,6 +68,7 @@ export interface ImpServiceDeps extends ServiceDeps {
   };
   readonly storedStops: StoredStops;
   readonly work: ImpCreateOperations;
+  readonly writeImageUse: NewImpDeps['writeImageUse'];
 }
 
 interface CallerTurn {
@@ -206,9 +209,17 @@ export function createImpService(
   const resizes = createResizes({ ...context, ...deps.work, turns });
 
   const creates = createImpCreates({
-    encodeClaim: deps.encodeClaim,
+    creates: createNewImps({
+      ...context,
+      ...deps.work,
+      ...buildCreateCalls(context),
+      turns,
+      encodeClaim: deps.encodeClaim,
+      writeImageUse: deps.writeImageUse,
+      bootImp: ops.startNewImp,
+      updateState: ops.updateState,
+    }),
     readClaimToken: deps.readClaimToken,
-    createCalls: buildCreateCalls(context),
     registered: parts,
     context,
     turns,

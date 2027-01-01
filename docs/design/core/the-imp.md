@@ -294,15 +294,15 @@ restart, and a repeat gets the same imp and the same operation.
 
 ## What stays and what changes
 
-| Behaviour                                                     |         | Held by the test                                                                                         |
-| ------------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------- |
-| Name rules, one name in two projects, one space of host names | kept    | `list-imps.test.ts`: "createImp writes no row for an imp whose host label is taken"                      |
-| A retry key gives the first imp, after a restart too          | kept    | `create-imp-creates.test.ts`: "it answers a retry with the first operation after impd restarts"          |
-| A failed boot keeps a new imp in `error`                      | kept    | `create-imp-creates.test.ts`: "it keeps the imp in error when its boot fails, and gives the same reason" |
-| A fork carries the main port, as it does service ports        | changed | new                                                                                                      |
-| A fork or restore reports what it left behind                 | changed | new                                                                                                      |
-| One update of size, labels and project is one commit          | kept    | new                                                                                                      |
-| A fork works without its image's name                         | changed | new                                                                                                      |
+| Behaviour                                                     |         | Held by the test                                                                                      |
+| ------------------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------- |
+| Name rules, one name in two projects, one space of host names | kept    | `list-imps.test.ts`: "createImp writes no row for an imp whose host label is taken"                   |
+| A retry key gives the first imp, after a restart too          | kept    | `create-new-imps.test.ts`: "it answers a retry with the first operation after impd restarts"          |
+| A failed boot keeps a new imp in `error`                      | kept    | `create-new-imps.test.ts`: "it keeps the imp in error when its boot fails, and gives the same reason" |
+| A fork carries the main port, as it does service ports        | changed | new                                                                                                   |
+| A fork or restore reports what it left behind                 | changed | new                                                                                                   |
+| One update of size, labels and project is one commit          | kept    | new                                                                                                   |
+| A fork works without its image's name                         | changed | new                                                                                                   |
 
 ## What holds each rule
 
@@ -357,7 +357,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       in `features/backups/create-backup-service.test.ts`. Only the move carries `isBackedUp` off,
       because a backup takes no such imp.
 - [x] "it answers a repeated create after its image was removed" passes, in
-      `imps/imps/create-imp-creates.test.ts`
+      `core/create/create-new-imps.test.ts`
 - [x] "it refuses a copy with a field it doesn't know, and writes nothing" passes:
       `it refuses a copy with a field that it does not know, and writes nothing` in
       `impd/build-arrival-host.test.ts` for a move, and

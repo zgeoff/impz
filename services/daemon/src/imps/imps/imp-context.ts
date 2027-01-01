@@ -1,8 +1,8 @@
-import type { EgressPolicy } from '@impz/api';
 import type { OperationRunner } from '@impz/durable';
 import type { Clock } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import { isBackupCapture } from '../../core/capture/read-open-captures';
+import type { NewImpEgress } from '../../core/create/types';
 import type { DiskOperations } from '../../core/drivers/disk/types';
 import { deriveSlotAddress } from '../../core/drivers/network/derive-slot-address';
 import type { SlotAddress } from '../../core/drivers/network/derive-slot-address';
@@ -47,7 +47,6 @@ import type { UseTracker } from '../../core/uses/create-use-tracker';
 import type { RequireCheck } from '../../core/write-imp/ask';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import type { ClaimToken } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import type { SeenSession } from '../../vm/agent-client/seen-session';
@@ -64,27 +63,7 @@ import type { ImpsConfig } from '../imps-config';
 import { createMergeFlags } from './check-merge-flag';
 import type { MergeFlags } from './check-merge-flag';
 
-interface NewPolicy {
-  readonly policy: EgressPolicy;
-
-  // by name; a missing one is made, or refuses the create
-  readonly networks: readonly string[];
-  readonly makesNetworks: boolean;
-}
-
-interface ImpEgress {
-  readonly requirePolicy: (policy: EgressPolicy) => void;
-
-  // writes what a new imp may reach, in the transaction that makes the imp
-  readonly writeNewPolicy: (
-    trx: ImpTransaction,
-    impID: string,
-    chosen: NewPolicy,
-    token?: ClaimToken,
-  ) => Promise<void>;
-}
-
-const NO_EGRESS: ImpEgress = {
+const NO_EGRESS: NewImpEgress = {
   requirePolicy: () => {},
   writeNewPolicy: () => Promise.resolve(),
 };
@@ -151,7 +130,7 @@ export interface ImpServiceDeps {
   readonly diskBudget?: DiskBudget;
 
   readonly growFilesystem: (disk: string) => Promise<boolean>;
-  readonly egress?: ImpEgress;
+  readonly egress?: NewImpEgress;
 
   readonly cgroups: CpuCgroups;
 
@@ -184,7 +163,7 @@ export interface ImpHost {
   readonly host: HostResources;
 }
 
-export interface ImpClock {
+interface ImpClock {
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
   readonly now: () => number;
   readonly sleep: (durationMs: number) => Promise<void>;
@@ -243,7 +222,7 @@ interface ImpGuest {
   readonly inners: ImpServiceDeps['inners'];
 }
 
-export interface ImpDisk {
+interface ImpDisk {
   // an imp holds the artifact it was cloned from, and drops it with its row
   readonly artifacts: Pick<ArtifactService, 'holdArtifact' | 'releaseArtifact' | 'readTagged'>;
 
@@ -252,8 +231,8 @@ export interface ImpDisk {
   readonly diskBudget: DiskBudget;
 }
 
-export interface ImpNetwork {
-  readonly egress: ImpEgress;
+interface ImpNetwork {
+  readonly egress: NewImpEgress;
 }
 
 export type ImpContext = ImpHost & ImpClock & ImpVms & ImpMemory & ImpGuest & ImpDisk & ImpNetwork;

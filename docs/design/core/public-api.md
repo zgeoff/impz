@@ -335,7 +335,7 @@ for await (const event of client.events.stream({ after: position })) {
 | --------------------------------------------------------- | -------------------------------------------- | ---------------------------------------------------------------- |
 | every procedure has an access rule                        | kept, with five more rules beside it         | `collect-procedure-access.test.ts`                               |
 | each error code has typed data                            | kept; `BUSY` and `PARKED` are new            | `imp-errors.test.ts`                                             |
-| a create answers with its operation                       | kept                                         | `create-imp-creates.test.ts`                                     |
+| a create answers with its operation                       | kept                                         | `create-new-imps.test.ts`                                        |
 | other changes of an imp or a checkpoint answer when done  | changed: with an operation, as a create does | the builder writes "it answers a stop with its operation"        |
 | server and client each list the long calls                | changed: both read `answersWithin`           | the builder writes "it lets a silent call answer late"           |
 | the CLI works out whether a host can take an imp          | dropped, for `system.fits`                   | "it gives every reason that a create would meet"                 |
