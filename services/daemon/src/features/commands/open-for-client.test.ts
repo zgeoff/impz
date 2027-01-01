@@ -5,9 +5,9 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { tryImpdSocket } from '../../test-utils/api/try-impd-socket';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
-import { tryImpdSocket } from '../../test-utils/surface/try-impd-socket';
+import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
 import { openForClient } from './open-for-client';
 import type { CommandDeps } from './types';
 

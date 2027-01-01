@@ -4,13 +4,13 @@ import invariant from 'tiny-invariant';
 import { buildClaimToken } from '../../core/claims/build-claim-token';
 import { buildTargetCaller } from '../../impd/build-target-caller';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createImp } from '../../test-utils/platform/create-imp';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
+import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
 import { readImpById, readImpByName } from '../rows/list-imps';
 
 async function setupTest() {

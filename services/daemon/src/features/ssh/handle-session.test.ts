@@ -7,11 +7,11 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
-import { listApiCalls } from '../../test-utils/identity/list-api-calls';
+import { openSshChannel } from '../../test-utils/features/open-ssh-channel';
+import { openSshClient } from '../../test-utils/features/open-ssh-client';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
-import { seedGrant } from '../../test-utils/secrets/seed-grant';
-import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
-import { openSshClient } from '../../test-utils/surface/open-ssh-client';
+import { listApiCalls } from '../../test-utils/services/list-api-calls';
+import { seedGrant } from '../../test-utils/services/seed-grant';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

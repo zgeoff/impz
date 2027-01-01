@@ -18,7 +18,7 @@ import type { StubMoveSource } from '../test-utils/imp-ops/create-stub-move-sour
 import { NOTHING_LEFT, readMoveLeftovers } from '../test-utils/imp-ops/read-move-leftovers';
 import { runSql } from '../test-utils/platform/run-sql';
 import { seedImp } from '../test-utils/platform/seed-imp';
-import { listGrants } from '../test-utils/secrets/list-grants';
+import { listGrants } from '../test-utils/services/list-grants';
 import { buildSystemDrivePath, buildSystemDrivesDir } from '../vm/storage/build-imp-paths';
 
 async function setupTest(options: TestImpdOptions = {}) {

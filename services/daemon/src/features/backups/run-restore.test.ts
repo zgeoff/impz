@@ -31,9 +31,9 @@ import { runRestoreKillTrial } from '../../test-utils/imp-ops/run-restore-kill-t
 import { seedLegacyCheckpoint } from '../../test-utils/imp-ops/seed-legacy-checkpoint';
 import { writeLegacySnapshot } from '../../test-utils/imp-ops/write-legacy-snapshot';
 import { runSql } from '../../test-utils/platform/run-sql';
-import { listGrants } from '../../test-utils/secrets/list-grants';
-import { revokeGrant } from '../../test-utils/secrets/revoke-grant';
-import { seedGrant } from '../../test-utils/secrets/seed-grant';
+import { listGrants } from '../../test-utils/services/list-grants';
+import { revokeGrant } from '../../test-utils/services/revoke-grant';
+import { seedGrant } from '../../test-utils/services/seed-grant';
 import { buildBackupPaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { BackupManifestSchema } from './backup-manifest';
 import { createBackupService } from './create-backup-service';

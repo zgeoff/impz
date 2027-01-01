@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Principal } from '../../../api/types';
-import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
+import { buildMockPrincipal } from '../../../test-utils/services/build-mock-principal';
 import { pickCredentialVerdict } from './pick-credential-verdict';
 import type { CredentialVerdict, FoundCredentialRows } from './pick-credential-verdict';
 

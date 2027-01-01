@@ -18,7 +18,7 @@ import { NOTHING_LEFT, readMoveLeftovers } from '../../../test-utils/imp-ops/rea
 import { runMoveTrial } from '../../../test-utils/imp-ops/run-move-trial';
 import { buildQueryGate } from '../../../test-utils/platform/build-query-gate';
 import { runSql } from '../../../test-utils/platform/run-sql';
-import { listGrants } from '../../../test-utils/secrets/list-grants';
+import { listGrants } from '../../../test-utils/services/list-grants';
 import { buildStubZfsStorage } from '../../../test-utils/vm/build-stub-zfs-storage';
 import { createXfsBackend } from '../../../vm/storage/create-xfs-backend';
 

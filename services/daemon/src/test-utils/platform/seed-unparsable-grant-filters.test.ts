@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
-import { seedGrant } from '../secrets/seed-grant';
+import { seedGrant } from '../services/seed-grant';
 import { createImp } from './create-imp';
 import { createTestDatabase } from './create-test-database';
 import { seedSecret } from './seed-secret';

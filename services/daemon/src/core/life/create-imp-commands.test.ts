@@ -12,7 +12,7 @@ import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invarian
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
-import { seedGrant } from '../../test-utils/secrets/seed-grant';
+import { seedGrant } from '../../test-utils/services/seed-grant';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { buildImpOverBudgetError } from '../host-memory/ram-budget-error';
 import { readImpByName } from '../rows/list-imps';

@@ -1,6 +1,6 @@
 import { test } from 'bun:test';
-import { pickZfsRestoreTrials } from '../../../test-utils/disk/restore-trials';
-import { runRestoreTrial } from '../../../test-utils/disk/run-restore-trial';
+import { pickZfsRestoreTrials } from '../../../test-utils/drivers/restore-trials';
+import { runRestoreTrial } from '../../../test-utils/drivers/run-restore-trial';
 import { readZfsTestPool } from '../../../test-utils/vm/read-zfs-test-pool';
 
 test

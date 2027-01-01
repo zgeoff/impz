@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
-import { checkHostReplay } from '../../test-utils/host/check-host-replay';
+import { checkHostReplay } from '../../test-utils/drivers/check-host-replay';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
 import { readGroupRecord, writeGroupRecord } from '../../vm/backends/firecracker/group-record';

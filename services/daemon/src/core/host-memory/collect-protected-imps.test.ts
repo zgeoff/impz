@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockImpAttributes } from '../../test-utils/identity/build-mock-imp-attributes';
+import { buildMockImpAttributes } from '../../test-utils/services/build-mock-imp-attributes';
 import { collectProtectedImps } from './collect-protected-imps';
 
 test('it names the leased and busy imps, never the one the room was for', () => {

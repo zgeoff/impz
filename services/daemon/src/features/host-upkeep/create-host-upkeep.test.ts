@@ -18,14 +18,14 @@ import { openStandaloneAccessTables } from '../../impd/open-standalone-access-ta
 import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { removeTokenRecord } from '../../services/access/storage/list-token-records';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
-import { buildRemovedAfterAccessPrincipal } from '../../test-utils/identity/build-removed-after-access-principal';
-import { listApiCalls } from '../../test-utils/identity/list-api-calls';
-import { writeTokenRecord } from '../../test-utils/identity/write-token-record';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { seedOpenSignIn } from '../../test-utils/platform/seed-open-sign-in';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
+import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
+import { buildMockTokenRecord } from '../../test-utils/services/build-mock-token-record';
+import { buildRemovedAfterAccessPrincipal } from '../../test-utils/services/build-removed-after-access-principal';
+import { listApiCalls } from '../../test-utils/services/list-api-calls';
+import { writeTokenRecord } from '../../test-utils/services/write-token-record';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 

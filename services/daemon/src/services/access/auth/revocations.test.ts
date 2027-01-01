@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
-import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
+import { buildMockPrincipal } from '../../../test-utils/services/build-mock-principal';
 import { createRevocations, isCallerLive } from './revocations';
 
 test('#readSignal gives a live signal for an id that was not revoked', () => {

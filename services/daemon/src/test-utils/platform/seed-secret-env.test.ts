@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { readStoredSecret } from '../secrets/read-stored-secret';
+import { readStoredSecret } from '../services/read-stored-secret';
 import { createTestDatabase } from './create-test-database';
 import { seedSecret } from './seed-secret';
 import { seedSecretEnv } from './seed-secret-env';

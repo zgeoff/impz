@@ -13,9 +13,9 @@ import { buildMockCredential } from '../../../test-utils/network/build-mock-cred
 import { createImp } from '../../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
-import { openSecretFiles } from '../../../test-utils/secrets/open-secret-files';
-import { revokeGrant } from '../../../test-utils/secrets/revoke-grant';
-import { seedGrant } from '../../../test-utils/secrets/seed-grant';
+import { openSecretFiles } from '../../../test-utils/services/open-secret-files';
+import { revokeGrant } from '../../../test-utils/services/revoke-grant';
+import { seedGrant } from '../../../test-utils/services/seed-grant';
 import { buildPendingState, formatOAuthState } from '../oauth/parse-oauth-state';
 import { createCredentials } from './create-credentials';
 

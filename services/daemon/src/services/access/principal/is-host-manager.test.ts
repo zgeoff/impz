@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { AccessGrant } from '@impz/api';
-import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
+import { buildMockPrincipal } from '../../../test-utils/services/build-mock-principal';
 import { isHostManager } from './is-host-manager';
 
 test.each<{

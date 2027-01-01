@@ -1,5 +1,5 @@
 import { test } from 'bun:test';
-import { diskContract } from '../../test-utils/disk/disk-contract';
+import { diskContract } from '../../test-utils/drivers/disk-contract';
 
 test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
   'it keeps the first disk clone across a kill without sharing later writes on XFS',

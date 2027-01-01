@@ -4,10 +4,10 @@ import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
-import { buildMockImpAttributes } from '../../test-utils/identity/build-mock-imp-attributes';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
-import { writeTokenRecord } from '../../test-utils/identity/write-token-record';
+import { buildMockImpAttributes } from '../../test-utils/services/build-mock-imp-attributes';
+import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
+import { buildMockTokenRecord } from '../../test-utils/services/build-mock-token-record';
+import { writeTokenRecord } from '../../test-utils/services/write-token-record';
 import { createCallerChecks } from './create-caller-checks';
 
 function setupTest() {

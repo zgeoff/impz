@@ -6,8 +6,8 @@ import { createImp } from '../../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
-import { createTestSecretCore } from '../../../test-utils/secrets/create-test-secret-core';
-import { seedGrant } from '../../../test-utils/secrets/seed-grant';
+import { createTestSecretCore } from '../../../test-utils/services/create-test-secret-core';
+import { seedGrant } from '../../../test-utils/services/seed-grant';
 import { listGrantedRules } from '../storage/list-granted-rules';
 import { dropGrants } from './drop-grants';
 

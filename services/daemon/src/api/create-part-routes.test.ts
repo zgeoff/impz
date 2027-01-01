@@ -3,7 +3,7 @@ import type { ExecSocket } from '@impz/client';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { Elysia } from 'elysia';
 import invariant from 'tiny-invariant';
-import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
+import { buildMockPrincipal } from '../test-utils/services/build-mock-principal';
 import { createPartRoutes } from './create-part-routes';
 import type { Caller, RequestFacts, RouteSocket } from './types';
 

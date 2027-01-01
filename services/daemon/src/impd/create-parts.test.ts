@@ -12,9 +12,9 @@ import { readTaggedArtifact } from '../core/files/artifacts/read-tagged-artifact
 import { buildSleepTag } from '../core/files/build-sleep-tag';
 import type { StopPart } from '../core/life/stop/types';
 import { CORE_MIGRATIONS } from '../platform/db/run-migrations';
+import { openSshClient } from '../test-utils/features/open-ssh-client';
 import { dropEmptyLegacyTable } from '../test-utils/platform/drop-empty-legacy-table';
 import { runSql } from '../test-utils/platform/run-sql';
-import { openSshClient } from '../test-utils/surface/open-ssh-client';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
 import { openHostDatabase } from './open-host-database';

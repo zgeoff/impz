@@ -12,12 +12,12 @@ import { readServiceToken } from '../features/sign-in/test-utils/read-service-to
 import { seedOAuthGrant } from '../features/sign-in/test-utils/seed-oauth-grant';
 import { seedServiceFiles } from '../features/sign-in/test-utils/seed-service-files';
 import { seedTokenOAuthGrant } from '../features/sign-in/test-utils/seed-token-oauth-grant';
-import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
-import { createToken } from '../test-utils/identity/create-token';
-import { listApiCalls } from '../test-utils/identity/list-api-calls';
+import { buildStubPublicRoutes } from '../test-utils/api/build-stub-public-routes';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { seedDeletedUser } from '../test-utils/platform/seed-deleted-user';
-import { buildStubPublicRoutes } from '../test-utils/surface/build-stub-public-routes';
+import { buildMockPrincipal } from '../test-utils/services/build-mock-principal';
+import { createToken } from '../test-utils/services/create-token';
+import { listApiCalls } from '../test-utils/services/list-api-calls';
 import { createPartRoutes } from './create-part-routes';
 import { createPublicHandler, startPublicListener } from './public-listener';
 import type { RequestFacts, RouteSocket } from './types';

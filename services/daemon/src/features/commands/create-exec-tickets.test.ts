@@ -6,7 +6,7 @@ import { hashSecret } from '../../platform/secrets/hash-secret';
 import { isSameDigest } from '../../platform/secrets/is-same-digest';
 import { mintOpaqueToken } from '../../platform/secrets/mint-opaque-token';
 import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
 import { createExecTickets } from './create-exec-tickets';
 
 function setupTest(options: { maxLiveTickets?: number } = {}) {

@@ -21,8 +21,8 @@ import { startRealTimer } from '../../platform/process/start-real-timer';
 import { createTarStarter } from '../../services/images/rootfs/create-tar-starter';
 import { buildUploadsDir } from '../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
-import { buildMockPrincipal } from '../identity/build-mock-principal';
-import { buildStubHostCall } from '../identity/build-stub-host-call';
+import { buildMockPrincipal } from '../services/build-mock-principal';
+import { buildStubHostCall } from '../services/build-stub-host-call';
 
 type HostTool = 'runCommand' | 'runStreamed' | 'startTar' | 'startTimer' | 'countTreeBytes';
 

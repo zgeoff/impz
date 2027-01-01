@@ -2,11 +2,11 @@ import { expect, onTestFinished, test } from 'bun:test';
 import type { AccessGrant } from '@impz/api';
 import { createImpClient } from '@impz/client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
-import { createToken } from '../../../test-utils/identity/create-token';
-import { writeApiCall } from '../../../test-utils/identity/write-api-call';
 import { buildMockNewApiCall } from '../../../test-utils/platform/build-mock-new-api-call';
 import { seedProjectImp } from '../../../test-utils/platform/seed-project-imp';
+import { buildMockPrincipal } from '../../../test-utils/services/build-mock-principal';
+import { createToken } from '../../../test-utils/services/create-token';
+import { writeApiCall } from '../../../test-utils/services/write-api-call';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

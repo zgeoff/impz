@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'bun:test';
 import { readRequestFacts } from '../../api/read-request-facts';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
 import { readCaller } from './read-caller';
 
 test('it asks only the ways in for the listener', async () => {

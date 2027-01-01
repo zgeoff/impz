@@ -47,7 +47,6 @@ import { seedServiceFiles } from '../features/sign-in/test-utils/seed-service-fi
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import { CORE_MIGRATIONS, runMigrations } from '../platform/db/run-migrations';
 import { ImpdError } from '../platform/errors/impd-error';
-import { listApiCalls } from '../test-utils/identity/list-api-calls';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createFilesTar } from '../test-utils/imps/create-files-tar';
@@ -72,6 +71,7 @@ import { seedHotMigrationJournal } from '../test-utils/platform/seed-hot-migrati
 import { seedImpClaim } from '../test-utils/platform/seed-imp-claim';
 import { seedImpFact } from '../test-utils/platform/seed-imp-fact';
 import { seedOperationParams } from '../test-utils/platform/seed-operation-params';
+import { listApiCalls } from '../test-utils/services/list-api-calls';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../test-utils/vm/build-stub-host-resources';
 import { buildStubZfs } from '../test-utils/vm/build-stub-zfs';

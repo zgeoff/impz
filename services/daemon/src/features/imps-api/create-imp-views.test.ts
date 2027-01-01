@@ -6,11 +6,11 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import { updateImpSettings } from '../../core/rows/update-imp-settings';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { createTestAccess } from '../../test-utils/identity/create-test-access';
 import { buildImpSeeder } from '../../test-utils/platform/build-imp-seeder';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
+import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
+import { createTestAccess } from '../../test-utils/services/create-test-access';
 import { createImpViews } from './create-imp-views';
 
 async function setupTest() {

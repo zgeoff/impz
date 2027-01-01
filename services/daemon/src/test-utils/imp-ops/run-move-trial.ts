@@ -10,7 +10,7 @@ import { openHostDatabase } from '../../impd/open-host-database';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { runSql } from '../platform/run-sql';
 import { runWithStack } from '../platform/run-with-stack';
-import { listGrants } from '../secrets/list-grants';
+import { listGrants } from '../services/list-grants';
 import { runArtifactRetention } from '../vm/run-artifact-retention';
 import { captureHost } from './capture-host';
 import { createHostCopy } from './create-host-copy';

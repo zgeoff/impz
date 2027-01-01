@@ -43,11 +43,11 @@ import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedSecret } from '../../test-utils/platform/seed-secret';
 import { seedSecretEnv } from '../../test-utils/platform/seed-secret-env';
-import { createTestSecrets } from '../../test-utils/secrets/create-test-secrets';
-import { readStoredSecret } from '../../test-utils/secrets/read-stored-secret';
-import { revokeGrant } from '../../test-utils/secrets/revoke-grant';
-import { seedGrant } from '../../test-utils/secrets/seed-grant';
-import type { GrantHost } from '../../test-utils/secrets/types';
+import { createTestSecrets } from '../../test-utils/services/create-test-secrets';
+import { readStoredSecret } from '../../test-utils/services/read-stored-secret';
+import { revokeGrant } from '../../test-utils/services/revoke-grant';
+import { seedGrant } from '../../test-utils/services/seed-grant';
+import type { GrantHost } from '../../test-utils/services/types';
 import { buildStubDial } from '../../test-utils/vm/build-stub-dial';
 import { resolvePublicUpstream } from './tls/resolve-public-upstream';
 

@@ -6,8 +6,8 @@ import invariant from 'tiny-invariant';
 import { readImpByName } from '../core/rows/list-imps';
 import { withImpTransaction } from '../core/rows/with-imp-transaction';
 import { seedSecret } from '../test-utils/platform/seed-secret';
-import { listGrants } from '../test-utils/secrets/list-grants';
-import { seedUncheckedGrant } from '../test-utils/secrets/seed-unchecked-grant';
+import { listGrants } from '../test-utils/services/list-grants';
+import { seedUncheckedGrant } from '../test-utils/services/seed-unchecked-grant';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

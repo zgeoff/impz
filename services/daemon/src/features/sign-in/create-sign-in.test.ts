@@ -13,7 +13,7 @@ import type { RouterContractClient } from '@orpc/contract';
 import { waitFor } from '@zgeoff/testing';
 import { createTempDir } from '@zgeoff/testing/fs';
 import invariant from 'tiny-invariant';
-import { tryExecSocket } from '../../test-utils/surface/try-exec-socket';
+import { tryExecSocket } from '../../test-utils/api/try-exec-socket';
 
 function setupTest() {
   const stack = new AsyncDisposableStack();

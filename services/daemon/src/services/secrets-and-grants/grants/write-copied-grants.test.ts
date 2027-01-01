@@ -7,7 +7,7 @@ import { createImp } from '../../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
 import { seedUnparsableSecretRules } from '../../../test-utils/platform/seed-unparsable-secret-rules';
-import { createTestSecretCore } from '../../../test-utils/secrets/create-test-secret-core';
+import { createTestSecretCore } from '../../../test-utils/services/create-test-secret-core';
 import { readCopiedGrants } from './read-copied-grants';
 import type { CopiedGrants } from './types';
 import { writeCopiedGrants } from './write-copied-grants';

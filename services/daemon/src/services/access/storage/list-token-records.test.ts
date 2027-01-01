@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 import { openStandaloneAccessTables } from '../../../impd/open-standalone-access-tables';
-import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
-import { buildMockTokenSshKeyRecord } from '../../../test-utils/identity/build-mock-token-ssh-key-record';
-import { makeTokenCheck } from '../../../test-utils/identity/make-token-check';
 import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
+import { buildMockTokenRecord } from '../../../test-utils/services/build-mock-token-record';
+import { buildMockTokenSshKeyRecord } from '../../../test-utils/services/build-mock-token-ssh-key-record';
+import { makeTokenCheck } from '../../../test-utils/services/make-token-check';
 import {
   listTokenRecords,
   listTokenSshKeyRecords,

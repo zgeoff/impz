@@ -6,8 +6,8 @@ import type { TestDialHandler, TestExecHandler } from '@impz/testing';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
-import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
-import { openSshClient } from '../../test-utils/surface/open-ssh-client';
+import { openSshChannel } from '../../test-utils/features/open-ssh-channel';
+import { openSshClient } from '../../test-utils/features/open-ssh-client';
 import { buildStubReplyServer } from '../../test-utils/vm/build-stub-reply-server';
 import { resolveSocketTarget, resolveTcpTarget } from './handle-forward';
 

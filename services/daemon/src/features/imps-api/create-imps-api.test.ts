@@ -13,13 +13,13 @@ import { readImpByRef } from '../../core/rows/read-imp-by-ref';
 import { updateImpSettings } from '../../core/rows/update-imp-settings';
 import { requireAnswer } from '../../impd/require-answer';
 import { readCallAudit } from '../../services/access/audit/read-call-audit';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
-import { removeTokenRecord } from '../../test-utils/identity/remove-token-record';
-import { writeTokenRecord } from '../../test-utils/identity/write-token-record';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
+import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
+import { buildMockTokenRecord } from '../../test-utils/services/build-mock-token-record';
+import { removeTokenRecord } from '../../test-utils/services/remove-token-record';
+import { writeTokenRecord } from '../../test-utils/services/write-token-record';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 
 type Principal = ReturnType<typeof buildMockPrincipal>;

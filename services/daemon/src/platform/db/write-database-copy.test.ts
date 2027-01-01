@@ -19,12 +19,12 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { openImpDatabase } from '../../core/events/open-imp-database';
 import { createDiskBudget } from '../../core/files/disk-budget';
-import { writeApiCall } from '../../test-utils/identity/write-api-call';
 import { buildMockNewApiCall } from '../../test-utils/platform/build-mock-new-api-call';
 import { createMigratedDatabaseFile } from '../../test-utils/platform/create-migrated-database-file';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { seedOpenSignIn } from '../../test-utils/platform/seed-open-sign-in';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
+import { writeApiCall } from '../../test-utils/services/write-api-call';
 import { readNames } from './read-names';
 import { MIGRATIONS } from './run-migrations';
 import {

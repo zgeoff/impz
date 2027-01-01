@@ -4,9 +4,9 @@ import { CREDENTIAL_TOOLS } from '../../../impd/credential-tools';
 import { openStandaloneAccessTables } from '../../../impd/open-standalone-access-tables';
 import { createRevocations } from '../../../services/access/auth/revocations';
 import { loadTokenStore } from '../../../services/access/auth/token-store';
-import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
-import { createToken } from '../../../test-utils/identity/create-token';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { buildMockPrincipal } from '../../../test-utils/services/build-mock-principal';
+import { createToken } from '../../../test-utils/services/create-token';
 import { createDashboardSessions } from './create-dashboard-sessions';
 import { buildSessionValue } from './session-cookie';
 

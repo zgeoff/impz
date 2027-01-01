@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { buildRamBudgetError } from '../core/host-memory/ram-budget-error';
-import { buildMockImpAttributes } from '../test-utils/identity/build-mock-imp-attributes';
-import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
+import { buildMockImpAttributes } from '../test-utils/services/build-mock-imp-attributes';
+import { buildMockPrincipal } from '../test-utils/services/build-mock-principal';
 import { toCallerError } from './to-caller-error';
 
 test('it shows a caller the protected imps it may manage, and counts the rest', () => {
