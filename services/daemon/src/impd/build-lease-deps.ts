@@ -15,7 +15,7 @@ import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { toLegacyPrincipal } from '../services/access/principal/to-legacy-principal';
 import { toPrincipalSub } from '../services/access/principal/to-principal-id';
 import { toCallerError } from '../services/access/to-caller-error';
-import type { LeaseDeps } from './create-parts';
+import type { LeaseDeps } from './create-guest-parts';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { makeDeclaredRefusal } from './make-declared-refusal';
 import type { PartTurns } from './types';

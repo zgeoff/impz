@@ -14,7 +14,7 @@ access and the function that appends an event. Call the new feature's factory an
 ## The list
 
 ```ts
-// impd/create-parts.ts, the only file that imports more than one part
+// impd/create-parts.ts, which with the files it calls in impd/ is all that imports parts
 export const createParts = ({ core, drivers, host, settings, nowMs, log }: PartDeps) => {
   const { imps, transact, openTables } = core;
   const base = { imps, transact, openTables, nowMs, log };
@@ -225,8 +225,9 @@ implementation, tests, settings, migrations and a handwritten `DESIGN.md` in tha
 `public.ts` declares what clients see and imports any schemas it needs from portable files beside
 it. A feature with nothing public exports an empty declaration.
 
-- For a new feature, make one registration in `create-parts.ts`. Construct the part with its
-  dependencies and include it in the list once. This is the only shared file to edit by hand.
+- For a new feature, make one registration in `create-parts.ts`, or in `create-guest-parts.ts` when
+  the feature works with what runs in a guest. Construct the part with its dependencies and include
+  it in the list once. Edit no other shared file by hand.
 - To change an existing feature, edit its folder alone. Adding a procedure to it needs no change to
   the list. Keep facts about that feature in its `DESIGN.md`. Shared pages explain the common rules.
 - Regenerate the migration list, row types and
@@ -396,18 +397,18 @@ with the last user of the old record or of `ImpTarget`, by
 
 ## What holds each boundary
 
-| Boundary                                             | Held by                                                                                                                                                                               | Example of a fault                                       | It can't see                                 |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------- |
-| a feature imports no feature, driver or core insides | `zgeoff/import-zones`, one zone for each folder                                                                                                                                       | a file in `leases` that imports `moves`                  | a function joined in the list                |
-| the core imports no feature                          | the import zones                                                                                                                                                                      | a core file that imports `leases`                        | the name of a feature in a string or a field |
-| `platform` knows nothing about imps                  | the import zones, and the check of [the bottom layer](#the-bottom-layer)                                                                                                              | a rule about an imp in `platform`                        | the same                                     |
-| a service imports no service                         | the same. A folder still on the old code has each of its exceptions named.                                                                                                            | a file in `images` that imports `access`                 | the same                                     |
-| only `create-parts.ts` joins parts                   | the same                                                                                                                                                                              | a second file that imports two parts                     | nothing known                                |
-| a service has two users                              | a test that finds, for each service, two other parts that take a function of it or give it one; the composition root's read of host identity counts for each part that gets its value | a service that one feature uses                          | a user that never calls it                   |
-| one owner for each table, and none without           | `core.start` throws                                                                                                                                                                   | two parts that open one table; a table that nobody opens | nothing known                                |
-| a migration keeps to its part's tables               | a test compares the schema before and after each one                                                                                                                                  | a migration in `leases` that alters `imps`               | rows that it changes in another table        |
-| two migrations never share a number                  | the script that generates the list fails                                                                                                                                              | two files with one number                                | two open branches, until one has merged      |
-| a row about an imp goes with the imp                 | `core.start` reads the foreign keys                                                                                                                                                   | a `perImp` table without one                             | an imp ID under another name                 |
+| Boundary                                                 | Held by                                                                                                                                                                               | Example of a fault                                       | It can't see                                 |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------- |
+| a feature imports no feature, driver or core insides     | `zgeoff/import-zones`, one zone for each folder                                                                                                                                       | a file in `leases` that imports `moves`                  | a function joined in the list                |
+| the core imports no feature                              | the import zones                                                                                                                                                                      | a core file that imports `leases`                        | the name of a feature in a string or a field |
+| `platform` knows nothing about imps                      | the import zones, and the check of [the bottom layer](#the-bottom-layer)                                                                                                              | a rule about an imp in `platform`                        | the same                                     |
+| a service imports no service                             | the same. A folder still on the old code has each of its exceptions named.                                                                                                            | a file in `images` that imports `access`                 | the same                                     |
+| only `create-parts.ts` and the files it calls join parts | the same                                                                                                                                                                              | a second file that imports two parts                     | nothing known                                |
+| a service has two users                                  | a test that finds, for each service, two other parts that take a function of it or give it one; the composition root's read of host identity counts for each part that gets its value | a service that one feature uses                          | a user that never calls it                   |
+| one owner for each table, and none without               | `core.start` throws                                                                                                                                                                   | two parts that open one table; a table that nobody opens | nothing known                                |
+| a migration keeps to its part's tables                   | a test compares the schema before and after each one                                                                                                                                  | a migration in `leases` that alters `imps`               | rows that it changes in another table        |
+| two migrations never share a number                      | the script that generates the list fails                                                                                                                                              | two files with one number                                | two open branches, until one has merged      |
+| a row about an imp goes with the imp                     | `core.start` reads the foreign keys                                                                                                                                                   | a `perImp` table without one                             | an imp ID under another name                 |
 
 ## Behaviour kept and changed
 
@@ -417,7 +418,7 @@ with the last user of the old record or of `ImpTarget`, by
 | a slot stays taken until every part has let it go               | kept    | `create-slot-leases.test.ts`                           |
 | a loop never overlaps itself, and outlives a failed pass        | kept    | `ticker.test.ts`                                       |
 | a database from a newer impd is refused                         | kept    | `run-migrations.test.ts`                               |
-| a late link answers nothing, or throws, until it is filled      | dropped | none: 17.29 deletes the last late links                |
+| a late link answers nothing, or throws, until it is filled      | dropped | none: `createParts` makes every part in one pass       |
 | each migration decides whether it needs a transaction           | changed | none: `run-migrations.ts` runs all that are due in one |
 
 ## Builder decides
@@ -492,8 +493,8 @@ Look beside each tick for the check. Unticked items remain open. Each path start
       `daemon-part-dependencies` and each feature's allowed imports in
       [the lint rules](../../../.oxlintrc.json).
 - ~~"it hands every part its deps when it is made": a test calls each function in each part's needs
-  before `core.start`.~~ Struck, because it only judges the architecture. The links in `impd/` that
-  are still filled in later go with the old wiring, in [17.29](../plan.md).
+  before `core.start`.~~ Struck, because it only judges the architecture. `createParts` makes every
+  part in one pass.
 - [x] A migration that stops halfway is undone, and the next start runs it again:
       `it matches an uninterrupted upgrade after the worker exits on the $cut reply` in
       `impd/registered-migrations.test.ts`

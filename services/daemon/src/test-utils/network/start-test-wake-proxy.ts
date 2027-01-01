@@ -39,7 +39,7 @@ export function startTestWakeProxy(options: TestWakeProxyOptions) {
     ...settings,
     imps: {
       listImps: (which) => listCoreImps(db, which, activity),
-      followImps: followImps ?? createImpFollowers(db, activity),
+      followImps: followImps ?? createImpFollowers(db, activity).followImps,
       readImp: async (id) => {
         const snapshot = await readImpSnapshot(db, id, activity);
 

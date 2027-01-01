@@ -18,6 +18,7 @@ import { CREATE_KIND, GROW_KIND, RESTART_KIND, RESTORE_KIND } from '../events/co
 import { isRefused } from '../tables/refused';
 import { createImpTurns } from '../turns/create-imp-turns';
 import type { ImpTurns } from '../turns/create-imp-turns';
+import type { Turns } from '../turns/create-turns';
 import type { HeldRecord } from '../turns/types';
 import type { VMUsageReader } from '../usage/create-vm-usage';
 import { createGuestOpener } from '../uses/create-guest-opener';
@@ -70,7 +71,8 @@ import type { BootTemplates } from './templates/boot-templates';
 export interface LifeDeps extends Omit<ImpVmOpsDeps, 'readPartMetadata'>, LifeOperations {
   readonly ids: OperationIdSource;
   readonly findRunner: () => OperationRunner<ImpTransaction>;
-  readonly stopParts: readonly StopPart[];
+  readonly turns: Turns;
+  readonly readStopParts: () => readonly StopPart[];
   readonly canUndoCaptureStage: (operation: Operation | null) => boolean;
 
   // whether a stop of impd left work on this imp open
@@ -201,12 +203,12 @@ export interface Imps
 // The whole life of every imp: its create, its starts, sleeps and wakes, its changes and its end
 export function createLife(context: Readonly<LifeDeps>): Imps {
   const db = context.db;
-  const parts = context.stopParts;
+  const readParts = context.readStopParts;
   const turns = createImpTurns(context, (imp) => checkLiveness(context, imp));
 
   const ops = createImpVmOps({
     ...context,
-    readPartMetadata: (dial) => readPartMetadata(parts, dial),
+    readPartMetadata: (dial) => readPartMetadata(readParts(), dial),
   });
 
   const removals = createRemovals({ ...context, turns, stored: context.removals });
@@ -223,7 +225,7 @@ export function createLife(context: Readonly<LifeDeps>): Imps {
   const rebootDeps = {
     ...context,
     ops,
-    prepareRestart: (imp: HeldRecord) => prepareRestart(imp, parts, context.clock.schedule),
+    prepareRestart: (imp: HeldRecord) => prepareRestart(imp, readParts(), context.clock.schedule),
   };
 
   const restarts = createRestarts(rebootDeps);
@@ -311,13 +313,13 @@ export function createLife(context: Readonly<LifeDeps>): Imps {
     readStopGuest: (imp, signal) => readStopGuest(context.vms, imp, signal),
     readMoveOmissions: async (id) => {
       const reports = await Promise.all(
-        parts.map((part) => part.readMoveOmission?.(id) ?? Promise.resolve(null)),
+        readParts().map((part) => part.readMoveOmission?.(id) ?? Promise.resolve(null)),
       );
 
       return reports.filter((report) => report !== null);
     },
     requireMovable: async (id) => {
-      for (const part of parts) {
+      for (const part of readParts()) {
         const refused = await part.checkMovable?.(id);
 
         if (isRefused(refused)) {

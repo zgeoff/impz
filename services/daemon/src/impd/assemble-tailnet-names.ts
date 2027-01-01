@@ -1,5 +1,7 @@
 import type { ImpAddress } from '@impz/api';
 import { runChecked } from '@impz/shared/commands/run-checked';
+import type { Clock } from '@zgeoff/std';
+import type { Config } from '../config';
 import { countSlots } from '../core/drivers/network/derive-slot-address';
 import { createTailnetNames } from '../features/tailnet-names/create-tailnet-names';
 import type { TailnetNamesDeps } from '../features/tailnet-names/create-tailnet-names';
@@ -9,16 +11,22 @@ import { parseServeStatus } from '../features/tailnet-names/read-serve-ports';
 import { serveTailnetSockets } from '../features/tailnet-names/serve-tailnet-sockets';
 import { createServiceServe } from '../features/tailnet-names/service-serve';
 import { createServicesApi } from '../features/tailnet-names/services-api';
+import type { CommandRunner } from '../platform/process/command-runner';
 import { waitWithin } from '../platform/process/wait-within';
+import type { TailscaleStatus } from '../services/access/auth/tailscale-status';
 import type { ProxyIngress } from '../services/wake-proxy/types';
 import { buildImpdLog } from './build-impd-log';
-import type { TailnetNamesAssembly } from './types';
 
-interface TailnetNamesCore extends Pick<TailnetNamesDeps, 'imps' | 'stopping'> {
-  readonly tailnetNames: TailnetNamesAssembly | undefined;
+interface TailnetNamesParts {
+  readonly config: Pick<Config, 'tailnetNames' | 'dataDir' | 'subnet' | 'portBase'>;
+  readonly hostID: string;
+  readonly readTailscale: () => Promise<TailscaleStatus>;
+  readonly clock: Pick<Clock, 'now' | 'schedule'>;
+  readonly fetch: typeof fetch;
+  readonly runCommand: CommandRunner;
 }
 
-// the part while the names are off, or where nothing serves imps
+// the part while the names are off
 const NAMES_OFF: Pick<
   ReturnType<typeof createTailnetNames>,
   'name' | 'hostSection' | 'releaseName'
@@ -29,15 +37,18 @@ const NAMES_OFF: Pick<
   releaseName: () => Promise.resolve(),
 };
 
-export function assembleTailnetNames(core: TailnetNamesCore, proxy: Pick<ProxyIngress, 'listen'>) {
-  const options = core.tailnetNames;
-  const names = options?.config.tailnetNames ?? null;
+export function assembleTailnetNames(
+  core: Pick<TailnetNamesDeps, 'imps' | 'stopping'>,
+  proxy: Pick<ProxyIngress, 'listen'>,
+  options: TailnetNamesParts,
+) {
+  const config = options.config;
+  const names = config.tailnetNames;
 
-  if (options === undefined || names === null) {
+  if (names === null) {
     return NAMES_OFF;
   }
 
-  const config = options.config;
   const dataDir = config.dataDir;
   const slotPorts = { first: config.portBase, count: countSlots(config.subnet) };
 

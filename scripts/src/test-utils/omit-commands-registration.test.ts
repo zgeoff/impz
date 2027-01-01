@@ -7,7 +7,7 @@ import { omitCommandsRegistration } from './omit-commands-registration';
 function setupTest() {
   return {
     source: readFileSync(
-      join(import.meta.dir, '../../../services/daemon/src/impd/create-parts.ts'),
+      join(import.meta.dir, '../../../services/daemon/src/impd/create-guest-parts.ts'),
       'utf8',
     ),
     registered: Object.hasOwn(publicParts, 'commands'),

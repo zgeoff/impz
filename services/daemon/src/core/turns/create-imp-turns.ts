@@ -23,10 +23,11 @@ import type { Refused } from '../tables/refused';
 import type { CheckedTarget, RequireCheck } from '../write-imp/ask';
 import type { ClaimToken } from '../write-imp/claim';
 import { requireTargetCaller } from '../write-imp/require-target-caller';
-import { createTurns } from './create-turns';
+import type { Turns } from './create-turns';
 import type { HeldRecord } from './types';
 
 interface TurnContext {
+  readonly turns: Turns;
   readonly db: ImpDatabase;
   readonly now: () => number;
   readonly requireCheck: RequireCheck;
@@ -101,11 +102,8 @@ export interface ImpTurns {
 
   readonly repairImp: (id: string) => Promise<ImpRecord | null>;
   readonly requireOutsideTransaction: () => void;
-  readonly observeActivity: (id: string) => ReturnType<ReturnType<typeof createTurns>['observe']>;
-  readonly observeTurn: (
-    id: string,
-    mode: 'now' | 'wait' | 'wake',
-  ) => ReturnType<ReturnType<typeof createTurns>['observe']>;
+  readonly observeActivity: (id: string) => ReturnType<Turns['observe']>;
+  readonly observeTurn: (id: string, mode: 'now' | 'wait' | 'wake') => ReturnType<Turns['observe']>;
   readonly isTaken: (id: string) => boolean;
 
   // the parked work on the imp; null for an imp with none
@@ -127,16 +125,7 @@ export interface ImpTurns {
 }
 
 export function createImpTurns(context: TurnContext, checkLiveness: CheckLiveness): ImpTurns {
-  const turns = createTurns((held, requested) => {
-    getImpdLogger('imps').warning(
-      'nested wait for imp {requested} while holding {held}: {caller}',
-      {
-        held,
-        requested,
-        caller: new Error('nested imp wait').stack,
-      },
-    );
-  });
+  const turns = context.turns;
 
   const runAbout = <T>(
     imp: ImpRecord,

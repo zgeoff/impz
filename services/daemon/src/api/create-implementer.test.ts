@@ -11,7 +11,7 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
 import { buildRefused } from '../core/tables/refused';
-import { createImpdTables } from '../impd/create-impd-tables';
+import { openImpdTables } from '../impd/open-impd-tables';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { ImpdError } from '../platform/errors/impd-error';
@@ -55,20 +55,10 @@ async function setupTest(example: Example = {}) {
   const db = database.db;
   const clock = createFakeClock({ startMs: 1 });
 
-  const core = await createImpdTables(
-    db,
-    {
-      withImp: () => {
-        throw new Error('Unexpected turn.');
-      },
-      requireRunningImp: () => {
-        throw new Error('Unexpected start.');
-      },
-      countTurnQueue: () => 0,
-      tracker: { count: () => 0 },
-    },
-    null,
-  );
+  const tables = await openImpdTables(db, {
+    activity: { isBusy: () => false, uses: () => ({}) },
+    reservedLabel: null,
+  });
 
   const original = buildMockImpRecord({ name: 'orchard' });
   const audit = mock(() => {});
@@ -146,7 +136,7 @@ async function setupTest(example: Example = {}) {
           db,
           readImp: read,
           audit: { record: audit },
-          readCredential: core.readCredential,
+          readCredential: tables.readCredential,
           now: clock.now,
         }),
         clock,
@@ -183,7 +173,7 @@ async function setupTest(example: Example = {}) {
     invoke,
     original,
     db,
-    tableCore: core.tableCore,
+    tableCore: tables,
     showImp,
     logFailure,
   };

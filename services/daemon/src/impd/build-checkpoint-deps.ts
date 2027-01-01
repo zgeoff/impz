@@ -48,7 +48,7 @@ interface CheckpointHost {
   readonly diskBudget: Pick<DiskBudget, 'requireRoom'>;
 
   // runs the retention reconciler and waits for its pass to end
-  readonly readRetention: () => () => Promise<void>;
+  readonly runRetention: () => Promise<void>;
 }
 
 export function buildCheckpointDeps(
@@ -115,7 +115,7 @@ export function buildCheckpointDeps(
       return state === 'present';
     },
     requireRoom: () => host.diskBudget.requireRoom(0),
-    runRetention: () => host.readRetention()(),
+    runRetention: host.runRetention,
     limits: { maxCount: config.checkpointMaxCount, maxBytes: config.checkpointMaxBytes },
     nowMs: host.now,
     logWarning: (message, fields) => {

@@ -40,6 +40,7 @@ import { buildSleepTag } from '../../files/build-sleep-tag';
 import { KERNEL_OOPS_TRIGGER } from '../../state/constants';
 import { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import { createImpTurns } from '../../turns/create-imp-turns';
+import { createTurns } from '../../turns/create-turns';
 import { WAKE_KIND } from '../load/wake-params';
 import { createSleepMemory } from '../saved-memory/create-sleep-memory';
 import { checkLiveness } from './check-liveness';
@@ -74,7 +75,8 @@ async function setupTest(options: TestImpdOptions = {}) {
     probeVm: VmDriver['probeVm'] = () => Promise.resolve(false),
     oops: Partial<Parameters<typeof createKernelFaultReader>[0]> = {},
   ) => ({
-    ...harness.impd.forImps.checks,
+    requireCheck: harness.impd.tableCore.requireCheck,
+    turns: createTurns(() => {}),
     db: harness.db,
     now: harness.now,
     listParked: () => [],

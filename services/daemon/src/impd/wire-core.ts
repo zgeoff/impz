@@ -1,13 +1,13 @@
 import { formatSubnet } from '@impz/shared/addresses/parse-ipv4';
 import type { Config } from '../config';
 import { createCore } from '../core/create-core';
-import type { Core, CoreDrivers } from '../core/create-core';
+import type { CoreDrivers } from '../core/create-core';
 import type { Ipv6Plan } from '../core/drivers/network/types';
 import { findImpHandle } from '../core/drivers/vm/find-imp-handle';
-import type { LifeDeps } from '../core/life/create-life';
-import type { LifeContextDeps } from '../core/life/create-life-context';
-import type { StartHookCalls } from '../core/life/hooks/types';
+import { createLifeParts } from '../core/life/create-life-parts';
 import { getPoolChargeMib } from '../core/life/start/get-pool-charge-mib';
+import type { ImpActivity } from '../core/types';
+import { toJsonValue } from '../platform/db/to-json-value';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { writeTarRootfs } from '../services/images/rootfs/write-tar-rootfs';
@@ -17,47 +17,48 @@ import { createUsageStarts } from '../vm/host/create-usage-starts';
 import { createVmRuntime } from '../vm/runtime/create-vm-runtime';
 import { readHostIdentity } from '../vm/sleep/vm-identity';
 import { writeDiskPart } from '../vm/storage/write-disk-part';
+import { buildCheckpointStore } from './build-checkpoint-store';
 import type { ImpdHost } from './create-impd-host';
 import { createImpdNetwork } from './create-impd-network';
 import type { ImpdStorage } from './create-impd-storage';
 import { createImpdVmRunner } from './create-impd-vm-runner';
 import { createMemoryReadings } from './create-memory-readings';
 import {
+  appendCapturedCheckpoint,
   createBackupOperations,
   createCleanUpOperation,
   createTemplateOperation,
+  writeImageUse,
 } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 import { makeImageCall } from './make-image-call';
 import { readImpdErrorCode } from './read-impd-error-code';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
+import type { ImpdTables } from './types';
 import { wireBootTemplates } from './wire-boot-templates';
 import { wireVmDriver } from './wire-vm-driver';
 
-interface CoreWiring extends Pick<LifeContextDeps, 'egress' | 'inners'> {
-  readonly impParts: { readonly stop: LifeDeps['stopParts'] };
-  readonly checks: Pick<LifeContextDeps, 'requireCheck'>;
-  readonly sessions: Pick<LifeDeps, 'countSessions'> & {
-    readonly readLegacySessions: LifeDeps['readLegacySessions'] | undefined;
-  };
-  readonly encodeClaim: LifeDeps['encodeClaim'];
-  readonly readClaimToken: LifeDeps['readClaimToken'];
-  readonly writeImageUse: LifeDeps['writeImageUse'];
-  readonly startHooks: StartHookCalls;
-  readonly storage: ImpdStorage;
+interface CoreSources {
+  readonly tables: Pick<
+    ImpdTables,
+    'encodeClaim' | 'files' | 'readClaimToken' | 'requireCheck' | 'transactions'
+  >;
+  readonly activity: ImpActivity;
+  readonly storage: Pick<ImpdStorage, 'diskBudget' | 'publishingKeys'>;
   readonly host: ImpdHost;
   readonly ipv6: Ipv6Plan | null;
-
-  // wakes the seal reconciler, which starts after the core
-  readonly triggerSeal: () => void;
+  readonly secretFiles: Parameters<typeof createCore>[0]['parts']['secretFiles'];
   readonly stopping: AbortSignal;
 }
 
-// Gives the core this host's drivers, and what the parts of impd bring to an imp's life
-export function wireCore(config: Config, deps: Readonly<ImpdDeps>, parts: Readonly<CoreWiring>) {
-  const host = parts.host.host;
-  const groups = parts.host.groups;
-  const cgroups = parts.host.cgroups;
+export type WiredCore = ReturnType<typeof wireCore>;
+
+// Gives the core this host's drivers, and what it needs of the parts before they are made
+export function wireCore(config: Config, deps: Readonly<ImpdDeps>, sources: Readonly<CoreSources>) {
+  const tables = sources.tables;
+  const host = sources.host.host;
+  const groups = sources.host.groups;
+  const cgroups = sources.host.cgroups;
   const storage = deps.storage;
 
   warnMissingControllers(config, host);
@@ -67,20 +68,21 @@ export function wireCore(config: Config, deps: Readonly<ImpdDeps>, parts: Readon
     ...(
       deps.readIdentity ??
       ((files, prefix) => readHostIdentity(deps.spawnSync, config.firecrackerBin, files, prefix))
-    )(deps.systemFiles, parts.ipv6?.prefix.text ?? null),
+    )(deps.systemFiles, sources.ipv6?.prefix.text ?? null),
     subnet: config.guestNetns === null ? formatSubnet(config.subnet) : null,
   };
 
-  const runner = deps.vms ?? createImpdVmRunner(config, deps, parts.host);
+  const runner = deps.vms ?? createImpdVmRunner(config, deps, sources.host);
   const boundaries = resolveImpBoundaries(deps.imps ?? {}, deps.clock.now, deps.runCommand);
+  const life = createLifeParts(deps.clock.schedule);
 
   const slotPlan = {
     subnet: config.subnet,
     portBase: config.portBase,
-    prefix6: parts.ipv6?.prefix ?? null,
+    prefix6: sources.ipv6?.prefix ?? null,
   };
 
-  const network = createImpdNetwork(config, deps, slotPlan, parts.startHooks);
+  const network = createImpdNetwork(config, deps, slotPlan, life.startHooks);
 
   const vms = createVmRuntime({
     createDriver: wireVmDriver(config, {
@@ -104,25 +106,17 @@ export function wireCore(config: Config, deps: Readonly<ImpdDeps>, parts: Readon
     hasMemoryCapture: config.memoryForks && config.guestNetns !== null && config.jailerBin !== null,
   });
 
-  // The features' operations and the host's readings ask the core when they run, never before
-  const capture = parts.storage.createCapture(
-    () => core.operations,
-    () => core.memoryCapture,
-  );
-
-  const templateOperation = createTemplateOperation({
-    findRunner: () => core.operations,
-    newID: () => Bun.randomUUIDv7(),
-    noteStored: (id) => {
-      core.beginner.noteStored(id);
-    },
-  });
-
-  const cleanUpOperation = createCleanUpOperation();
+  const templateOperation = createTemplateOperation(() => Bun.randomUUIDv7());
 
   const backupOperations = createBackupOperations({
     newID: () => Bun.randomUUIDv7(),
     readErrorCode: readImpdErrorCode,
+  });
+
+  const cleanUpOperation = createCleanUpOperation(async (ask, signal) => {
+    const report = await core.gc.runGc(ask, signal);
+
+    return toJsonValue(report);
   });
 
   const { readInventory, ...readings } = createMemoryReadings({
@@ -152,18 +146,19 @@ export function wireCore(config: Config, deps: Readonly<ImpdDeps>, parts: Readon
       ),
   );
 
-  const core: Core = createCore({
+  const core = createCore({
     db: deps.db,
     clock: deps.clock,
     sleep: boundaries.sleep,
     sleepTiming: boundaries.sleepTiming,
     operationIds: deps.operationIds,
     background: deps.background,
-    stopping: parts.stopping,
+    stopping: sources.stopping,
     settings: config,
     slotPlan,
-    publishingKeys: parts.storage.publishingKeys,
-    triggerSeal: parts.triggerSeal,
+    activity: sources.activity,
+    publishingKeys: sources.storage.publishingKeys,
+    startReconcilerTimer: deps.reconcilerTimer ?? startRealTimer,
     drivers: {
       vms,
       disk: deps.disk,
@@ -180,7 +175,7 @@ export function wireCore(config: Config, deps: Readonly<ImpdDeps>, parts: Readon
           ...shared,
           identity,
           cgroups,
-          diskBudget: parts.storage.diskBudget,
+          diskBudget: sources.storage.diskBudget,
           vms,
         }),
       usageStarts: createUsageStarts({
@@ -200,24 +195,26 @@ export function wireCore(config: Config, deps: Readonly<ImpdDeps>, parts: Readon
       runCommand: deps.runCommand,
     },
     parts: {
-      stopParts: parts.impParts.stop,
-      requireCheck: parts.checks.requireCheck,
-      inners: parts.inners,
-      countSessions: parts.sessions.countSessions,
-      readLegacySessions: parts.sessions.readLegacySessions ?? (() => []),
-      encodeClaim: parts.encodeClaim,
-      readClaimToken: parts.readClaimToken,
-      writeImageUse: parts.writeImageUse,
+      life,
+      requireCheck: tables.requireCheck,
+      encodeClaim: tables.encodeClaim,
+      readClaimToken: tables.readClaimToken,
       readImage: (filesID) => readImageArtifact(deps.db, filesID),
-      startHooks: parts.startHooks,
-      egress: parts.egress,
-      diskBudget: parts.storage.diskBudget,
-      capture,
+      writeImageUse,
+      diskBudget: sources.storage.diskBudget,
+      captures: {
+        files: tables.files,
+        transactions: tables.transactions,
+        onPublished: (trx, atMs, id) =>
+          appendCapturedCheckpoint(buildCheckpointStore(trx), atMs, id),
+        freezer: deps.freezer,
+      },
       definitions: [
         templateOperation.definition,
         cleanUpOperation.definition,
         ...Object.values(backupOperations.definitions),
       ],
+      secretFiles: sources.secretFiles,
     },
   });
 
@@ -225,7 +222,6 @@ export function wireCore(config: Config, deps: Readonly<ImpdDeps>, parts: Readon
     ...core,
     vms,
     identity,
-    capture,
     templateOperation,
     cleanUpOperation,
     backupOperations,

@@ -2,13 +2,13 @@ import { buildApiListenOptions } from '../api/build-api-listen-options';
 import { startPublicListener } from '../api/public-listener';
 import type { Config } from '../config';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import type { createImpdApp } from './create-impd-app';
+import type { ImpdParts } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdAccess } from './load-impd-access';
 import type { ImpdStopParts } from './stop-impd';
 
 export interface ImpdListenerParts {
-  readonly api: ReturnType<typeof createImpdApp>;
+  readonly api: ImpdParts['api'];
   readonly access: ImpdAccess;
   readonly broker: { readonly listen: (port: number) => Promise<number> };
 }

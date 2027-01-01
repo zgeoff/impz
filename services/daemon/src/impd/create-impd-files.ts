@@ -20,6 +20,9 @@ interface ImpdFilesDeps {
     openHolds: (feature: string) => Holds;
   }>;
   readonly seal: (ids: readonly FilesID[], signal: AbortSignal) => Promise<unknown>;
+
+  // returns when the pass has ended
+  readonly runRetention: () => Promise<void>;
 }
 
 export async function createImpdFiles(
@@ -54,7 +57,7 @@ export async function createImpdFiles(
         let pending = new Set(before);
 
         while (pending.size > 0) {
-          await stored.readRetention()();
+          await filesDeps.runRetention();
 
           const remaining = await readPendingArtifactRemovals(deps.db);
 
@@ -131,8 +134,6 @@ export async function createImpdFiles(
   const keepsReadHolds = await probeSavedFileViews(config.dataDir);
 
   await recoverFileArrivals(keepsReadHolds);
-
-  stored.openImageFiles(savedFiles, transactions.transact);
 
   const forkHold = { holder: savedFiles.openHolds('forks').buildHolder('pending') };
   const backup = savedFiles.openHolds('backup');

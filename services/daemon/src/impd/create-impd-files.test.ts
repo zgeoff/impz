@@ -787,7 +787,7 @@ test('it protects an unheld existing file while waiting for its digest', async (
 
   await hashing.promise;
 
-  await ctx.impd.readRetention()();
+  await ctx.impd.governed.runRetention();
 
   const kept = await ctx.impd.files.listFiles({ id });
 

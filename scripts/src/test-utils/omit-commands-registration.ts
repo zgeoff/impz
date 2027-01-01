@@ -14,7 +14,7 @@ interface Edit {
 }
 
 export function omitCommandsRegistration(source: string, registered: boolean): string {
-  const parsed = parseSync('create-parts.ts', source);
+  const parsed = parseSync('create-guest-parts.ts', source);
 
   invariant(parsed.errors.length === 0, 'Cannot read the daemon assembly.');
 
@@ -75,7 +75,7 @@ export function omitCommandsRegistration(source: string, registered: boolean): s
     Identifier(node) {
       invariant(!BINDINGS.has(node.name), `Surviving Commands binding: ${node.name}`);
     },
-  }).visit(parseSync('create-parts.ts', result).program);
+  }).visit(parseSync('create-guest-parts.ts', result).program);
 
   return result;
 }

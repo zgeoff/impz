@@ -1,6 +1,5 @@
 import { defineOperation } from '@impz/durable';
 import type { DurableTransaction, JsonValue } from '@impz/durable';
-import invariant from 'tiny-invariant';
 import * as z from 'zod';
 
 const AskSchema = z.strictObject({
@@ -17,9 +16,7 @@ type Clean = (ask: CleanUpAsk, signal: AbortSignal) => Promise<JsonValue>;
 
 // Stored with what its caller asked for, so a clean-up that a restart cut runs again, and its report
 // is there for whoever asks later.
-export function createCleanUpOperation() {
-  const storage: { clean: Clean | null } = { clean: null };
-
+export function createCleanUpOperation(clean: Clean) {
   const definition = defineOperation<CleanUpAsk, DurableTransaction>({
     kind: 'host.clean-up',
 
@@ -29,19 +26,10 @@ export function createCleanUpOperation() {
     steps: {
       clean: {
         onRestart: 'rerun',
-        run: async (ctx) => {
-          invariant(storage.clean, 'A clean-up runs once the storage is open.');
-
-          return { result: await storage.clean(ctx.params, ctx.signal) };
-        },
+        run: async (ctx) => ({ result: await clean(ctx.params, ctx.signal) }),
       },
     },
   });
 
-  return {
-    definition,
-    connect: (clean: Clean): void => {
-      storage.clean = clean;
-    },
-  };
+  return { definition };
 }

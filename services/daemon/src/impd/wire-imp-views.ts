@@ -4,10 +4,10 @@ import invariant from 'tiny-invariant';
 import type { Config } from '../config';
 import { deriveSlotAddress } from '../core/drivers/network/derive-slot-address';
 import { buildCoreImp } from '../core/write-imp/read-core-imp';
+import { createBaseViews } from '../features/imps-api/create-base-views';
+import type { BaseViewDeps, SeenImp } from '../features/imps-api/types';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { readShares } from '../platform/process/read-shares';
-import { createBaseViews } from './create-parts';
-import type { BaseViewDeps, SeenImp } from './create-parts';
 
 type SharedImp = Pick<
   ImpRecord,

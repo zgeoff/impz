@@ -20,7 +20,7 @@ type Principal = PartCaller['principal'];
 
 export interface MoveCallDeps {
   readonly queries: TicketQueries;
-  readonly readTickets: () => MoveTickets;
+  readonly tickets: MoveTickets;
   readonly trust: Pick<TrustBundle, 'listIssuers'>;
 
   // an imp as an access check needs it, also while a claim hides it
@@ -105,7 +105,7 @@ export function createMoveCalls(deps: MoveCallDeps): Handlers<'moves'>['moves'] 
       await waitUntil({
         read: () => requireTicket(deps, from.row.id),
         isDone: (each) => each.row.phase !== from.row.phase,
-        onChange: deps.readTickets().onChange,
+        onChange: deps.tickets.onChange,
         clock: deps.clock,
         signal: AbortSignal.any([signal, timeout.signal, deps.stopping]),
       });
@@ -146,7 +146,7 @@ export function createMoveCalls(deps: MoveCallDeps): Handlers<'moves'>['moves'] 
         );
       }
 
-      const ticket = await deps.readTickets().sendImp({
+      const ticket = await deps.tickets.sendImp({
         imp: call.imp,
         by: call.by,
         sentBy: deps.formatCaller(call.caller.principal),
@@ -209,7 +209,7 @@ export function createMoveCalls(deps: MoveCallDeps): Handlers<'moves'>['moves'] 
 
       call.recordImp(imp);
 
-      const refused = await deps.readTickets().abortMove(found, async (trx) => {
+      const refused = await deps.tickets.abortMove(found, async (trx) => {
         const sight = await deps.readCaller(call.caller, trx);
 
         if (isRefused(sight)) {
