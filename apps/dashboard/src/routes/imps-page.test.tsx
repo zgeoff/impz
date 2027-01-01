@@ -5,8 +5,11 @@ import { network } from '@impz/shared/test-utils/network';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { act, waitForElementToBeRemoved, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { HttpResponse, http } from 'msw';
+import invariant from 'tiny-invariant';
+import { holdMutationRetry } from '../test-utils/hold-mutation-retry';
 import { IMPD_ORIGIN } from '../test-utils/impd-origin';
 import { renderApp } from '../test-utils/render-app';
 import { startDashboardImpd } from '../test-utils/start-dashboard-impd';
@@ -19,6 +22,38 @@ async function setupTest() {
   const dashboardImpd = await startDashboardImpd(stack);
 
   return {
+    // Let the next handler forward or drop the request exactly as before.
+    recordRequests: (path: 'imps/create' | 'events/stream') => {
+      const attempts: number[] = [];
+
+      network.use(
+        http.post(`${IMPD_ORIGIN}/rpc/${path}`, () => {
+          attempts.push(performance.now());
+        }),
+      );
+
+      return attempts;
+    },
+    readCancelledCreate: async (
+      retry: Awaited<ReturnType<typeof holdMutationRetry>>,
+      attempts: readonly number[],
+    ) => {
+      const retried = await toSettledResult(retry.resume());
+
+      await waitFor(() => {
+        expect(retry.status).not.toBe('pending');
+      });
+
+      const imps = await dashboardImpd.harness.client.imps.list();
+
+      return {
+        delay: retry.delay,
+        retried: retried.status,
+        status: retry.status,
+        attempts: attempts.length,
+        imps,
+      };
+    },
     harness: dashboardImpd.harness,
     client: dashboardImpd.harness.client,
     logIn: dashboardImpd.logIn,
@@ -276,9 +311,11 @@ test('it finds a create again after impd restarts', async () => {
 
   await copying.promise;
 
-  dashboardImpd.dropConnections();
+  await act(async () => {
+    dashboardImpd.dropConnections();
 
-  await dashboardImpd.harness.restartImpd();
+    await dashboardImpd.harness.restartImpd();
+  });
 
   await waitForElementToBeRemoved(dialog, { timeout: 4000 });
 
@@ -305,6 +342,8 @@ test('it finds a create whose answer was lost, and makes no second imp', async (
 
   const dialog = await rendered.findByRole('dialog', { name: 'New imp' });
 
+  const attempts = ctx.recordRequests('imps/create');
+
   await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 
   await within(dialog).findByRole('status');
@@ -312,6 +351,13 @@ test('it finds a create whose answer was lost, and makes no second imp', async (
 
   const imps = await ctx.client.imps.list();
 
+  const [first, second] = attempts;
+
+  expect(attempts).toHaveLength(2);
+
+  invariant(first !== undefined && second !== undefined);
+
+  expect(second - first).toBeGreaterThanOrEqual(1900);
   expect(imps).toHaveLength(1);
 });
 
@@ -336,9 +382,24 @@ test('it sends a create again that never reached impd', async () => {
   );
 
   await user.type(within(dialog).getByLabelText('Name'), 'box');
+
+  const attempts = ctx.recordRequests('imps/create');
+  const paused = holdMutationRetry(rendered.queryClient);
+
   await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 
-  await waitForElementToBeRemoved(dialog, { timeout: 4000 });
+  const retry = await waitFor(() => paused, { timeoutMs: 4000 });
+
+  const removed = waitForElementToBeRemoved(dialog, { timeout: 4000 });
+
+  await retry.resume();
+
+  await removed;
+
+  expect({ delay: retry.delay, attempts: attempts.length }).toStrictEqual({
+    delay: 2000,
+    attempts: 2,
+  });
 
   const imps = await ctx.client.imps.list();
 
@@ -365,10 +426,14 @@ test('it shows a refusal impd answers a create with, and does not ask again', as
   const dialog = await rendered.findByRole('dialog', { name: 'New imp' });
 
   await user.type(within(dialog).getByLabelText('Name'), 'box');
+
+  const attempts = ctx.recordRequests('imps/create');
+
   await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 
   const alert = await within(dialog).findByRole('alert');
 
+  expect(attempts).toHaveLength(1);
   expect(alert).toHaveTextContent(/box/u);
   expect(within(dialog).getByRole('button', { name: 'Create' })).toBeEnabled();
 });
@@ -394,21 +459,28 @@ test('it sends no create again once its dialog is closed', async () => {
     http.post(`${IMPD_ORIGIN}/rpc/imps/create`, () => HttpResponse.error(), { once: true }),
   );
 
+  const attempts = ctx.recordRequests('imps/create');
+  const paused = holdMutationRetry(rendered.queryClient);
+
   await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 
   await within(dialog).findByRole('status');
 
-  const mutation = rendered.queryClient.getMutationCache().getAll().at(-1);
+  const retry = await waitFor(() => paused);
 
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
-  await waitFor(() => {
-    expect(mutation?.state.status).toBe('error');
+  const cancelled = await ctx.readCancelledCreate(retry, attempts);
+
+  expect(cancelled).toStrictEqual({
+    delay: 2000,
+    retried: 'rejected',
+    status: 'error',
+    attempts: 1,
+    imps: [],
   });
 
-  const imps = await ctx.client.imps.list();
-
-  expect(imps).toStrictEqual([]);
+  expect(rendered.queryByRole('dialog', { name: 'New imp' })).toBeNull();
 });
 
 test('it sends no create again once the page is left', async () => {
@@ -432,21 +504,28 @@ test('it sends no create again once the page is left', async () => {
     http.post(`${IMPD_ORIGIN}/rpc/imps/create`, () => HttpResponse.error(), { once: true }),
   );
 
+  const attempts = ctx.recordRequests('imps/create');
+  const paused = holdMutationRetry(rendered.queryClient);
+
   await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 
   await within(dialog).findByRole('status');
 
-  const mutation = rendered.queryClient.getMutationCache().getAll().at(-1);
+  const retry = await waitFor(() => paused);
 
   await act(() => rendered.router.navigate({ to: '/images' }));
 
-  await waitFor(() => {
-    expect(mutation?.state.status).toBe('error');
+  const cancelled = await ctx.readCancelledCreate(retry, attempts);
+
+  expect(cancelled).toStrictEqual({
+    delay: 2000,
+    retried: 'rejected',
+    status: 'error',
+    attempts: 1,
+    imps: [],
   });
 
-  const imps = await ctx.client.imps.list();
-
-  expect(imps).toStrictEqual([]);
+  expect(rendered.router.state.location.pathname).toBe('/images');
 });
 
 test('it keeps a dialog open that was opened while an earlier create still refreshed the page', async () => {
@@ -567,6 +646,8 @@ test('it resumes its event stream after impd restarts, with no refetch of every 
   await within(row).findByText('sleeping');
 
   const invalidate = spyOn(rendered.queryClient, 'invalidateQueries');
+  const streams = ctx.recordRequests('events/stream');
+  const dropped = performance.now();
 
   ctx.dropConnections();
 
@@ -576,7 +657,13 @@ test('it resumes its event stream after impd restarts, with no refetch of every 
   // the dashboard waits 2 s before it opens the stream again
   const state = await within(row).findByText('running', {}, { timeout: 4000 });
 
+  const [reconnected] = streams;
+
   expect(state).toBeInTheDocument();
+
+  invariant(reconnected !== undefined);
+
+  expect(reconnected - dropped).toBeGreaterThanOrEqual(1900);
   expect(invalidate.mock.calls).toSatisfyAll((call: readonly unknown[]) => call[0] !== undefined);
 });
 
@@ -598,6 +685,11 @@ test('it refetches every query when impd resets its stream', async () => {
 
   await within(row).findByText('sleeping');
 
+  // Include a view outside the active imp and system queries.
+  const inactive = ['recent-images'];
+
+  rendered.queryClient.setQueryData(inactive, ['base']);
+
   const invalidate = spyOn(rendered.queryClient, 'invalidateQueries');
 
   ctx.dropConnections();
@@ -607,12 +699,11 @@ test('it refetches every query when impd resets its stream', async () => {
   await runEventPrune(ctx.harness.db, Date.now() + 8 * 86_400_000);
 
   // the dashboard waits 2 s before it opens the stream again
-  await waitFor(
-    () => {
-      expect(invalidate.mock.calls).toContainEqual([]);
-    },
-    { timeoutMs: 4000 },
-  );
+  const state = await within(row).findByText('running', {}, { timeout: 4000 });
+
+  expect(state).toBeInTheDocument();
+  expect(invalidate.mock.calls).toContainEqual([]);
+  expect(rendered.queryClient.getQueryState(inactive)?.isInvalidated).toBeTrue();
 });
 
 test('it shows an imp made while its stream was down, before it had a cursor', async () => {
