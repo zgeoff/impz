@@ -7,34 +7,32 @@ import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { VmDriver } from '../drivers/vm/types';
 import { buildImpDiskHolder } from '../files/artifacts/build-imp-disk-holder';
 import type { ArtifactService } from '../files/artifacts/types';
+import { fitStoppedDisk } from '../life/grow/fit-stopped-disk';
+import type { StoppedDiskFit } from '../life/grow/types';
+import { removeLockedImp } from '../life/remove/remove-locked-imp';
+import { stopLockedImp } from '../life/remove/stop-locked-imp';
+import type { ImpRemovalCalls } from '../life/remove/types';
 import { readDiskHeldArtifactIds } from '../life/restore/read-disk-held-artifact-ids';
 import { createNewImpMemory } from '../life/saved-memory/create-new-imp-memory';
 import type { SleepMemory } from '../life/saved-memory/types';
 import type { Claim } from '../write-imp/claim';
 import { createImpCreation } from './create-imp-creation';
 import { prepareNewImp, requireCreatable } from './prepare-new-imp';
-import type { CreateImpInput, ImpCreation, NewImpDeps } from './types';
+import type { CreateDiskSizing, CreateImpInput, ImpCreation, NewImpDeps } from './types';
 
 type CreationCalls = Pick<
   Parameters<typeof createImpCreation>[0],
-  | 'ids'
-  | 'definition'
-  | 'findRunner'
-  | 'turns'
-  | 'bootImp'
-  | 'updateState'
-  | 'diskSizing'
-  | 'clearDisk'
-  | 'removeImp'
+  'ids' | 'definition' | 'findRunner' | 'turns' | 'bootImp' | 'updateState'
 >;
 
-interface NewImpsDeps extends NewImpDeps, CreationCalls {
+interface NewImpsDeps extends NewImpDeps, CreationCalls, ImpRemovalCalls, StoppedDiskFit {
   readonly encodeClaim: (claim: Claim) => ImpClaimColumns;
-  readonly storage: Pick<StorageBackend, 'kind' | 'openPart' | 'createImpDisk'>;
+  readonly disk: CreateDiskSizing['disk'];
+  readonly storage: Pick<StorageBackend, 'kind' | 'openPart' | 'createImpDisk' | 'removeImpDisk'>;
   readonly artifacts: Pick<ArtifactService, 'holdArtifact' | 'releaseArtifact' | 'readTagged'>;
   readonly sleepMemory: Pick<SleepMemory, 'read'>;
   readonly findPaths: (impId: string) => ImpPaths;
-  readonly vms: Pick<VmDriver, 'setupMemoryFiles'>;
+  readonly vms: ImpRemovalCalls['vms'] & Pick<VmDriver, 'setupMemoryFiles'>;
 }
 
 export interface NewImps extends ImpCreation<CreateImpInput> {
@@ -92,9 +90,17 @@ export function createNewImps(deps: NewImpsDeps): NewImps {
       findPaths: deps.findPaths,
       setupMemoryFiles: deps.vms.setupMemoryFiles,
     }),
-    diskSizing: deps.diskSizing,
-    clearDisk: deps.clearDisk,
-    removeImp: deps.removeImp,
+    diskSizing: {
+      db: deps.db,
+      disk: deps.disk,
+      fitFilesystem: (imp) => fitStoppedDisk(deps, imp),
+    },
+    clearDisk: async (imp) => {
+      await stopLockedImp(deps, imp);
+
+      await deps.storage.removeImpDisk(imp.id, []);
+    },
+    removeImp: (imp) => removeLockedImp(deps, imp),
   });
 
   return { ...creation, requireCreatable: (input) => requireCreatable(deps, input) };

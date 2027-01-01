@@ -4,49 +4,46 @@ import { toExactOptional, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import type { ImpRecord } from '../../../platform/db/list-imps';
-import type { ImpDatabase } from '../../../platform/db/open-database';
+import { publishAfterCommit } from '../../../platform/db/observe-imp-writes';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
-import type { WorkID } from '../../drivers/disk/types';
+import { requireHeldClaim } from '../../claims/require-held-claim';
+import type { DiskOperations, WorkID } from '../../drivers/disk/types';
 import { formatOperationPrincipal } from '../../events/format-operation-principal';
+import { isHeldRecord } from '../../turns/is-held-record';
+import type { HeldRecord } from '../../turns/types';
 import type { WorkCaller } from '../../write-imp/ask';
 import { RESTART_KIND } from '../restart/create-restart-operation';
 import { RESTORE_KIND } from '../restore/create-restore-operation';
 import { BootChildSchema } from '../start/boot-params';
 import { REMOVE_KIND, REMOVE_RECOVERY, readOpenRemovals } from './read-open-removals';
+import { removeImpDisk } from './remove-imp-disk';
 import { removeImpRow } from './remove-imp-row';
+import { stopRemovedImp } from './stop-removed-imp';
+import type { ImpRemovalCalls } from './types';
 
-interface RemovalSteps {
-  readonly now: () => number;
-  readonly db: ImpDatabase;
-  readonly listParked: () => readonly {
-    readonly id: string;
-    readonly kind: string;
-    readonly params: unknown;
-    readonly targetId: string | null;
-    readonly canRetry: boolean;
-    readonly impIds: readonly string[];
-  }[];
-  readonly stop: (
-    id: string,
-    vmIDs: readonly string[],
-    sightings: Readonly<{
-      previous: readonly string[];
-      write: (vmIDs: readonly string[]) => Promise<void>;
-    }>,
-  ) => Promise<readonly string[]>;
-  readonly writeStopped: (trx: ImpTransaction, vmIDs: readonly string[]) => Promise<void>;
-  readonly leaveSlot: (id: string) => Promise<void>;
-  readonly dropStage: (id: WorkID) => Promise<void>;
-  readonly removeDisk: (id: string) => Promise<void>;
-  readonly findAdoptedVmId: (id: string) => string | undefined;
+interface ParkedEntry {
+  readonly id: string;
+  readonly kind: string;
+  readonly params: unknown;
+  readonly targetId: string | null;
+  readonly canRetry: boolean;
+  readonly impIds: readonly string[];
 }
 
-interface LockedRemovalSteps<TLocked extends ImpRecord> extends RemovalSteps {
-  readonly isHeldRecord: (imp: ImpRecord) => imp is TLocked;
-  readonly requireClaim: (trx: ImpTransaction, imp: TLocked) => Promise<void>;
+export interface RemovalCalls extends ImpRemovalCalls {
+  readonly now: () => number;
+  readonly listParked: () => readonly ParkedEntry[];
+  readonly disk: Pick<DiskOperations, 'dropStage'>;
+}
+
+export interface StoredRemovals {
+  readonly remove: (imp: HeldRecord, caller?: WorkCaller) => Promise<void>;
+
+  // goes on with a removal that a restart cut, under its imp's turn
+  readonly resume: (imp: HeldRecord, operationID: string) => Promise<void>;
 }
 
 const CaptureCleanup = z.object({ id: z.string(), operationID: z.string() });
@@ -65,9 +62,7 @@ type RemovalRows = (trx: ImpTransaction) => Promise<void>;
 
 interface RemovalDeps {
   readonly abandonedCaptures: {
-    readonly pick: (
-      entry: ReturnType<RemovalSteps['listParked']>[number],
-    ) => z.infer<typeof CaptureCleanup> | null;
+    readonly pick: (entry: ParkedEntry) => z.infer<typeof CaptureCleanup> | null;
     readonly discard: (capture: z.infer<typeof CaptureCleanup>) => Promise<void>;
   };
   readonly prepareRemoval: (imp: ImpRecord) => Promise<RemovalRows>;
@@ -76,12 +71,12 @@ interface RemovalDeps {
 }
 
 export function createParkedRemovals(deps: RemovalDeps) {
-  const holder: { context: RemovalSteps | null } = { context: null };
+  const holder: { calls: RemovalCalls | null } = { calls: null };
 
-  const getContext = () => {
-    invariant(holder.context);
+  const getCalls = () => {
+    invariant(holder.calls);
 
-    return holder.context;
+    return holder.calls;
   };
 
   const prepared = new Map<string, RemovalRows>();
@@ -98,16 +93,24 @@ export function createParkedRemovals(deps: RemovalDeps) {
         run: async (ctx) => {
           invariant(ctx.targetId !== null);
 
-          const context = getContext();
+          const calls = getCalls();
 
-          const ended = await context.stop(ctx.targetId, ctx.params.vmIds, {
+          const ended = await stopRemovedImp(calls, ctx.targetId, ctx.params.vmIds, {
             previous: StopSightings.safeParse(ctx.undoRecord).data?.vmIDs ?? [],
             write: (vmIDs) => ctx.writeUndo({ vmIDs: [...vmIDs] }),
           });
 
           return {
             kind: 'done',
-            write: (trx) => context.writeStopped(trx, ended),
+            write: (trx) => {
+              publishAfterCommit(trx, () => {
+                ended.forEach((vmID) => {
+                  calls.admission.release(vmID);
+                });
+              });
+
+              return Promise.resolve();
+            },
           };
         },
       },
@@ -117,7 +120,7 @@ export function createParkedRemovals(deps: RemovalDeps) {
         run: async (ctx) => {
           invariant(ctx.targetId !== null);
 
-          await getContext().leaveSlot(ctx.targetId);
+          await getCalls().guestNetwork.leaveSlot(ctx.targetId);
 
           return {};
         },
@@ -129,14 +132,14 @@ export function createParkedRemovals(deps: RemovalDeps) {
           invariant(ctx.targetId !== null);
 
           for (const id of ctx.params.stages) {
-            await getContext().dropStage(toTagged<WorkID>(id));
+            await getCalls().disk.dropStage(toTagged<WorkID>(id));
           }
 
           for (const capture of ctx.params.captures ?? []) {
             await deps.abandonedCaptures.discard(capture);
           }
 
-          await getContext().removeDisk(ctx.targetId);
+          await removeImpDisk(getCalls(), ctx.targetId);
 
           return {};
         },
@@ -153,7 +156,7 @@ export function createParkedRemovals(deps: RemovalDeps) {
             write: async (trx: ImpTransaction) => {
               await prepared.get(ctx.operationId)?.(trx);
 
-              await removeImpRow(trx, id, getContext().now());
+              await removeImpRow(trx, id, getCalls().now());
             },
           });
         },
@@ -161,14 +164,10 @@ export function createParkedRemovals(deps: RemovalDeps) {
     },
   });
 
-  const remove = async <TLocked extends ImpRecord>(
-    context: LockedRemovalSteps<TLocked>,
-    imp: TLocked,
-    caller?: WorkCaller,
-  ) => {
-    invariant(context.isHeldRecord(imp), 'removal requires a live imp lock');
+  const remove = async (calls: RemovalCalls, imp: HeldRecord, caller?: WorkCaller) => {
+    invariant(isHeldRecord(imp), 'removal requires a live imp lock');
 
-    const parked = context.listParked().filter((entry) => entry.impIds.includes(imp.id));
+    const parked = calls.listParked().filter((entry) => entry.impIds.includes(imp.id));
     const runner = deps.findRunner();
     const pending = parked.find((entry) => entry.kind === definition.kind && entry.canRetry);
 
@@ -198,7 +197,7 @@ export function createParkedRemovals(deps: RemovalDeps) {
         });
       }
 
-      const work = await readOperation(context.db, id);
+      const work = await readOperation(calls.db, id);
 
       invariant(work);
 
@@ -213,7 +212,7 @@ export function createParkedRemovals(deps: RemovalDeps) {
       const rows = await deps.prepareRemoval(imp);
 
       if (caller !== undefined) {
-        await withImpTransaction(context.db, (trx) => caller.requireAllowed(trx));
+        await withImpTransaction(calls.db, (trx) => caller.requireAllowed(trx));
       }
 
       await run(pending.id, imp, rows);
@@ -222,7 +221,7 @@ export function createParkedRemovals(deps: RemovalDeps) {
     }
 
     // Builder and backup cleanup can run before deferred removals have taken their turns.
-    const open = await readOpenRemovals(context.db);
+    const open = await readOpenRemovals(calls.db);
 
     if (
       open.some((work) => work.targetId === imp.id && !parked.some((entry) => entry.id === work.id))
@@ -238,7 +237,8 @@ export function createParkedRemovals(deps: RemovalDeps) {
       parked.map((entry) => entry.id),
       async (trx, at) => {
         await caller?.requireAllowed(trx);
-        await context.requireClaim(trx, imp);
+
+        await requireHeldClaim(trx, imp, 'remove');
 
         const vmIds = new Set<string>();
 
@@ -270,7 +270,7 @@ export function createParkedRemovals(deps: RemovalDeps) {
           }
         }
 
-        const adopted = context.findAdoptedVmId(imp.id);
+        const adopted = calls.adoptedHandles.get(imp.id)?.vmId;
 
         if (adopted !== undefined) {
           vmIds.add(adopted);
@@ -313,13 +313,13 @@ export function createParkedRemovals(deps: RemovalDeps) {
 
   return {
     definition,
-    connect: <TLocked extends ImpRecord>(context: LockedRemovalSteps<TLocked>) => {
-      holder.context = context;
+    connect: (calls: RemovalCalls): StoredRemovals => {
+      holder.calls = calls;
 
       return {
-        remove: (imp: TLocked, caller?: WorkCaller) => remove(context, imp, caller),
-        resume: async (imp: TLocked, id: string) => {
-          invariant(context.isHeldRecord(imp));
+        remove: (imp, caller) => remove(calls, imp, caller),
+        resume: async (imp, id) => {
+          invariant(isHeldRecord(imp));
 
           const rows = await deps.prepareRemoval(imp);
 

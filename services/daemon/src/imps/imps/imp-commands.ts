@@ -1,39 +1,21 @@
-import { formatImpRef, parseImpRef } from '@impz/api';
+import { parseImpRef } from '@impz/api';
 import type { ImpRef } from '@impz/api';
 import invariant from 'tiny-invariant';
-import { requireHeldClaim } from '../../core/claims/require-held-claim';
 import { requireFreeName } from '../../core/create/require-free-name';
-import { fitStoppedDisk } from '../../core/life/grow/fit-stopped-disk';
-import { checkLiveness } from '../../core/life/match/check-liveness';
 import { requireTransition } from '../../core/state/require-transition';
 import { isRefused } from '../../core/tables/refused';
-import { createImpTurns } from '../../core/turns/create-imp-turns';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
-import { isHeldRecord } from '../../core/turns/is-held-record';
-import type { HeldRecord } from '../../core/turns/types';
-import type { CheckedTarget, WorkCaller } from '../../core/write-imp/ask';
+import type { CheckedTarget } from '../../core/write-imp/ask';
 import { buildWorkCaller } from '../../core/write-imp/build-work-caller';
-import type { ClaimToken } from '../../core/write-imp/claim';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { publishAfterCommit } from '../../platform/db/observe-imp-writes';
-import type { ImpQueries } from '../../platform/db/open-database';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import {
-  buildIdChangedError,
-  buildInvalidStateError,
-} from '../../platform/errors/build-not-found-error';
+import { buildInvalidStateError } from '../../platform/errors/build-not-found-error';
 import type { ImpContext } from './imp-context';
 import type { ImpVmOps } from './imp-vm-ops';
-import { removeImpDisk, removeLockedImp, stopLockedImp, stopRemovedImp } from './remove-locked-imp';
 import { updateImp } from './update-imp';
 import type { ImpUpdate, UpdatedImp } from './update-imp';
-
-interface DestroyOptions {
-  readonly id?: string | undefined;
-}
 
 export interface ImpCommands {
   // refuses a name that clashes with the API host, before anything is written
@@ -56,11 +38,6 @@ export interface ImpCommands {
   readonly readImpRecordByRef: (ref: Readonly<ImpRef>) => Promise<ImpRecord | undefined>;
   readonly startImp: (name: CheckedTarget) => Promise<ImpRecord>;
 
-  readonly stopImp: (name: CheckedTarget, force?: boolean) => Promise<ImpRecord>;
-  readonly destroyImp: (name: CheckedTarget, options?: DestroyOptions) => Promise<void>;
-
-  readonly destroyImpId: (id: string, token?: ClaimToken) => Promise<void>;
-
   readonly sleepImp: (name: CheckedTarget, force?: boolean) => Promise<ImpRecord>;
 
   readonly wakeImp: (name: CheckedTarget, restartError?: boolean) => Promise<ImpRecord>;
@@ -74,7 +51,6 @@ export interface ImpCommands {
 }
 
 interface ImpCommandParts {
-  readonly remove: (imp: HeldRecord, caller?: WorkCaller) => Promise<void>;
   readonly context: ImpContext;
   readonly turns: ImpTurns;
   readonly ops: ImpVmOps;
@@ -110,52 +86,6 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
     startImp: (name) => turns.withImp(name, ops.requireRunningImp),
 
-    stopImp: (name, force = false) =>
-      turns.withImp(name, async (imp) => {
-        if (imp.state === 'stopped') {
-          return imp;
-        }
-
-        if (imp.state === 'creating') {
-          throw buildInvalidStateError(imp.state, ['running', 'sleeping', 'error'], 'stop');
-        }
-
-        requireTransition(imp.state, 'stopped', 'stop');
-
-        const how = force ? 'forced' : 'asked';
-        const caller = buildWorkCaller(context, name, imp);
-
-        const stopped = await ops.stopImpVm(imp, how, { caller });
-
-        return stopped;
-      }),
-
-    destroyImp: async (name, options = {}) => {
-      await turns.withImp(
-        name,
-        async (imp) => {
-          if (options.id !== undefined && imp.id !== options.id) {
-            throw buildIdChangedError(formatImpRef(imp), options.id);
-          }
-
-          await parts.remove(imp, buildWorkCaller(context, name, imp));
-        },
-        { removal: 'ordinary' },
-      );
-    },
-
-    destroyImpId: async (id, token) => {
-      await turns.withImpId(
-        id,
-        async (imp) => {
-          if (imp !== undefined) {
-            await parts.remove(imp);
-          }
-        },
-        { removal: 'internal', ...(token !== undefined && { token }) },
-      );
-    },
-
     sleepImp: (name, force = false) =>
       turns.withImp(name, async (imp) => {
         if (imp.state === 'sleeping') {
@@ -187,49 +117,5 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
       }),
 
     updateImp: (name, change) => updateImp({ context, turns }, name, change),
-  };
-}
-
-export function buildCreateCalls(context: ImpContext) {
-  return {
-    diskSizing: {
-      db: context.db,
-      disk: context.disk,
-      fitFilesystem: (imp: HeldRecord) => fitStoppedDisk(context, imp),
-    },
-    clearDisk: async (imp: HeldRecord) => {
-      await stopLockedImp(context, imp);
-
-      await context.storage.removeImpDisk(imp.id, []);
-    },
-    removeImp: (imp: HeldRecord) => removeLockedImp(context, imp),
-  };
-}
-
-export function wireImpTurns(context: ImpContext) {
-  return createImpTurns(context, (imp) => checkLiveness(context, imp));
-}
-
-export function buildRemovalSteps(context: ImpContext) {
-  return {
-    db: context.db,
-    now: context.now,
-    listParked: context.listParked,
-    isHeldRecord,
-    requireClaim: (trx: ImpQueries, imp: HeldRecord) => requireHeldClaim(trx, imp, 'remove'),
-    stop: stopRemovedImp.bind(null, context),
-    writeStopped: (trx: ImpTransaction, vmIDs: readonly string[]) => {
-      publishAfterCommit(trx, () => {
-        vmIDs.forEach((vmID) => {
-          context.admission.release(vmID);
-        });
-      });
-
-      return Promise.resolve();
-    },
-    leaveSlot: context.guestNetwork.leaveSlot,
-    removeDisk: (id: string) => removeImpDisk(context, id),
-    dropStage: context.disk.dropStage,
-    findAdoptedVmId: (id: string) => context.adoptedHandles.get(id)?.vmId,
   };
 }

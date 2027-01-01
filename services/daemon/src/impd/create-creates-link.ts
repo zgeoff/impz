@@ -21,7 +21,6 @@ interface CreatesLinkDeps {
 
 interface CreatesLink {
   readonly stops: ReturnType<typeof createStoredStops>;
-  readonly removals: ReturnType<typeof createParkedRemovals>;
   readonly definitions: readonly [
     CreateOperation,
     ReturnType<typeof createStoredStops>['definition'],
@@ -100,13 +99,13 @@ export function createCreatesLink(
       restarts.definition,
       removals.definition,
     ],
-    removals,
     work: {
       ...deps,
       definition,
       grows,
       restores,
       restarts,
+      removals,
       canUndoCaptureStage: capture.canUndoStage,
     },
     connect: (imps) => {
