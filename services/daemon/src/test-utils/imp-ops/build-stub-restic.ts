@@ -19,6 +19,9 @@ export function buildStubRestic(options: Readonly<StubResticOptions>) {
     failBackup: boolean;
     pruneErrors: Error[];
     onRestore: ((directory: string) => Promise<void>) | null;
+
+    // runs before a backup or a check does its work, such as to hold it there
+    onCommand: ((command: 'backup' | 'check') => Promise<void>) | null;
   } = {
     failCheck: false,
     failBackup: false,
@@ -26,6 +29,7 @@ export function buildStubRestic(options: Readonly<StubResticOptions>) {
     pruneErrors: [],
 
     onRestore: null,
+    onCommand: null,
   };
 
   const readSnapshots = (): ResticSnapshot[] =>
@@ -43,9 +47,11 @@ export function buildStubRestic(options: Readonly<StubResticOptions>) {
 
   const restic: Restic = {
     setupRepository: () => Promise.resolve(),
-    backup: (directory, tags) => {
+    backup: async (directory, tags, signal) => {
+      await waitUnlessAborted(state.onCommand?.('backup'), signal);
+
       if (state.failBackup) {
-        return Promise.reject(new Error('Fatal: unable to save snapshot: bucket full'));
+        throw new Error('Fatal: unable to save snapshot: bucket full');
       }
 
       const snapshots = readSnapshots();
@@ -64,13 +70,13 @@ export function buildStubRestic(options: Readonly<StubResticOptions>) {
 
       calls.push('backup');
 
-      return Promise.resolve({
+      return {
         snapshotId: id,
         filesNew: 0,
         filesChanged: 0,
         filesUnmodified: 0,
         dataAddedBytes: 10,
-      });
+      };
     },
     forget: () => {
       calls.push('forget');
@@ -84,12 +90,14 @@ export function buildStubRestic(options: Readonly<StubResticOptions>) {
 
       return failure === undefined ? Promise.resolve() : Promise.reject(failure);
     },
-    check: () => {
+    check: async (_subset, signal) => {
       calls.push('check');
 
-      return state.failCheck
-        ? Promise.reject(new Error('Fatal: pack 9f2c: ciphertext verification failed'))
-        : Promise.resolve();
+      await waitUnlessAborted(state.onCommand?.('check'), signal);
+
+      if (state.failCheck) {
+        throw new Error('Fatal: pack 9f2c: ciphertext verification failed');
+      }
     },
     unlock: () => {
       calls.push('unlock');
@@ -103,23 +111,35 @@ export function buildStubRestic(options: Readonly<StubResticOptions>) {
 
         return readFileSync(join(options.repoDir, id, readInside(snapshot, path)), 'utf8');
       }),
-    restore: async (id, directory, target, includes) => {
-      if (includes.length > 0) {
-        throw new Error('the stub restic restores whole dirs, without includes');
-      }
-
+    restore: async (id, directory, target, signal) => {
       const snapshot = readSnapshot(id);
       const inside = readInside(snapshot, directory);
 
       restores.push(inside);
 
-      await state.onRestore?.(inside);
+      await waitUnlessAborted(state.onRestore?.(inside), signal);
 
       cpSync(join(options.repoDir, id, inside), target, { recursive: true });
     },
   };
 
   return { restic, calls, restores, state, readSnapshots };
+}
+
+// the signal kills the real restic wherever it is, so a hold of the test ends with it too
+async function waitUnlessAborted(held: Promise<void> | undefined, signal?: AbortSignal) {
+  const killed = Promise.withResolvers<void>();
+
+  const kill = () => {
+    killed.resolve();
+  };
+
+  signal?.addEventListener('abort', kill, { once: true });
+
+  await Promise.race([held, killed.promise]);
+
+  signal?.removeEventListener('abort', kill);
+  signal?.throwIfAborted();
 }
 
 function readInside(snapshot: Readonly<ResticSnapshot>, path: string): string {

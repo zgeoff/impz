@@ -1,29 +1,64 @@
 import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
-import { rmSync, statSync } from 'node:fs';
+import { existsSync, rmSync, statSync } from 'node:fs';
+import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { SYSTEM_FEATURES, partFlagGaps } from '@impz/api';
-import { createImpClient } from '@impz/client';
+import { createImpClient, waitForOperation } from '@impz/client';
+import { readOperationsOfKind } from '@impz/durable';
+import { runCommand } from '@impz/process-bun';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
+import { RPCHandler } from '@orpc/server/fetch';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import packageJson from '../../../package.json' with { type: 'json' };
 import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { listApiCalls } from '../../services/access/storage/list-api-calls';
+import {
+  removeTokenRecord,
+  writeTokenRecord,
+} from '../../services/access/storage/list-token-records';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
+import { buildRemovedAfterAccessPrincipal } from '../../test-utils/identity/build-removed-after-access-principal';
+import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
+import { buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 
-async function setupTest() {
+async function setupTest(
+  options: Pick<NonNullable<Parameters<typeof startTestImpd>[1]>, 'wrapDatabase'> = {},
+) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
   const ramReads: number[] = [];
+  const sweep = { before: (): Promise<void> => Promise.resolve() };
 
   const harness = await startTestImpd(stack, {
+    ...options,
     frozenClockMs: Date.UTC(2026, 0, 2, 3, 4, 5),
+    createStorage: (dataDir) => {
+      const backend = createXfsBackend({
+        run: runCommand,
+        now: Date.now,
+        dataDir,
+        cloneFile: (source, target) => copyFile(source, target),
+      });
+
+      return {
+        ...backend,
+        dropUnnamed: async (readLive, sweepOptions) => {
+          await sweep.before();
+
+          return backend.dropUnnamed(readLive, sweepOptions);
+        },
+      };
+    },
     boundaries: {
       host: {
         readVmRam: (handle) => {
@@ -52,6 +87,59 @@ async function setupTest() {
     restartImpd: harness.restartImpd,
     createTestImage: harness.createTestImage,
     client: createImpClient({ url: 'http://impd.test', token: TEST_TOKEN, fetch: sendToImpd }),
+
+    // a client whose calls come from `principal`, past the check of the credential it sends
+    buildCaller: (principal: ReturnType<typeof buildMockPrincipal>) => {
+      const handler = new RPCHandler(harness.impd.api.router);
+
+      return createImpClient({
+        url: 'http://impd.test',
+        token: TEST_TOKEN,
+        fetch: async (request) => {
+          const result = await handler.handle(request, {
+            prefix: '/rpc',
+            context: { principal, ends: null },
+          });
+
+          invariant(result.matched);
+
+          return result.response;
+        },
+      });
+    },
+
+    // writes the files of an imp that the host doesn't know
+    writeLostImp: async () => {
+      const lost = buildImpPaths(harness.dataDir, 'lost');
+
+      await mkdir(lost.directory, { recursive: true });
+      await writeFile(lost.disk, 'left behind');
+
+      return lost;
+    },
+
+    // stops each clean-up of the files until the test lets it go on
+    holdSweep: () => {
+      const reached = Promise.withResolvers<void>();
+      const released = Promise.withResolvers<void>();
+
+      onTestFinished(() => {
+        released.resolve();
+      });
+
+      sweep.before = () => {
+        reached.resolve();
+
+        return released.promise;
+      };
+
+      return {
+        reached: reached.promise,
+        release: () => {
+          released.resolve();
+        },
+      };
+    },
   };
 }
 
@@ -473,6 +561,136 @@ test('it lets a host-wide manage token copy', async () => {
   const copy = await hostWide.system.copyDatabase({ name: 'host-wide' });
 
   expect(copy.path).toBe(join(ctx.dataDir, 'db-copies', 'host-wide.sqlite'));
+});
+
+test('it answers a clean-up with its operation before the work ends', async () => {
+  const ctx = await setupTest();
+
+  await ctx.writeLostImp();
+
+  const held = ctx.holdSweep();
+
+  const answer = await ctx.client.system.gc({ orphans: true });
+
+  await held.reached;
+
+  held.release();
+
+  const ended = await waitForOperation(ctx.client, answer.operationID ?? '');
+
+  expect({ answer, ended }).toStrictEqual({
+    answer: { operationID: expect.any(String), state: 'running', result: null, error: null },
+    ended: expect.objectContaining({
+      kind: 'host.clean-up',
+      state: 'succeeded',
+      impId: null,
+      result: { dryRun: false, dropped: [{ kind: 'imp', id: 'lost' }], kept: [] },
+    }),
+  });
+});
+
+test('it answers a clean-up with its report when the work ends within the wait', async () => {
+  const ctx = await setupTest();
+  const lost = await ctx.writeLostImp();
+  const answer = await ctx.client.system.gc({ waitSeconds: 25 });
+
+  expect(answer).toStrictEqual({
+    operationID: expect.any(String),
+    state: 'succeeded',
+    result: {
+      dryRun: false,
+      dropped: [],
+      kept: [
+        expect.objectContaining({
+          kind: 'imp',
+          id: 'lost',
+          location: lost.directory,
+          createdAt: expect.toBeValidDate(),
+        }),
+      ],
+    },
+    error: null,
+  });
+});
+
+test('it finds the result of a clean-up that a restart cut', async () => {
+  const killer = buildOperationKiller({
+    moment: 'after-commit',
+    stopAt: 1,
+    step: { kind: 'host.clean-up', name: 'clean', state: 'running' },
+  });
+
+  const ctx = await setupTest({ wrapDatabase: killer.wrap });
+  const lost = await ctx.writeLostImp();
+  const cut = await ctx.client.system.gc({ orphans: true });
+
+  await killer.stopped;
+
+  const isThereAtTheCut = existsSync(lost.disk);
+
+  await ctx.restartImpd();
+
+  const ended = await waitForOperation(ctx.client, cut.operationID ?? '');
+
+  expect({ isThereAtTheCut, isLeft: existsSync(lost.disk), ended }).toStrictEqual({
+    isThereAtTheCut: true,
+    isLeft: false,
+    ended: expect.objectContaining({
+      state: 'succeeded',
+      result: { dryRun: false, dropped: [{ kind: 'imp', id: 'lost' }], kept: [] },
+    }),
+  });
+});
+
+test('it stores no clean-up for a caller whose right has gone', async () => {
+  const ctx = await setupTest();
+  const lost = await ctx.writeLostImp();
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  // the token goes after the check at the start of the call, before the work is stored
+  const caller = ctx.buildCaller(
+    buildRemovedAfterAccessPrincipal(
+      buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] }),
+      () => removeTokenRecord(ctx.db, token.id),
+      { afterReads: 1 },
+    ),
+  );
+
+  await expect(caller.system.gc({ orphans: true })).rejects.toMatchObject({
+    code: 'UNAUTHORIZED',
+  });
+
+  const stored = await readOperationsOfKind(ctx.db, 'host.clean-up');
+
+  expect({ stored, isLeft: existsSync(lost.disk) }).toStrictEqual({ stored: [], isLeft: true });
+});
+
+test('it runs one clean-up at a time, and ends one that is cancelled while it waits', async () => {
+  const ctx = await setupTest();
+  const lost = await ctx.writeLostImp();
+
+  const held = ctx.holdSweep();
+
+  const first = await ctx.client.system.gc({});
+
+  await held.reached;
+
+  const second = await ctx.client.system.gc({ orphans: true });
+
+  await ctx.client.operations.cancel({ id: second.operationID ?? '' });
+
+  held.release();
+
+  const ended = await waitForOperation(ctx.client, first.operationID ?? '');
+
+  await expect(waitForOperation(ctx.client, second.operationID ?? '')).rejects.toMatchObject({
+    code: 'CANCELLED',
+  });
+
+  expect([ended.state, existsSync(lost.disk)]).toStrictEqual(['succeeded', true]);
 });
 
 test('it gives the client the other host sections when the kernel read fails', async () => {

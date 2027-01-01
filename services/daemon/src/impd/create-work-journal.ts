@@ -63,6 +63,10 @@ export interface WorkJournalSources {
   // the kinds of work that starts and ends the VM of an imp, for a caller or for impd itself
   readonly lifeKinds: readonly string[];
 
+  // The kinds of work on the host itself, which shows its result. Each has what to do once a restart
+  // cut it, or null for a kind that goes on after one.
+  readonly hostWork: ReadonlyMap<string, string | null>;
+
   // How the work stands that stored this operation first. It can go on after the operation, and end
   // otherwise. Null for work that impd didn't begin since its start.
   readonly readWork: (operationID: string) => WorkState | null;
@@ -113,7 +117,11 @@ export function createWorkJournal(core: WorkJournalCore, sources: WorkJournalSou
       return !isAskedLife(operation);
     }
 
-    return operation.kind !== RESTORE_KIND && !sources.askedKinds.includes(operation.kind);
+    return (
+      operation.kind !== RESTORE_KIND &&
+      !sources.askedKinds.includes(operation.kind) &&
+      !sources.hostWork.has(operation.kind)
+    );
   };
 
   const showWork = (operation: Operation): ApiOperation => {
@@ -147,6 +155,12 @@ export function createWorkJournal(core: WorkJournalCore, sources: WorkJournalSou
       return toApiOperation(operation, { why: recovery }, kind);
     }
 
+    const interruption = sources.hostWork.get(operation.kind);
+
+    if (interruption !== undefined) {
+      return toApiOperation(toHostOperation(operation, interruption), parked, 'host');
+    }
+
     // A later call can resume a parked removal, which then ends after the work that stored it. A
     // growth succeeds once the disk has grown, and its work fails when the guest can't use the room.
     const hasOwnWork =
@@ -171,7 +185,10 @@ export function createWorkJournal(core: WorkJournalCore, sources: WorkJournalSou
       isOpen: isOpen(operation),
       isParked: probeParked(operation.id),
       probeHostWork: () =>
-        isBackup || (operation.kind === RESTORE_KIND && imp === null) || probeUnknown(operation.id),
+        isBackup ||
+        sources.hostWork.has(operation.kind) ||
+        (operation.kind === RESTORE_KIND && imp === null) ||
+        probeUnknown(operation.id),
       show: () => showWork(operation),
     };
   };
@@ -201,6 +218,7 @@ export function createWorkJournal(core: WorkJournalCore, sources: WorkJournalSou
       const move = pickCancelMove(operation, {
         hasImp: imp !== null,
         isLife: sources.lifeKinds.includes(operation.kind),
+        isHost: sources.hostWork.has(operation.kind),
         isParked: probeParked(id),
       });
 
@@ -259,7 +277,7 @@ export function createWorkJournal(core: WorkJournalCore, sources: WorkJournalSou
         readOperationsOfKind(db, RESTORE_KIND),
         readOpenCaptures(db),
         Promise.all(
-          [...sources.askedKinds, ...sources.lifeKinds].map((kind) =>
+          [...sources.askedKinds, ...sources.lifeKinds, ...sources.hostWork.keys()].map((kind) =>
             readOperationsOfKind(db, kind),
           ),
         ),
@@ -334,6 +352,22 @@ function pickPublicKind(kind: string): 'create' | 'restore' | 'other' {
   return kind === RESTORE_KIND ? 'restore' : 'other';
 }
 
+// in the words of its caller, with no text of an error that is for the log alone
+function toHostOperation(operation: Operation, interruption: string | null): Operation {
+  if (operation.state === 'cancelled') {
+    return {
+      ...operation,
+      error: { code: 'CANCELLED', message: 'The operation was cancelled.' },
+    };
+  }
+
+  if (operation.error?.code === 'interrupted' && interruption !== null) {
+    return { ...operation, error: { code: 'INTERRUPTED', message: interruption } };
+  }
+
+  return toWorkedOperation(operation, null);
+}
+
 // whether the operation is open for its caller
 function isOpen(operation: Operation): boolean {
   const state = isAskedCreate(operation) ? toVisibleCreate(operation).state : operation.state;
@@ -364,6 +398,7 @@ async function readTarget(
 interface CancelFacts {
   readonly hasImp: boolean;
   readonly isLife: boolean;
+  readonly isHost: boolean;
   readonly isParked: boolean;
 }
 
@@ -388,7 +423,7 @@ function pickCancelMove(operation: Operation, facts: CancelFacts): Refused | 'wr
     return CREATE_TOO_LATE;
   }
 
-  if (!facts.hasImp && !isBackupCapture(operation)) {
+  if (!facts.hasImp && !facts.isHost && !isBackupCapture(operation)) {
     // an operation whose imp is gone is ending
     return 'leave';
   }

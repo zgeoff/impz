@@ -2108,14 +2108,10 @@ test('it lets a silent call answer late for every hour limit', async () => {
   invariant(server);
 
   const router = ctx.impd.api.router;
-  const system: unknown = Reflect.get(router, 'system');
-  const backups: unknown = Reflect.get(router, 'backups');
   const images: unknown = Reflect.get(router, 'images');
   const moves: unknown = Reflect.get(router, 'moves');
   const imps: unknown = Reflect.get(router, 'imps');
 
-  invariant(isRecord(system));
-  invariant(isRecord(backups));
   invariant(isRecord(images));
   invariant(isRecord(moves));
   invariant(isRecord(imps));
@@ -2126,28 +2122,16 @@ test('it lets a silent call answer late for every hour limit', async () => {
   invariant(sendMove instanceof Procedure);
   invariant(listImps instanceof Procedure);
 
-  const cleanUp = system['gc'];
   const addImage = images['add'];
   const build = images['build'];
-  const runBackup = backups['run'];
-  const restoreBackup = backups['restore'];
-  const checkBackups = backups['check'];
 
-  invariant(cleanUp instanceof Procedure);
   invariant(addImage instanceof Procedure);
   invariant(build instanceof Procedure);
-  invariant(runBackup instanceof Procedure);
-  invariant(restoreBackup instanceof Procedure);
-  invariant(checkBackups instanceof Procedure);
 
   // Independent of the limits map, so a missing hour deadline cannot skip its own test.
   const expected = [
-    ['backups.run', runBackup, {}],
-    ['backups.restore', restoreBackup, { name: 'field' }],
-    ['backups.check', checkBackups, {}],
     ['images.add', addImage, { ref: 'alpine:3.20' }],
     ['images.build', build, { contextDir: '/tmp/field', name: 'test-build' }],
-    ['system.gc', cleanUp, {}],
     ['moves.send', sendMove, { name: 'field', to: 'orchard' }],
     ['imps.list', listImps, {}],
   ] as const;
@@ -2234,15 +2218,15 @@ test('it lets a silent call answer late for every hour limit', async () => {
   const result = await settled;
 
   expect(
-    expected.slice(0, 7).map(([name]) => PROCEDURE_LIMITS.get(name)?.deadlineMs),
-  ).toStrictEqual([24, 24, 24, 6, 24, 1, 1].map((hours) => hours * 3_600_000));
+    expected.slice(0, 3).map(([name]) => PROCEDURE_LIMITS.get(name)?.deadlineMs),
+  ).toStrictEqual([6, 24, 1].map((hours) => hours * 3_600_000));
 
-  expect(result.slice(0, 7)).toSatisfyAll(
+  expect(result.slice(0, 3)).toSatisfyAll(
     (item: PromiseSettledResult<string>) =>
       item.status === 'fulfilled' && item.value.includes('completed after idle'),
   );
 
-  expect(result[7]?.status).toBe('rejected');
+  expect(result[3]?.status).toBe('rejected');
 });
 
 test('it gives the client the other fields on every imp when snapshot measurements hang', async () => {

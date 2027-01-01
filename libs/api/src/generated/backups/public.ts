@@ -1,4 +1,10 @@
-import { EmptySchema, NameSchema, NoInputSchema, procedure } from '@impz/api/public';
+import {
+  NameSchema,
+  NoInputSchema,
+  WaitSecondsSchema,
+  buildChangedSchema,
+  procedure,
+} from '@impz/api/public';
 import type { PublicPart } from '@impz/api/public';
 import {
   BackupCheckSubsetSchema,
@@ -26,11 +32,12 @@ const REFUSALS = [
   'MINT_FAILED',
 ] as const;
 
-// a backup holds every imp, and a restore can bring back any of them
+// A backup holds every imp, and a restore can bring back any of them. Each call answers once its
+// work is stored, or at its end with `waitSeconds`.
 const WORK = {
   access: { scope: 'manage', on: 'host' },
   refusals: REFUSALS,
-  answersWithin: { hours: 24 },
+  answersWithin: null,
   whenCallerLeaves: 'goes on',
   canRepeat: true,
   onClaimedImp: 'names no imp',
@@ -40,9 +47,11 @@ export const PUBLIC = {
   flags: { backups: 'has backups off' },
   procedures: {
     backups: {
-      run: procedure(WORK).input(NoInputSchema).output(BackupRunSchema),
+      run: procedure(WORK)
+        .input(z.strictObject({ waitSeconds: WaitSecondsSchema }).optional())
+        .output(buildChangedSchema(BackupRunSchema)),
 
-      list: procedure({ ...WORK, access: { scope: 'read', on: 'host' }, answersWithin: null })
+      list: procedure({ ...WORK, access: { scope: 'read', on: 'host' } })
         .input(NoInputSchema)
         .output(BackupStatusSchema),
 
@@ -54,13 +63,19 @@ export const PUBLIC = {
             at: z.date().optional(),
             as: NameSchema.optional(),
             merge: z.boolean().optional(),
+            waitSeconds: WaitSecondsSchema,
           }),
         )
-        .output(BackupRestoreSchema),
+        .output(buildChangedSchema(BackupRestoreSchema)),
 
       check: procedure(WORK)
-        .input(z.strictObject({ subset: BackupCheckSubsetSchema.optional() }))
-        .output(EmptySchema),
+        .input(
+          z.strictObject({
+            subset: BackupCheckSubsetSchema.optional(),
+            waitSeconds: WaitSecondsSchema,
+          }),
+        )
+        .output(buildChangedSchema(z.null())),
     },
   },
 } as const satisfies PublicPart;

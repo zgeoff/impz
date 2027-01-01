@@ -6,6 +6,7 @@ import type { BackupConfig, BackupKeep } from './backup-config';
 type ResticRunner = (
   argv: readonly string[],
   env: Readonly<Record<string, string>>,
+  signal?: AbortSignal,
 ) => Promise<CommandResult>;
 
 const BACKUP_TAG = 'imp-backup';
@@ -71,10 +72,14 @@ interface ResticSummary {
 
 export interface Restic {
   readonly setupRepository: () => Promise<void>;
-  readonly backup: (directory: string, tags: readonly string[]) => Promise<ResticSummary>;
+  readonly backup: (
+    directory: string,
+    tags: readonly string[],
+    signal?: AbortSignal,
+  ) => Promise<ResticSummary>;
   readonly forget: (keep: BackupKeep) => Promise<void>;
   readonly prune: () => Promise<void>;
-  readonly check: (readDataSubset: string) => Promise<void>;
+  readonly check: (readDataSubset: string, signal?: AbortSignal) => Promise<void>;
 
   // restic unlock removes only stale locks: a dead restic's on this host, or
   // old ones.
@@ -85,7 +90,7 @@ export interface Restic {
     snapshotId: string,
     directory: string,
     target: string,
-    includes: readonly string[],
+    signal?: AbortSignal,
   ) => Promise<void>;
 }
 
@@ -98,7 +103,10 @@ interface ResticDeps {
 }
 
 export function createRestic(deps: ResticDeps): Restic {
-  const run = deps.run ?? ((argv, env) => deps.runCommand(argv, { env }));
+  const run: ResticRunner =
+    deps.run ??
+    ((argv, childEnv, signal) =>
+      deps.runCommand(argv, { env: childEnv, ...(signal !== undefined && { signal }) }));
 
   // impd's env holds TAILSCALE_AUTHKEY, so restic gets only what it needs. The
   // password stays in its file and never reaches an argv or a log line.
@@ -111,14 +119,18 @@ export function createRestic(deps: ResticDeps): Restic {
     GOMEMLIMIT: `${String(deps.config.memoryMib)}MiB`,
   };
 
-  const runRestic = (args: readonly string[]): Promise<CommandResult> =>
+  const runRestic = (args: readonly string[], signal?: AbortSignal): Promise<CommandResult> =>
     run(
       ['nice', '-n', '19', 'ionice', '-c', '3', 'restic', '--retry-lock', RETRY_LOCK, ...args],
       env,
+      signal,
     );
 
-  const runChecked = async (args: readonly string[]): Promise<string> => {
-    const result = await runRestic(args);
+  const runChecked = async (args: readonly string[], signal?: AbortSignal): Promise<string> => {
+    const result = await runRestic(args, signal);
+
+    // the exit of a restic that a cancel stopped says nothing about the repository
+    signal?.throwIfAborted();
 
     if (result.exitCode !== 0) {
       throw new ResticError(
@@ -130,9 +142,13 @@ export function createRestic(deps: ResticDeps): Restic {
     return result.stdout;
   };
 
-  const runForSnapshot = async (snapshotId: string, args: readonly string[]): Promise<string> => {
+  const runForSnapshot = async (
+    snapshotId: string,
+    args: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<string> => {
     try {
-      return await runChecked(args);
+      return await runChecked(args, signal);
     } catch (error) {
       if (error instanceof ResticError && error.message.includes(NO_SNAPSHOT)) {
         throw buildNotFoundError('backup', snapshotId);
@@ -156,20 +172,15 @@ export function createRestic(deps: ResticDeps): Restic {
       }
     },
 
-    backup: async (directory, tags) => {
+    backup: async (directory, tags, signal) => {
       // Linking the same immutable disk into the XFS tree changes its ctime.
       const changeTimeArgs = deps.ignoresChangeTime === true ? ['--ignore-ctime'] : [];
       const tagArgs = [BACKUP_TAG, ...tags].flatMap((tag) => ['--tag', tag]);
 
-      const stdout = await runChecked([
-        'backup',
-        '--json',
-        ...changeTimeArgs,
-        '--host',
-        RESTIC_HOST,
-        ...tagArgs,
-        directory,
-      ]);
+      const stdout = await runChecked(
+        ['backup', '--json', ...changeTimeArgs, '--host', RESTIC_HOST, ...tagArgs, directory],
+        signal,
+      );
 
       return parseBackupSummary(stdout);
     },
@@ -195,8 +206,8 @@ export function createRestic(deps: ResticDeps): Restic {
       await runChecked(['prune', '--quiet']);
     },
 
-    check: async (readDataSubset) => {
-      await runChecked(['check', '--quiet', `--read-data-subset=${readDataSubset}`]);
+    check: async (readDataSubset, signal) => {
+      await runChecked(['check', '--quiet', `--read-data-subset=${readDataSubset}`], signal);
     },
 
     unlock: async () => {
@@ -213,16 +224,12 @@ export function createRestic(deps: ResticDeps): Restic {
 
     dump: (snapshotId, path) => runForSnapshot(snapshotId, ['dump', '--quiet', snapshotId, path]),
 
-    restore: async (snapshotId, directory, target, includes) => {
-      await runForSnapshot(snapshotId, [
-        'restore',
-        '--quiet',
-        '--sparse',
-        '--target',
-        target,
-        ...includes.flatMap((pattern) => ['--include', pattern]),
-        `${snapshotId}:${directory}`,
-      ]);
+    restore: async (snapshotId, directory, target, signal) => {
+      await runForSnapshot(
+        snapshotId,
+        ['restore', '--quiet', '--sparse', '--target', target, `${snapshotId}:${directory}`],
+        signal,
+      );
     },
   };
 }

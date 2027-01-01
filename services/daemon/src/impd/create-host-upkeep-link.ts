@@ -8,7 +8,6 @@ import type { ImpRecord } from '../platform/db/list-imps';
 import { writeDatabaseCopy } from '../platform/db/write-database-copy';
 import { readShares } from '../platform/process/read-shares';
 import { requireAnswer } from '../platform/process/require-answer';
-import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import type { HostResources } from '../vm/host/host-resources';
 import { parseCpuInfo } from '../vm/sleep/cpu-identity';
 import { UNKNOWN_VERSION } from '../vm/sleep/vm-identity';
@@ -30,7 +29,7 @@ type Work = HostUpkeepDeps['work'];
 interface UpkeepSources {
   readonly host: Pick<HostResources, 'readKernel' | 'readCpuInfo' | 'hugePages' | 'ksm'>;
   readonly storage: Pick<ImpdStorage, 'images' | 'diskBudget'>;
-  readonly services: { readonly gc: Pick<Work, 'runGc'> };
+  readonly services: Pick<Work, 'cleanUp'>;
   readonly imps: Omit<Facts['imps'], 'listImps'> & {
     readonly listImpRecords: () => Promise<readonly ImpRecord[]>;
     readonly countSessions: (imp: ImpRecord) => ReturnType<HostImp['countSessions']>;
@@ -41,6 +40,7 @@ interface UpkeepSources {
     readonly governor: RamGovernor;
     readonly identity: HostIdentity;
     readonly operations: Pick<HostUpkeepDeps, 'listParked'>;
+    readonly beginner: Pick<HostUpkeepDeps, 'begin'>;
     readonly artifacts: { readonly checkFiles: Facts['checkArtifactFiles'] };
   };
   readonly fitChecks: Pick<FitChecks, 'others'>;
@@ -91,7 +91,7 @@ export function createHostUpkeepLink(
   };
 
   const work: Work = {
-    runGc: sources.services.gc.runGc,
+    cleanUp: sources.services.cleanUp,
     writeDatabaseCopy: (name) =>
       writeDatabaseCopy(deps.db, { diskBudget, dataDir: config.dataDir, name, now }),
   };
@@ -100,7 +100,7 @@ export function createHostUpkeepLink(
     facts,
     work,
     readFit: createHostFit(config, deps, sources, others),
-    requireLive: (principal, queries = deps.db) => requireLiveCredential(queries, principal, now()),
+    begin: governed.beginner.begin,
     parts: others,
     listParked: governed.operations.listParked,
     readShares: (shares) => readShares(deps.clock, shares),

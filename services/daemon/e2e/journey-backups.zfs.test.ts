@@ -162,7 +162,7 @@ test('it reuses a stopped disk and uploads a changed running disk and checkpoint
   const nextUpload = await withBackupUploadHeld(drill.runBackup, async () => {
     await ctx.client.checkpoints.remove({ name: source, checkpoint: 'cp1' });
 
-    const cleanup = await ctx.client.system.gc({});
+    const cleanup = await ctx.client.system.gc({ waitSeconds: 25 });
 
     const heldCheckpoint = await runInContainer([
       'sqlite3',
@@ -195,7 +195,7 @@ test('it reuses a stopped disk and uploads a changed running disk and checkpoint
 
   invariant(refusal, 'The repository did not refuse the manual backup’s retention');
 
-  expect(nextUpload.observed.cleanup.dropped).toContainEqual({ kind: 'imp', id: orphan });
+  expect(nextUpload.observed.cleanup.result?.dropped).toContainEqual({ kind: 'imp', id: orphan });
 
   expect(nextUpload.observed.heldCheckpoint).toMatchObject({
     exitCode: 0,

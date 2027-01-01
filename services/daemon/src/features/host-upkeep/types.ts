@@ -1,6 +1,9 @@
-import type { Fit, FitInput, ImpState, OutdatedPart, StorageGc, SystemInfo } from '@impz/api';
+import type { Fit, FitInput, ImpState, OutdatedPart, SystemInfo } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
-import type { ApiPart, LiveCredential, LiveGuard, Principal } from '../../api/types';
+import type { ApiPart, HostCall, LiveCredential, Principal } from '../../api/types';
+import type { Begun } from '../../core/events/types';
+import type { Refused } from '../../core/tables/refused';
+import type { CleanUpAsk } from './create-clean-up-operation';
 
 interface HostSettings {
   readonly ramBudgetMib: number;
@@ -79,14 +82,6 @@ type TailnetStatus = Pick<SystemInfo['tailscale'], 'state' | 'hostname' | 'ip'>;
 
 type KsmStats = Omit<NonNullable<SystemInfo['ksm']>, 'headroomMib' | 'unmergeable'>;
 
-interface CleanUpAsk {
-  readonly guard: LiveGuard;
-  readonly isDryRun: boolean;
-  readonly isOrphans: boolean;
-  readonly isSecretFiles: boolean;
-  readonly isRemoveSecretFiles: boolean;
-}
-
 export interface HostFacts {
   readonly version: string;
   readonly config: HostSettings;
@@ -104,8 +99,14 @@ export interface HostFacts {
   readonly isEgressEnforced: () => boolean;
 }
 
+interface CleanUpEnd {
+  // the report, as its operation stores it
+  readonly result: unknown;
+}
+
 interface UpkeepWork {
-  readonly runGc: (ask: CleanUpAsk) => Promise<StorageGc>;
+  // Stores the operation once the caller's rights hold, and waits for its end.
+  readonly cleanUp: (ask: CleanUpAsk, call: HostCall) => Promise<CleanUpEnd | Refused>;
   readonly writeDatabaseCopy: (name: string) => Promise<DatabaseCopyFile>;
 }
 
@@ -138,8 +139,8 @@ export interface HostUpkeepDeps extends HostInfoDeps {
   readonly listParked: () => readonly { readonly id: string }[];
   readonly work: UpkeepWork;
   readonly readFit: (input: FitInput, live: LiveCredential) => Promise<Fit>;
-  readonly requireLive: (
-    principal: Principal,
-    queries?: Parameters<LiveGuard>[0],
-  ) => Promise<LiveCredential>;
+  readonly begin: (
+    startedBy: Principal['id'],
+    work: () => Promise<CleanUpEnd | Refused>,
+  ) => Promise<Begun<CleanUpEnd> | Refused>;
 }

@@ -45,7 +45,7 @@ export async function runHostPartsRestore(
       throw new Error(MISSING_IMAGE);
     }
 
-    await restic.restore(options.point.id, join(options.base, dirname(file.path)), folder, []);
+    await restic.restore(options.point.id, join(options.base, dirname(file.path)), folder);
   };
 
   const failed = await runImagesRestore(options, writeFiles);

@@ -1,15 +1,37 @@
-import type { Handlers, LiveCredential, Principal } from '../../api/types';
+import { BackupRunSchema, parseStoredBackupRestore } from '@impz/api';
+import type { Handlers, HostCall, LiveCredential, Principal } from '../../api/types';
+import type { Begun } from '../../core/events/types';
+import type { Refused } from '../../core/tables/refused';
 import { ImpdError } from '../../platform/errors/impd-error';
+import type { BackupWorkName } from './create-backup-operations';
 import { createBackupService } from './create-backup-service';
+import type { BackupCall } from './types';
 
 // A run falls due by the time since the last one, so a short look keeps a restart of impd from
 // putting it off by a whole interval.
 const LOOK_EVERY_S = 300;
 
+interface BackupEnd {
+  // the report, as its operation stores it
+  readonly result: unknown;
+}
+
 interface BackupsDeps {
   // null while no repository is set
   readonly service: Parameters<typeof createBackupService>[0] | null;
   readonly requireLive: (principal: Principal) => Promise<LiveCredential>;
+  readonly begin: (
+    startedBy: Principal['id'],
+    work: () => Promise<BackupEnd | Refused>,
+  ) => Promise<Begun<BackupEnd> | Refused>;
+
+  // Stores the operation once the caller's rights hold, runs `work` as its step, and waits for its
+  // end. What `work` answers becomes the result of the operation.
+  readonly runOperation: (
+    name: BackupWorkName,
+    work: (signal: AbortSignal) => Promise<unknown>,
+    call: HostCall,
+  ) => Promise<BackupEnd | Refused>;
 }
 
 export function createBackups(deps: BackupsDeps) {
@@ -27,20 +49,57 @@ export function createBackups(deps: BackupsDeps) {
     return service;
   };
 
-  // The service asks again once the work before this call has ended.
-  const buildGuard = (principal: Principal) => () => deps.requireLive(principal);
+  const beginWork = (
+    name: BackupWorkName,
+    call: HostCall,
+    work: (asked: BackupCall) => Promise<unknown>,
+  ) => {
+    const principal = call.caller.principal;
+
+    // the work can wait long for its turn, and asks again then
+    const requireLive = () => deps.requireLive(principal);
+
+    return deps.begin(principal.id, () =>
+      deps.runOperation(name, (signal) => work({ requireLive, signal }), call),
+    );
+  };
 
   const procedures: Handlers<'backups'> = {
     backups: {
-      run: (_input, call) =>
-        Promise.try(() => requireService().runBackup(buildGuard(call.caller.principal))),
-      list: () => Promise.try(() => requireService().readStatus()),
-      restore: (input, call) =>
-        Promise.try(() => requireService().restoreBackup(input, buildGuard(call.caller.principal))),
-      check: async (input, call) => {
-        await requireService().checkBackups(input.subset, buildGuard(call.caller.principal));
+      run: async (_input, call) => {
+        const backups = requireService();
 
-        return {};
+        const begun = await beginWork('run', call, backups.runBackup);
+
+        return call.answer(begun, (ended) =>
+          Promise.try(() => BackupRunSchema.parse(ended.result)),
+        );
+      },
+
+      list: () => Promise.try(() => requireService().readStatus()),
+
+      restore: async (input, call) => {
+        const backups = requireService();
+
+        const begun = await beginWork('restore', call, (asked) =>
+          backups.restoreBackup(input, asked),
+        );
+
+        return call.answer(begun, (ended) =>
+          Promise.try(() => parseStoredBackupRestore(ended.result)),
+        );
+      },
+
+      check: async (input, call) => {
+        const backups = requireService();
+
+        const begun = await beginWork('check', call, async (asked) => {
+          await backups.checkBackups(input.subset, asked);
+
+          return null;
+        });
+
+        return call.answer(begun, () => Promise.resolve(null));
       },
     },
   };

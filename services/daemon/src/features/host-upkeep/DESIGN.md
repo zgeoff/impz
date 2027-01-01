@@ -13,6 +13,11 @@ of parked work and of a disk with little room left. `/health` gives every warnin
 reaches the API, so no message names an imp. `system.info` gives them too, and names the parked
 operations to a caller who may read the host.
 
+A clean-up is a stored operation, so it goes on when its caller leaves, and its report is there for
+whoever asks later. When impd stops in the middle, the next start runs it again. One clean-up runs
+at a time. It cleans the files first and the kept secret values second. When one of them fails, the
+report says so, and the other is still cleaned.
+
 The composition root supplies the clean-up, the database copy and the check of a new imp. They
 belong to the storage and the core, and the feature only decides who may ask for them.
 

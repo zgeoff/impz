@@ -211,12 +211,12 @@ server reads it.
 
 Every call that changes an imp, its disk or its saved files answers with an operation.
 
-| Kind                                                                                                                                                              | Answers                   | When the caller leaves |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | ---------------------- |
-| create, fork, start, wake, sleep, stop, resize or remove an imp; make, restore or remove a checkpoint; make a template; run a backup; clean up the host's storage | with an operation         | goes on                |
-| move an imp                                                                                                                                                       | with its own ticket       | goes on                |
-| change settings, labels, a lease, a policy, a grant or a token                                                                                                    | with the result           | goes on                |
-| run a command, add or build an image, follow events or output, wait for an operation                                                                              | as a stream or the result | ends                   |
+| Kind                                                                                                                                                                                                 | Answers                   | When the caller leaves |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | ---------------------- |
+| create, fork, start, wake, sleep, stop, resize or remove an imp; make, restore or remove a checkpoint; make a template; run or check a backup, or restore imps from one; clean up the host's storage | with an operation         | goes on                |
+| move an imp                                                                                                                                                                                          | with its own ticket       | goes on                |
+| change settings, labels, a lease, a policy, a grant or a token                                                                                                                                       | with the result           | goes on                |
+| run a command, add or build an image, follow events or output, wait for an operation                                                                                                                 | as a stream or the result | ends                   |
 
 ```ts
 const stopped = await client.imps.stop({ name: 'web', waitSeconds: 10 });
@@ -446,9 +446,19 @@ remain open. Each path starts in `services/daemon/src/`, except those in `script
       `#imps.resizeDisk answers with its operation before the disk has grown` and
       `#imps.resizeDisk answers with the larger imp when the disk grows within the wait` in
       `features/imps-api/create-imps-api.test.ts`
-- [ ] "it answers with the operation before the work ends" and "it answers with the result when the
+- [x] "it answers with the operation before the work ends" and "it answers with the result when the
       work ends within the wait" pass for each call in the first row that stores work, but for a
-      fork.
+      fork: the tests of the lines above, with
+      `#run answers with its operation before the backup ends, and the backup is made`,
+      `#run answers with what it saved when the backup ends within the wait`,
+      `#restore answers with its operation before the imp is back, and the imp comes`,
+      `#restore answers with what came back when the restore ends within the wait`,
+      `#check answers with its operation before the check ends` and
+      `#check answers that the check has ended when it ends within the wait` in
+      `features/backups/create-backups.test.ts`, and
+      `it answers a clean-up with its operation before the work ends` and
+      `it answers a clean-up with its report when the work ends within the wait` in
+      `features/host-upkeep/create-host-upkeep.test.ts`
 - [x] A restore goes on when its caller leaves, and a build ends with its caller:
       `it leaves a caller’s restore under its own turn when the request disconnects` in
       `features/checkpoints/create-checkpoints.test.ts` and

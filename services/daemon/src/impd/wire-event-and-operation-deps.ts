@@ -23,6 +23,8 @@ import type { WiredImpViews } from './wire-imp-views';
 export interface EventAndOperationWiring {
   readonly governed: Pick<WorkJournalSources, 'operations'> & {
     readonly templateOperation: { readonly definition: { readonly kind: string } };
+    readonly cleanUpOperation: { readonly definition: { readonly kind: string } };
+    readonly backupOperations: { readonly interruptions: ReadonlyMap<string, string> };
     readonly beginner: Pick<WorkJournalSources, 'readWork' | 'waitForWork'>;
   };
   readonly imps: Pick<ImpLists, 'listImps' | 'listImpRecords'> & {
@@ -97,6 +99,10 @@ export function wireEventAndOperationDeps(
       operations: wiring.governed.operations,
       askedKinds: [wiring.governed.templateOperation.definition.kind, GROW_KIND],
       lifeKinds: LIFE_KINDS,
+      hostWork: new Map([
+        [wiring.governed.cleanUpOperation.definition.kind, null],
+        ...wiring.governed.backupOperations.interruptions,
+      ]),
       ...wiring.governed.beginner,
     }),
   };

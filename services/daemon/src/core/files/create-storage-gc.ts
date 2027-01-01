@@ -1,6 +1,6 @@
 import type { DroppedStorage, OrphanStorage, StorageGc } from '@impz/api';
+import { getErrorMessage } from '@impz/shared';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import type { LiveCheck } from '../../platform/db/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { printSweep } from '../../vm/storage/print-sweep';
 import type { OrphanLogging } from '../../vm/storage/print-sweep';
@@ -23,14 +23,19 @@ interface GcOptions {
 interface ManualGcOptions extends GcOptions {
   readonly isSecretFiles?: boolean;
   readonly isRemoveSecretFiles?: boolean;
-
-  // runs once, in the transaction that reads the live names, after the sweep's list and before its
-  // first removal; the kept secret files go later without another check
-  readonly guard?: LiveCheck;
 }
 
+interface Swept {
+  readonly dropped: readonly DroppedStorage[];
+  readonly kept: readonly OrphanStorage[];
+}
+
+type CleanerName = NonNullable<StorageGc['failed']>[number]['name'];
+
 export interface StorageGcService {
-  readonly runGc: (options: ManualGcOptions) => Promise<StorageGc>;
+  // Cleans up the files and then the kept secret values. One that fails is named in the answer, and
+  // the other still runs. Once `signal` is aborted it starts no cleaner, and throws.
+  readonly runGc: (options: ManualGcOptions, signal?: AbortSignal) => Promise<StorageGc>;
   readonly runScheduled: () => Promise<void>;
 }
 
@@ -39,7 +44,7 @@ export function createStorageGc(deps: StorageGcDeps): StorageGcService {
 
   const sweep = async (options: ManualGcOptions, isScheduled: boolean) => {
     const result = await deps.storage.dropUnnamed(
-      () => readLiveStorage(deps.db, deps.publishingKeys, options.guard),
+      () => readLiveStorage(deps.db, deps.publishingKeys),
       { isDryRun: options.isDryRun, isOrphans: options.isOrphans },
     );
 
@@ -60,16 +65,37 @@ export function createStorageGc(deps: StorageGcDeps): StorageGcService {
   };
 
   return {
-    runGc: async (options) => {
-      const result = await sweep(options, false);
+    runGc: async (options, signal) => {
+      const swept: Swept[] = [];
+      const failed: NonNullable<StorageGc['failed']>[number][] = [];
 
-      const isAsked = options.isSecretFiles === true || options.isRemoveSecretFiles === true;
-      const secrets = isAsked ? removeSecretFiles(deps, options) : null;
+      const runCleaner = async (name: CleanerName, clean: () => Promise<Swept> | Swept) => {
+        signal?.throwIfAborted();
+
+        try {
+          const cleaned = await clean();
+
+          swept.push(cleaned);
+        } catch (error) {
+          const message = getErrorMessage(error);
+
+          getImpdLogger('gc').error('could not clean up the {name}: {message}', { name, message });
+
+          failed.push({ name, error: message });
+        }
+      };
+
+      await runCleaner('files', () => sweep(options, false));
+
+      if (options.isSecretFiles === true || options.isRemoveSecretFiles === true) {
+        await runCleaner('secrets', () => removeSecretFiles(deps, options));
+      }
 
       return {
         dryRun: options.isDryRun,
-        dropped: [...result.dropped, ...(secrets?.dropped ?? [])],
-        kept: [...result.kept, ...(secrets?.kept ?? [])],
+        dropped: swept.flatMap((each) => each.dropped),
+        kept: swept.flatMap((each) => each.kept),
+        ...(failed.length > 0 && { failed }),
       };
     },
     runScheduled: async () => {
@@ -81,7 +107,7 @@ export function createStorageGc(deps: StorageGcDeps): StorageGcService {
 function removeSecretFiles(
   deps: Readonly<StorageGcDeps>,
   options: Readonly<ManualGcOptions>,
-): { readonly dropped: DroppedStorage[]; readonly kept: OrphanStorage[] } {
+): Swept {
   const kept = deps.secretFiles?.listKept() ?? [];
 
   if (!options.isOrphans || options.isRemoveSecretFiles !== true) {

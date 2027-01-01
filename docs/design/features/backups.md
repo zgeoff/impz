@@ -376,6 +376,7 @@ the code of the last failure. It leaves out the error, which can name the reposi
 | a restore's imp exists while it downloads                  | changed: it appears whole        | `run-restore.test.ts`                                                    |
 | a restored checkpoint gets a new ID                        | changed: it keeps the ID it had  | `create-backup-service.test.ts`                                          |
 | an unchanged disk isn't read again on XFS                  | kept, on ZFS too                 | "it reads nothing of a sleeping imp the second time"                     |
+| a run, a restore and a check answer when they have ended   | changed: with an operation       | `create-backups.test.ts`                                                 |
 
 ## Builder decides
 

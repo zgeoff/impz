@@ -1,5 +1,6 @@
 export { ApiActorSchema } from './schemas/api-call-schema';
 export type { ApiActor, ApiCall } from './schemas/api-call-schema';
+export { BackupRunSchema } from './schemas/backup-status-schema';
 export type { BackupRestore, BackupRun, BackupStatus } from './schemas/backup-status-schema';
 export type { Changed } from './schemas/build-changed-schema';
 export { CheckpointLabelSchema } from './schemas/checkpoint-label-schema';
@@ -275,6 +276,8 @@ export {
 export type { HostKey, TrustedHost } from './schemas/host-key-schema';
 export { readHostKeyThumbprint } from './rules/read-host-key-thumbprint';
 export { hasScope } from './rules/has-scope';
+export { parseStoredBackupRestore } from './rules/parse-stored-backup-restore';
+export { parseStoredStorageGc } from './rules/parse-stored-storage-gc';
 export { pickMadeCheckpoint } from './rules/pick-made-checkpoint';
 export { pickServiceAddresses } from './rules/pick-service-addresses';
 export { formatGrantSpelling } from './rules/format-grant-spelling';

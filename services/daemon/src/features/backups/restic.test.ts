@@ -12,6 +12,7 @@ import {
   parseBackupSummary,
   parseSnapshots,
 } from './restic';
+import type { Restic } from './restic';
 
 test('#createRestic runs restic at the lowest priority with a capped Go runtime', async () => {
   const runner = buildStubResticRunner();
@@ -176,7 +177,7 @@ test('#forget forgets only impd’s snapshots, grouped by host', async () => {
   ]);
 });
 
-test('#restore restores a snapshot’s dir sparsely, limited to the includes', async () => {
+test('#restore restores a snapshot’s dir sparsely', async () => {
   const runner = buildStubResticRunner();
 
   const restic = createRestic({
@@ -186,11 +187,37 @@ test('#restore restores a snapshot’s dir sparsely, limited to the includes', a
     run: runner.run,
   });
 
-  await restic.restore('a1b2c3', '/data/backup/tree', '/data/backup/restore/x', ['/imps/i1']);
+  await restic.restore('a1b2c3', '/data/backup/tree', '/data/backup/restore/x');
 
   expect(runner.argvs).toStrictEqual([
-    'nice -n 19 ionice -c 3 restic --retry-lock 2m restore --quiet --sparse --target /data/backup/restore/x --include /imps/i1 a1b2c3:/data/backup/tree',
+    'nice -n 19 ionice -c 3 restic --retry-lock 2m restore --quiet --sparse --target /data/backup/restore/x a1b2c3:/data/backup/tree',
   ]);
+});
+
+test.each([
+  ['backup', (restic: Restic, signal: AbortSignal) => restic.backup('/data/tree', [], signal)],
+  ['check', (restic: Restic, signal: AbortSignal) => restic.check('1/5', signal)],
+  [
+    'restore',
+    (restic: Restic, signal: AbortSignal) =>
+      restic.restore('a1b2c3', '/data/tree', '/data/out', signal),
+  ],
+])('it stops the %s of restic on a cancel, and rejects with the cancel', async (_, run) => {
+  const cancel = new AbortController();
+
+  const restic = createRestic({
+    config: buildMockBackupConfig(),
+    cacheDir: '/data/backup/cache',
+    runCommand: (_argv, options) => {
+      const ended = runCommand(['sleep', '60'], options);
+
+      cancel.abort(new Error('cancelled'));
+
+      return ended;
+    },
+  });
+
+  await expect(run(restic, cancel.signal)).rejects.toThrow('cancelled');
 });
 
 test('#check reports the last line of restic’s output when it fails', async () => {
@@ -323,7 +350,7 @@ test('#restore rejects a snapshot that is gone as NOT_FOUND', async () => {
   });
 
   await expect(
-    restic.restore('deadbeef', '/data/backup/tree', '/data/backup/x', []),
+    restic.restore('deadbeef', '/data/backup/tree', '/data/backup/x'),
   ).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'backup deadbeef not found' });
 });
 

@@ -1,3 +1,4 @@
+import { parseStoredStorageGc } from '@impz/api';
 import type { Handlers } from '../../api/types';
 import { createHostInfoReader } from './create-host-info-reader';
 import { createHostWarnings } from './create-host-warnings';
@@ -32,14 +33,20 @@ export function createHostUpkeep(deps: HostUpkeepDeps) {
         return deps.readFit(input, { principal: live.caller.principal, nowMs: live.nowMs });
       },
 
-      gc: (input, call) =>
-        deps.work.runGc({
-          guard: (queries) => deps.requireLive(call.caller.principal, queries),
+      gc: async (input, call) => {
+        const ask = {
           isDryRun: input.dryRun ?? false,
           isOrphans: input.orphans ?? false,
           isSecretFiles: input.secretFiles ?? false,
           isRemoveSecretFiles: input.removeSecretFiles ?? false,
-        }),
+        };
+
+        const begun = await deps.begin(call.caller.principal.id, () =>
+          deps.work.cleanUp(ask, call),
+        );
+
+        return call.answer(begun, (ended) => Promise.try(() => parseStoredStorageGc(ended.result)));
+      },
 
       copyDatabase: async (input, call) => {
         await call.readCaller();

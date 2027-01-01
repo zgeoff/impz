@@ -293,11 +293,8 @@ test.each([
 
   const result = await ctx.openBackups(ctx.fresh).restoreBackup({ all: true });
   const host = await ctx.readHost();
-
-  const rowan = result.imps.find((imp) => imp.name === 'rowan');
-
-  invariant(rowan);
-
+  const imps = await listImps(ctx.fresh.db);
+  const rowan = await ctx.fresh.client.imps.get({ name: 'rowan' });
   const [checkpoint] = await listCheckpoints(ctx.fresh.db, rowan.id);
 
   invariant(checkpoint);
@@ -317,7 +314,7 @@ test.each([
     database: { tokens: ['agent'], secrets: ['gh', 'npm'], skipped: [] },
   });
 
-  expect(result.imps.map((imp) => [imp.name, imp.state, imp.image])).toStrictEqual([
+  expect(imps.map((imp) => [imp.name, imp.state, imp.imageName])).toStrictEqual([
     ['hazel', 'stopped', 'tools'],
     ['maple', 'stopped', 'base'],
     ['rowan', 'stopped', 'base'],
@@ -662,6 +659,39 @@ test('#restoreBackup gives a fork that never woke an identity of its own on anot
   ]);
 });
 
+test('#restoreBackup that is cancelled keeps the imps that are back, and restores the rest when it runs again', async () => {
+  const ctx = await setupTest();
+  const seeded = await ctx.createBackup();
+
+  const controller = new AbortController();
+
+  const backups = ctx.openBackups(ctx.fresh);
+
+  backups.stub.state.onRestore = (path) => {
+    if (path === `imps/${seeded.two.id}/disk`) {
+      controller.abort(new Error('cancelled'));
+    }
+
+    return Promise.resolve();
+  };
+
+  const cut = backups.restoreBackup(
+    { all: true },
+    { requireLive: () => Promise.resolve(), signal: controller.signal },
+  );
+
+  await expect(cut).rejects.toThrow('cancelled');
+
+  const kept = await listImps(ctx.fresh.db);
+  const again = await backups.restoreBackup({ all: true });
+
+  expect({
+    kept: kept.map((imp) => imp.name),
+    again: again.imps.map((imp) => imp.name),
+    failed: again.failed,
+  }).toStrictEqual({ kept: ['one'], again: ['two'], failed: [] });
+});
+
 test('#restoreBackup restores every imp when an image fails, and says which image is not here', async () => {
   const ctx = await setupTest();
 
@@ -682,8 +712,9 @@ test('#restoreBackup restores every imp when an image fails, and says which imag
       : Promise.resolve();
 
   const result = await backups.restoreBackup({ all: true });
+  const imps = await listImps(ctx.fresh.db);
 
-  expect(result.imps.map((imp) => [imp.name, imp.image])).toStrictEqual([
+  expect(imps.map((imp) => [imp.name, imp.imageName])).toStrictEqual([
     ['one', 'base'],
     ['three', 'tools'],
     ['two', 'base'],
@@ -709,11 +740,12 @@ test('#restoreBackup brings two names of one image back as two, and each imp und
 
   await ctx.source.imps.createImp({ name: 'three', image: 'base-copy' });
   await ctx.openBackups(ctx.source).runBackup();
+  await ctx.openBackups(ctx.fresh).restoreBackup({ all: true });
 
-  const result = await ctx.openBackups(ctx.fresh).restoreBackup({ all: true });
   const images = await listImages(ctx.fresh.db);
+  const imps = await listImps(ctx.fresh.db);
 
-  expect(result.imps.map((imp) => [imp.name, imp.image])).toStrictEqual([
+  expect(imps.map((imp) => [imp.name, imp.imageName])).toStrictEqual([
     ['one', 'base'],
     ['three', 'base-copy'],
     ['two', 'base'],
@@ -896,8 +928,9 @@ test('#restoreBackup restores one imp by name again after a restart cut that res
   });
 
   await ctx.fresh.restartImpd();
+  await ctx.openBackups(ctx.fresh).restoreBackup({ name: 'two' });
 
-  const result = await ctx.openBackups(ctx.fresh).restoreBackup({ name: 'two' });
+  const imps = await listImps(ctx.fresh.db);
 
-  expect(result.imps.map((imp) => [imp.name, imp.state])).toStrictEqual([['two', 'stopped']]);
+  expect(imps.map((imp) => [imp.name, imp.state])).toStrictEqual([['two', 'stopped']]);
 });

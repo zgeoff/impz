@@ -1,7 +1,12 @@
+import { parseStoredStorageGc } from '@impz/api';
 import { requireFeatures } from '@impz/client';
+import { waitForReport } from '@impz/client/internal';
 import { defineCommand, defineGroup } from '../cli/define-command';
+import { RefusedError } from '../cli/refused-error';
 import { runAction } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
+import { WAIT_SECONDS } from '../operations/constants';
+import { waitWithProgress } from '../operations/wait-with-progress';
 import { formatGc } from '../output/format-table';
 
 const copyDatabaseCommand = defineCommand({
@@ -55,16 +60,37 @@ const gcCommand = defineCommand({
         throw new UsageError('--secret-files goes with --orphans');
       }
 
+      const impz = ctx.extensions.impz;
+
       // an impd from before secret-file collection drops both fields unread,
       // and lists and deletes no secret files
-      const result = await client.system.gc({
+      const changed = await client.system.gc({
         dryRun: ctx.values['dry-run'] === true,
         orphans: ctx.values.orphans === true,
         secretFiles: true,
         removeSecretFiles: isRemoveSecretFiles,
+        waitSeconds: WAIT_SECONDS,
       });
 
-      ctx.extensions.impz.print(result, formatGc);
+      const result = await waitForReport(client, changed, {
+        parse: parseStoredStorageGc,
+        waitFor: (id) => waitWithProgress(client, impz.io, { id, host: impz.host }),
+      });
+
+      impz.print(result, formatGc);
+
+      const failed = result.failed ?? [];
+
+      for (const cleaner of failed) {
+        impz.io.printError(`impz: the ${cleaner.name} were not cleaned up: ${cleaner.error}`);
+      }
+
+      if (failed.length > 0) {
+        throw new RefusedError(
+          'CLEAN_UP_INCOMPLETE',
+          'some of the clean-up failed; fix the causes above, then run it again',
+        );
+      }
     }),
 });
 

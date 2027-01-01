@@ -37,6 +37,13 @@ missing, and leaves the others alone. Until it ends, no old backup is forgotten.
 Runs, restores, checks and prunes take turns. impd checks the caller's credential again when the
 turn of a call comes, because a token can be removed while the call waits.
 
+Each run, restore and check that a caller asks for is a stored operation, which holds its report.
+When impd stops in the middle, the operation fails with `INTERRUPTED`, and its message says what to
+do. The runs, prunes and checks that the feature starts by itself store no operation.
+
+A cancel ends a run before its upload is done, and a restore before its next imp. The imps that are
+back stay. A cancelled run counts as no failure, and a cancelled check reports no damage.
+
 A run is due by the time since the last one that worked. The feature looks every five minutes, so a
 restart delays no run. When none has worked for two intervals, impd warns with `BACKUP_OVERDUE`.
 Anyone who reaches `/health` can read that warning. So it has the code of the last failure, and not

@@ -29,11 +29,18 @@ export const OrphanStorageSchema = z
 
 export type OrphanStorage = z.infer<typeof OrphanStorageSchema>;
 
+const FailedCleanerSchema = z
+  .object({ name: z.enum(['files', 'secrets']), error: z.string() })
+  .readonly();
+
 export const StorageGcSchema = z
   .object({
     dryRun: z.boolean(),
     dropped: z.array(DroppedStorageSchema).readonly(),
     kept: z.array(OrphanStorageSchema).readonly().optional(),
+
+    // what could not be cleaned up, while the rest was
+    failed: z.array(FailedCleanerSchema).readonly().optional(),
   })
   .readonly();
 

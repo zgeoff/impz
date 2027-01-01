@@ -23,6 +23,8 @@ import { buildForkDeps } from './build-fork-deps';
 import type { ForkHost } from './build-fork-deps';
 import { createBackupParts } from './create-backup-parts';
 import type { createGrantCopies } from './create-grant-copies';
+import { createHostWork } from './create-host-work';
+import type { HostWorkSources } from './create-host-work';
 import type { createImpdFiles } from './create-impd-files';
 import type { ImpdStorage } from './create-impd-storage';
 import { createImpdTemplates } from './create-impd-templates';
@@ -36,6 +38,9 @@ export function createImpdServices(
     beginner: Pick<Beginner, 'begin' | 'runApart' | 'noteStored'>;
     capture: ReturnType<ImpdStorage['createCapture']>;
     templateOperation: ReturnType<typeof createTemplateOperation>;
+    cleanUpOperation: HostWorkSources['cleanUpOperation'];
+    backupOperations: HostWorkSources['backupOperations'];
+    operations: HostWorkSources['operations'];
     creates: Pick<Imps['creates'], 'runCreate' | 'requireCreatable'>;
     saved: Awaited<ReturnType<typeof createImpdFiles>>;
     core: CheckpointCore;
@@ -122,6 +127,7 @@ export function createImpdServices(
     secretFiles: parts.secretFiles,
   });
 
+  const hostWork = createHostWork(gc, { ...work, db });
   const vmLogs = { trim: () => trimImpLogs({ db, storage }) };
 
   const backupWork = {
@@ -157,8 +163,10 @@ export function createImpdServices(
     checkpointDeps,
     templates,
     gc,
+    cleanUp: hostWork.cleanUp,
     vmLogs,
     backupWork,
+    backupCalls: { begin: work.beginner.begin, runOperation: hostWork.runBackupOperation },
     audit: parts.audit,
     captureDiagnosis: capture.captureDiagnosis,
   };

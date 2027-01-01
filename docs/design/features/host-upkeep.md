@@ -253,7 +253,7 @@ waits on operations through that CLI.
 | the fields of a copy keep their order     | kept                                | "it answers a copy with its fields in the order a restore script reads them" |
 | a copy is for its owner's eyes            | kept                                | "it writes the copy owner-only in an owner-only directory"                   |
 | one slow source delays the whole answer   | changed: its section is left out    | the builder writes "it answers without a section that hangs"                 |
-| clean-up answers when it has ended        | changed: with an operation          | the builder writes "it finds the result of a clean-up that a restart cut"    |
+| clean-up answers when it has ended        | changed: with an operation          | "it finds the result of a clean-up that a restart cut"                       |
 | the info route sums up other parts' facts | changed: each under its part's name | the builder writes "it puts each part's facts under its name"                |
 
 ## Done when
@@ -276,8 +276,11 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] The host is not ready while one part says so:
       `it stays unready while the host or a part is starting ($core, $part)` in
       `api/build-health.test.ts`
-- [ ] "it finds the result of a clean-up that a restart cut"
-- [ ] "it stores no clean-up for a caller whose right has gone"
+- [x] The result of a clean-up that a restart cut is there afterwards:
+      `it finds the result of a clean-up that a restart cut` in
+      `features/host-upkeep/create-host-upkeep.test.ts`
+- [x] `it stores no clean-up for a caller whose right has gone` in
+      `features/host-upkeep/create-host-upkeep.test.ts`
 - [x] The next start removes a half-written copy:
       `it removes interrupted image tars and partial database copies at startup and keeps finished copies`
       in `impd/create-impd.test.ts`

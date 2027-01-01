@@ -113,6 +113,8 @@ import { wireImpsAPIDeps } from './wire-imps-api-deps';
 import type { ImpsAPIWiring } from './wire-imps-api-deps';
 import { wireWatchdogDeps } from './wire-watchdog-deps';
 
+export { createBackupOperations } from '../features/backups/create-backup-operations';
+export { createCleanUpOperation } from '../features/host-upkeep/create-clean-up-operation';
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
 export type { HostSelf } from '../features/moves/trust/types';
 export { createBaseViews } from '../features/imps-api/create-base-views';
@@ -130,6 +132,8 @@ export type { SecretsAndGrantsDeps } from '../services/secrets-and-grants/create
 export { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 
 type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
+
+export type BackupsDeps = Parameters<typeof createBackups>[0];
 
 export type CheckpointDeps = Omit<Parameters<typeof createCheckpoints>[0], 'pins'>;
 
@@ -223,7 +227,7 @@ interface RuntimeWiring extends Pick<ImpsAPIWiring, 'storedImages' | 'networks'>
   readonly imageCalls: ImageCalls;
   readonly imageBuilds: ImageBuildDeps;
   readonly checkpoints: CheckpointDeps;
-  readonly backups: Parameters<typeof createBackups>[0]['service'];
+  readonly backups: Omit<BackupsDeps, 'requireLive'>;
   readonly mcp: McpDeps;
   readonly forks: ForkDeps;
   readonly templates: TemplatesPart;
@@ -482,7 +486,7 @@ export function createParts(
         log: buildImpdLog('public'),
       }),
       createCheckpoints({ ...wiring.checkpoints, pins: checkpointPins }),
-      createBackups({ service: wiring.backups, requireLive }),
+      createBackups({ ...wiring.backups, requireLive }),
       createForks(wiring.forks),
       wiring.templates,
       ...services,

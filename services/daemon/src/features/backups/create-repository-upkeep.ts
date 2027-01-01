@@ -26,7 +26,7 @@ interface RepositoryUpkeepDeps {
 }
 
 interface RepositoryUpkeep {
-  readonly runCheck: (subset?: string) => Promise<void>;
+  readonly runCheck: (subset?: string, signal?: AbortSignal) => Promise<void>;
 
   readonly runDue: () => Promise<void>;
   readonly retryPrune: () => Promise<void>;
@@ -36,16 +36,18 @@ export function createRepositoryUpkeep(deps: RepositoryUpkeepDeps): RepositoryUp
   const readDate = () => new Date(deps.now());
   let pruneLocks = 0;
 
-  const runCheck = async (subset = CHECK_SUBSET): Promise<void> => {
+  const runCheck = async (subset = CHECK_SUBSET, signal?: AbortSignal): Promise<void> => {
     deps.state.readState();
 
     await deps.restic.unlock();
 
     try {
-      await deps.restic.check(subset);
+      await deps.restic.check(subset, signal);
 
       deps.state.writeState({ lastCheckAt: readDate(), lastCheckError: null });
     } catch (error) {
+      // a check that somebody cancelled found no damage
+      signal?.throwIfAborted();
       const message = getErrorMessage(error);
 
       deps.state.writeState({ lastCheckAt: readDate(), lastCheckError: message });

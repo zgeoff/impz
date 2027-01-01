@@ -5,6 +5,8 @@ import {
   NameSchema,
   NoInputSchema,
   StorageGcSchema,
+  WaitSecondsSchema,
+  buildChangedSchema,
   procedure,
 } from '@impz/api/public';
 import type { PublicPart } from '@impz/api/public';
@@ -52,16 +54,18 @@ export const PUBLIC = {
         .input(FitInputSchema)
         .output(FitSchema),
 
-      gc: procedure({ ...MANAGE_HOST, answersWithin: { hours: 1 } })
+      // answers once its work is stored, or at its end with `waitSeconds`
+      gc: procedure(MANAGE_HOST)
         .input(
           z.strictObject({
             dryRun: z.boolean().optional(),
             orphans: z.boolean().optional(),
             secretFiles: z.boolean().optional(),
             removeSecretFiles: z.boolean().optional(),
+            waitSeconds: WaitSecondsSchema,
           }),
         )
-        .output(StorageGcSchema),
+        .output(buildChangedSchema(StorageGcSchema)),
 
       // the copy holds every imp, token hash and grant
       copyDatabase: procedure({ ...MANAGE_HOST, canRepeat: false })

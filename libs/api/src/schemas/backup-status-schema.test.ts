@@ -154,27 +154,7 @@ test('#BackupRunSchema rejects a fractional duration', () => {
 
 test('#BackupRestoreSchema accepts restored imps with a skipped grant', () => {
   const payload = {
-    imps: [
-      {
-        id: 'imp-1',
-        name: 'dev',
-        image: 'base',
-        state: 'stopped',
-        vcpus: 2,
-        memoryMib: 1024,
-        maxMemoryMib: 1024,
-        backup: true,
-        cpu: { limit: null, weight: 100 },
-        diskMib: 4096,
-        ip: '10.0.0.2',
-        slot: 1,
-        port: 7001,
-        httpPort: 8080,
-        url: 'https://dev.example.com',
-        createdAt: new Date('2026-01-02T03:04:05.000Z'),
-        lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
-      },
-    ],
+    imps: [{ id: 'imp-1', name: 'dev', project: null }],
     skippedGrants: [{ imp: 'dev', secret: 'github', reason: 'no-secret' }],
     loweredCpuLimits: [{ imp: 'dev', from: 16, to: 8 }],
     wasPublic: ['dev'],
@@ -186,35 +166,18 @@ test('#BackupRestoreSchema accepts restored imps with a skipped grant', () => {
   expect(BackupRestoreSchema.safeParse(payload).data).toStrictEqual(payload);
 });
 
-test('#BackupRestoreSchema rejects a restored imp that is not a valid imp', () => {
+test('#BackupRestoreSchema rejects a restored imp that does not say which project it is in', () => {
   const result = BackupRestoreSchema.safeParse({
-    imps: [
-      {
-        id: 'imp-1',
-        name: 'Dev',
-        image: 'base',
-        state: 'stopped',
-        vcpus: 2,
-        memoryMib: 1024,
-        maxMemoryMib: 1024,
-        backup: true,
-        cpu: { limit: null, weight: 100 },
-        diskMib: 4096,
-        ip: '10.0.0.2',
-        slot: 1,
-        port: 7001,
-        httpPort: 8080,
-        url: 'https://dev.example.com',
-        createdAt: new Date('2026-01-02T03:04:05.000Z'),
-        lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
-      },
-    ],
-    skippedGrants: [{ imp: 'dev', secret: 'github', reason: 'no-secret' }],
+    imps: [{ id: 'imp-1', name: 'dev' }],
+    skippedGrants: [],
+    wasPublic: [],
+    skipped: [],
+    failed: [],
   });
 
   expect(result.error?.issues).toPartiallyContain({
-    path: ['imps', 0, 'name'],
-    message: 'must be a lowercase letter followed by up to 30 lowercase letters, digits or hyphens',
+    path: ['imps', 0, 'project'],
+    code: 'invalid_type',
   });
 });
 
