@@ -1,10 +1,10 @@
 # The pieces of the work
 
-Take the order of what's left, and how far it is, from
-[the tracking issue](https://github.com/zgeoff/impz/issues/1576). Find here what each piece changes,
-the files it owns, what it waits for and the test that proves it. Assign each piece to one agent,
-and keep impd working after each change. Find what each step changes, migrates and deletes, and the
-way back, in [the route](./route.md).
+Take the remaining work, its order and its progress from
+[the tracking issue](https://github.com/zgeoff/impz/issues/1576). When a table here gives another
+order, follow the issue. Find here what each piece changes, the files it owns, what it waits for and
+the test that proves it. Assign each piece to one agent, and keep impd working after each change.
+Find what each step changes, migrates and deletes, and the way back, in [the route](./route.md).
 
 ## Rules for a piece
 
@@ -22,7 +22,8 @@ way back, in [the route](./route.md).
   included. Replace the adapter in the piece that builds the service.
 - **Own your files.** Change only the files that your piece owns, and the shared ones below. Never
   run two pieces whose files overlap at the same time: one waits for the other.
-- **Start when what you wait for is merged.** Find it in the piece's **Waits for** column.
+- **Start when what you wait for is merged,** and the tracking issue has reached your piece. The
+  piece's **Waits for** column names what it builds on.
 - **Move first, change after,** in separate commits, as
   [the route](./route.md#new-code-beside-old-code) says.
 - **Finish the piece.** In the same change, delete the old path that it replaces, and shorten the
@@ -316,11 +317,8 @@ Keep the stored inputs readable by `v9.0.0-rc.16`. Preserve its step order and f
 | 9.2 Growth, and disks that match     | Store [disk growth](./core/life.md#disk-growth). At startup, compare each settled imp's disk with its row.                                                 | `core/life/grow`, `core/state`, `imps/imps` (resize, wake and recovery), `impd` (recovery), `vm/storage`                                     | 9.1b      | medium | Pass the growth kill test. Correct stale sizes in both directions. Preserve sleeping memory, defer unsafe fits and skip imps with open work or staged moves.                                                     |
 | 9.3 Removals                         | Resume interrupted removals under their turns.                                                                                                             | `core/life/remove`, `core/life/stop`, `features/leases`, `imps/imps`, `impd`, `vm/runtime` (held VMs), `host-net/leases` (repair)            | 9.2       | medium | Kill at each step. Check that successful hook writes commit once with deletion. Test slot reuse and a parked restore's child VM.                                                                                 |
 
-**After 9.3 merges**, give 11.1a the schema, migration list and imp row readers first. When 11.1a
-lands, hand them to 12.1a. When 12.1a lands, return them to 11.1b. Let 10.1 proceed alongside all
-three. Give overlapping files in `core/write-imp`, `core/state`, `core/turns`, `imps/imps` and the
-host driver to one agent at a time. Rebase at each handoff. These handoffs do not add dependencies
-between pieces.
+Give overlapping files in `core/write-imp`, `core/state`, `core/turns`, `imps/imps` and the host
+driver to one agent at a time. Rebase at each handoff.
 
 Give each migration its [own change](./route.md#stored-state). Test each piece from the preceding
 build. Interrupt each migration and compare the result with a direct upgrade from the preceding
@@ -542,13 +540,14 @@ Each name links to the page it builds from.
 
 #### Features off the old code
 
-The folders of these features moved early, and still call the old code. In each piece here, end that
-for one feature:
+The folders of these features moved before their code did. In each piece here, take one feature off
+the old code:
 
 - Use `Imp` and `Ask`, and return each refusal. Delete `ImpRecord`, `ImpTarget` and the errors that
   impd throws for a refusal with their last user.
 - Meet each line of the feature's page that waits for no other piece.
-- Delete the feature's list of exceptions to the import rule in `.oxlintrc.json`.
+- Delete the feature's list of exceptions to the import rule in `.oxlintrc.json`. Do the same in
+  17.22, and add no exception in 16.1 to 16.4.
 
 | Piece                                                                    | Outcome                                                                                                                                                                                                                                                           | Files it owns                           | Waits for          | Size   | Finished when                                               |
 | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------ | ------ | ----------------------------------------------------------- |
@@ -570,7 +569,7 @@ Build from [route](./route.md).
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | --------- | ------ | ------------------------------------------------------------------------------ |
 | 18.2 Delete the old forms | The unread columns, the old stage names and the list of old paths go, and the upgrade converts what a host holds | `libs/api`, `platform/db/migrations`, `.oxlintrc.json` (list of old paths) | 17.29     | medium | The list of old paths is gone, and the upgrade test from `v9.0.0-rc.16` passes |
 
-## What runs side by side
+## Before you assign a piece
 
 Before assigning a piece, check every entry in its **Waits for** column and which files other agents
 own. Two pieces can share a starting point and still need different work to finish first.
@@ -627,9 +626,8 @@ over.
 
 ## The freeze
 
-- It starts when 0.1 is finished. Until then, features go on as usual.
-- During the freeze, merge only the pieces, fixes, security fixes and dependency updates. When an
-  update changes how impd behaves, merge it between two steps.
+- Merge only the pieces, fixes, security fixes and dependency updates. When an update changes how
+  impd behaves, merge it between two steps.
 - It ends when the [one release](./route.md#one-release) has shipped.
 
 ## Designer's calls and assumptions
@@ -643,12 +641,14 @@ over.
 
 ## Done when
 
-- [ ] Every piece is merged, with its test.
+- [ ] Every piece is merged with its test, and a run of `main` with it is green.
 - [ ] The list of old paths is empty and deleted. `imps`, `imp-ops`, `network`, `identity` and
       `surface` are gone, `vm` holds only driver code, and `platform` no rule about imps.
 - [ ] Each "Done when" line of these pages and of each `DESIGN.md` is ticked and names its test, or
-      is struck with its reason. Of the controller and plugin pages, only the sketches that
-      type-check count, because building either is [out of scope](./target.md#out-of-scope).
+      is struck with its reason. Prove the rollback of a
+      [handed-over imp](./features/host-upkeep.md#done-when), and never strike it. Of the controller
+      and plugin pages, only the sketches that type-check count, because building either is
+      [out of scope](./target.md#out-of-scope).
 - [ ] Killing impd at each point of a restore never loses an imp.
 - [ ] In one comparison on real Firecracker, the median wake is at most 10% slower than on
       `v9.0.0-rc.16`.
@@ -658,7 +658,7 @@ over.
 
 The owner dropped these trials on 1 January 2027, to finish the rebuild and try it in use:
 
-- three agents that know only the repo, each changing a different feature;
+- three agents that know only the repo, each changing a feature;
 - a check of the whole result by one agent that built none of it;
 - a comparison of the memory charges with the VMs of a host that has run for a day;
 - the measurements that held back the pieces after them.

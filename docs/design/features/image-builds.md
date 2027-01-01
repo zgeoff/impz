@@ -9,30 +9,25 @@ knows uploads, Dockerfiles and progress, and never makes an imp itself.
 ## The call
 
 ```ts
-// client.createImage('shop-web', tar) sends the upload and follows the build, as below
-const sent = await fetch(`${impdURL}/images/build-context?name=shop-web`, {
-  method: 'POST',
-  headers: { authorization: `Bearer ${token}`, 'content-length': String(sizeBytes) },
-  body: tar,
+const image = await client.createImage('shop-web', tar, {
+  size: sizeBytes,
+  onProgress: (event) => {}, // { type: 'progress', phase: 'build', step: '3/7 RUN bun install', elapsedMs: 8100 }
+  onLog: (line) => {},
 });
-
-const upload = await sent.json();
-// { id: '0199…', expiresAt } or refused: TOO_MANY_REQUESTS { retryAfterS: 60 }, DISK_FULL
-
-for await (const event of client.images.buildStream({ upload: upload.id, logs: true })) {
-  // { type: 'progress', phase: 'build', step: '3/7 RUN bun install', elapsedMs: 8100 }
-  // { type: 'log', text: '…', droppedLines: 0 }
-  // { type: 'image', image: { name: 'shop-web', digest: 'sha256:…' } }   always the last
-}
+// { name: 'shop-web', digest: 'sha256:…' }
 ```
 
 | Procedure            | Who may          | Answers with                                                  | When the caller leaves                |
 | -------------------- | ---------------- | ------------------------------------------------------------- | ------------------------------------- |
 | build-context upload | manages the host | 201 with the upload's ID; a `Route`, since the body is a file | the upload ends, and its room is free |
-| `images.buildStream` | manages the host | the events above                                              | the build ends                        |
+| `images.buildStream` | manages the host | its progress and log lines, then the image                    | the build ends                        |
 | `images.build`       | manages the host | the image, silent until then, so it declares `{ hours: 24 }`  | the build ends                        |
 | `images.builds`      | reads the host   | the builds and the waiting uploads of this host               | nothing                               |
 
+- `createImage` sends the tar to the upload's route, and gives the ID from its 201 to
+  `images.buildStream`. The route refuses with `TOO_MANY_REQUESTS { retryAfterS: 60 }` or
+  `DISK_FULL`. A build that succeeds ends the stream with `{ type: 'image', image }`. Before that
+  come its progress and, as `{ type: 'log', text, droppedLines }`, its log lines.
 - `images.buildStream` takes `{ upload }`, or `{ contextDir, name, dockerfile? }` for a folder on
   impd's own host. `images.build` takes only the folder, because a client may send that call again,
   and an upload can be taken once. The server checks the right on the host before impd reads that

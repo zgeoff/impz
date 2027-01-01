@@ -221,7 +221,7 @@ piece of work may start earlier, as the plan says.
 - **You notice:** the imp view includes `canExec` for the caller.
 - **Proof:** the three features of the trial compile against the types with no cast. ~~Three agents
   each make a different change to leases and touch only its folder and generated files.~~ The owner
-  dropped this on 1 January 2027, to finish the rebuild and try it in use.
+  dropped this trial on 1 January 2027, to finish the rebuild and try it in use.
   [Build without leases](./core/features-and-wiring.md#done-when) and install the packed client
   outside the workspace. Test that client against the calls available at this step.
 
@@ -284,8 +284,9 @@ piece of work may start earlier, as the plan says.
 - **Deletes:** the releases of a reservation in the imp service, `RamAdmission` as a public type,
   the wake's callbacks into the imp service, and the sums in the clients.
 - **You notice:** a start that finds no room in 60 seconds says so, and you can ask again.
-- **Proof:** a test in which two boots make room by sleeping each other's imps. At the end of v9,
-  after a day on a host, the charges equal the VMs that run.
+- **Proof:** a test in which two boots make room by sleeping each other's imps. ~~At the end of v9,
+  after a day on a host, the charges equal the VMs that run.~~ The owner dropped this trial on 1
+  January 2027, to finish the rebuild and try it in use.
 
 ### 11. Saved files and holds
 

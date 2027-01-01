@@ -143,7 +143,7 @@ Find what is proven in the "Done when" list of each page, where a ticked line na
 | A feature stays in its folder | Lint, with a test that plants an import of one feature in another. A test feature with a table, a call, an error and a field, and a list of the files that it touches outside its folder.                                                                     |
 | The public API is enough      | The controller and plugin sketches, type-checked against the published client.                                                                                                                                                                                |
 | A wake stays fast             | `v9.0.0-rc.16` and the new build, waking in turn, on one host with real Firecracker.                                                                                                                                                                          |
-| Each step can ship alone      | An upgrade from the last release and the way back, with a running, a sleeping and a stopped imp that have checkpoints.                                                                                                                                        |
+| The redesign is one release   | An upgrade from the last release and the way back, with a running, a sleeping and a stopped imp that have checkpoints.                                                                                                                                        |
 
 ## What the core has because of moves
 
@@ -177,7 +177,7 @@ requests, tickets and retries.
 ## The pages
 
 Each page settles one question and owns its contracts, and the others link to it. Read `route` for
-how today's code becomes this design, and `plan` for the pieces of the work.
+how today's code becomes this design, and [`plan`](./plan.md) for the pieces of the work.
 
 | Page in `core/`                                            | The question it settles                                         |
 | ---------------------------------------------------------- | --------------------------------------------------------------- |
