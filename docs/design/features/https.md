@@ -2,7 +2,7 @@
 
 Use the [HTTPS feature design](../../../services/daemon/src/features/https/DESIGN.md) for current
 behaviour. This page specifies the shared service interfaces and the API changes for step 17.9.
-Switch the transport and label lookup in [17.8b](../plan.md#folders-that-move-early).
+Switch the transport and label lookup in [17.8b](../plan.md#17-the-other-folders-and-the-api).
 
 ```ts
 export interface HttpsDeps {

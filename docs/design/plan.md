@@ -22,8 +22,8 @@ Find what each step changes, migrates and deletes, and the way back, in [the rou
   included. Replace the adapter in the piece that builds the service.
 - **Own your files.** Change only the files that your piece owns, and the shared ones below. Never
   run two pieces whose files overlap at the same time: one waits for the other.
-- **Start when what you wait for is merged,** and the tracking issue has reached your piece. The
-  piece's **Waits for** column names what it builds on.
+- **Start when the tracking issue has reached your piece.** Its **Waits for** column names what it
+  builds on.
 - **Move first, change after,** in separate commits, as
   [the route](./route.md#new-code-beside-old-code) says.
 - **Finish the piece.** In the same change, delete the old path that it replaces, and shorten the
@@ -52,20 +52,6 @@ early, in small changes.
 | the generated lists and types                     | generate them again after a rebase, and never merge them by hand |
 | the numbers of migrations                         | take the next free number when you rebase, before the merge      |
 
-### Code to start from
-
-Three branches hold prototypes. Copy what the table names into the piece's own change, and never
-merge a branch.
-
-| Piece                       | Branch                    | Take                                                                                 | Still to build                                                       |
-| --------------------------- | ------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| 1.3                         | `proto/restore-operation` | `build-death-points.ts`, `run-restore-trial.ts`                                      | a trial that isn't about one kind of work                            |
-| 2.1                         | `proto/restore-operation` | `libs/durable`: the final step, the refused cancel, unknown work that stays open     | the other rules of the life page, and `parked`                       |
-| 2.2 and 2.3                 | `proto/restore-operation` | the lock that lets a removal pass, and the start that keeps the stages of open work  | the same for work of any kind                                        |
-| 4.1, 4.4a–c, 4.5a–d and 4.6 | `proto/sealed-leases`     | the lease handlers, portable declarations and refusal messages                       | generated row types and lists generated from declarations            |
-| 8.1 and 8.2a                | `proto/restore-operation` | the stages of both disk drivers and the restore prototype                            | the mark that proves a swap, and facts in place of writes to the row |
-| 12.1a–12.5, 16.3 and 16.4   | `proto/move-through-core` | the claims, the kill trial for two hosts, and the sender and receiver of a cold move | memory, networks, ZFS, and the names of the paths                    |
-
 ## The pieces
 
 Paths are under `services/daemon/src/`, unless they start with another top folder of the repo. A
@@ -75,9 +61,9 @@ word in brackets names the part of a folder that a piece owns.
 
 Work already under way ends first, so nothing old is moved onto new code.
 
-| Piece               | Outcome                                                                                         | Files it owns | Waits for | Size  | Finished when                                                                                |
-| ------------------- | ----------------------------------------------------------------------------------------------- | ------------- | --------- | ----- | -------------------------------------------------------------------------------------------- |
-| 0.1 Empty the queue | Finish or close the changes already in flight. Keep the three prototype branches for reference. | any           | nothing   | small | Only the design and release pull requests may remain. Ship the last fixes before the freeze. |
+| Piece               | Outcome                                        | Files it owns | Waits for | Size  | Finished when                                                                                |
+| ------------------- | ---------------------------------------------- | ------------- | --------- | ----- | -------------------------------------------------------------------------------------------- |
+| 0.1 Empty the queue | Finish or close the changes already in flight. | any           | nothing   | small | Only the design and release pull requests may remain. Ship the last fixes before the freeze. |
 
 ### 1. Tests that judge the rest
 
@@ -137,7 +123,7 @@ Build from [features-and-wiring](./core/features-and-wiring.md), [public-api](./
 | 4.5c.1 Caller access                | Bind placement and host checks to the caller and share the stored principal formats.                                | `api`, `surface`, `platform/db`, `identity/auth`, `imps/imps`                                                                                      | 4.5c           | medium | Check visibility, grants on the caller’s own imp and host management after a credential refresh.                                              |
 | 4.5c.2 Generated empty groups       | Generate row types for a part that declares only one group of tables.                                               | `scripts/generate`                                                                                                                                 | 4.5c           | small  | Both a part with only its own tables and a part with only per-imp tables pass the type check and lint.                                        |
 | 4.5c.3 Public contract checks       | Require optional filters and regenerate all public outputs with the parts.                                          | `scripts/generate`, `package.json`                                                                                                                 | 4.5c.2         | small  | Reject a required filter. Regeneration updates the API and CLI schemas with the contract.                                                     |
-| 4.5d [Leases](./features/leases.md) | Move the calls, tables, field, flag and refusals into the leases folder together.                                   | `features/leases`, `imps/imps`, `surface`, `impd`, `platform/db`, `platform/errors`, `identity/auth`, `core/tables`, `libs/api`, `adapters/client` | 4.5c.1, 4.5c.3 | medium | ~~Three agents change a procedure, a field and a refusal. Each edits only the leases folder.~~ [Dropped](#done-when). Generated files match.  |
+| 4.5d [Leases](./features/leases.md) | Move the calls, tables, field, flag and refusals into the leases folder together.                                   | `features/leases`, `imps/imps`, `surface`, `impd`, `platform/db`, `platform/errors`, `identity/auth`, `core/tables`, `libs/api`, `adapters/client` | 4.5c.1, 4.5c.3 | medium | Generated files match.                                                                                                                        |
 | 4.5e Table cleanup                  | Remove the column checks for legacy tables that no caller declares.                                                 | `core/tables/open-table-catalog.ts`, `core/tables/open-table-core.ts`                                                                              | 4.5d           | small  | Reject a wrong column in a declared table and a physical table with no owner.                                                                 |
 | 4.7 A start and a stop with names   | The steps of a start and a stop carry the names on their page, parts get their three places, and signals come first | `impd/impd-startup-steps.ts`, `impd/stop-impd.ts`, `main.ts`, `start-impd.ts`                                                                      | 4.3            | small  | The startup steps match the list on the page except for long work (8.2a) and claims (12.1b). A signal at each step ends startup as documented |
 
@@ -571,44 +557,8 @@ Build from [route](./route.md).
 
 ## Before you assign a piece
 
-Before assigning a piece, check every entry in its **Waits for** column and which files other agents
-own. Two pieces can share a starting point and still need different work to finish first.
-
-### Folders that move early
-
-Access (15.1), the host ID (15.5a), programs (15.4), wake requests (17.8a), HTTPS (17.9), commands
-(17.12), SSH (17.14) and tunnels (17.16) belong to steps 15 and 17, and have no technical
-dependencies on steps 8 to 14. The move of events and operations into their folder has none either:
-it may merge as a change of its own, before the rest of 17.22. Each may merge early if both
-conditions hold.
-
-- The piece has no migration. A piece that turns out to need a migration waits for 11.1c.
-- Each answer of the API stays as it is. A change that a page marks as noticed by callers ships with
-  the folder's own step, in a later change.
-
-For 15.4, 17.8a and 17.16, register each part and switch its callers in the same change. Check file
-ownership separately. If the agent on 8.2c, 9.1a or 9.1b owns a file, wait for that agent to hand it
-over.
-
-- In 15.4, hold the turn for required setup. Refuse a start if the boot changes after setup.
-  Validate the session generation and record a newly prepared generation in `prepared_sessions`
-  before releasing the turn. Stream outside the turn. If an attach requires setup, refuse it without
-  a matching record. On attach, wake the imp unless `wake: false`. Never start a replacement session
-  on attach or retry a start whose outcome is unknown. Release the use once on failure or when the
-  stream ends. Move commands in 17.12, sessions in 17.13 and SSH in 17.14.
-- In 17.8a, recheck the target after a wake. Release the use once on failure, disconnect, stream
-  completion or WebSocket close. Keep public errors unchanged. Adapt the existing listeners and
-  label lookup to supply `listen` and `findLabel` for HTTPS.
-- In 17.8b, take over the wake proxy's `afterSlotFreed` from `impd/build-network-start-parts.ts`,
-  and close the old lease's connections in that hook before the slot is reused. Switch HTTPS to the
-  service, remove the adapters and change refusal responses. Include
-  `features/host-upkeep/build-host-answers.ts` and `libs/api/src/schemas/system-info-schema.ts` for
-  failed ports.
-- In 17.16, extend `SocketRoute` in `api/types.ts` and authenticate before upgrade in
-  `api/create-part-routes.ts`. Replace the legacy `/tunnel` reservation in
-  `api/create-route-registry.ts` and the old mount together. Run the tunnel tests. An idle listener
-  allows sleep and ends when the imp sleeps. Accept only for its owner and recheck the original VM
-  after waiting for the turn.
+Before assigning a piece, check its place in
+[the tracking issue](https://github.com/zgeoff/impz/issues/1576) and which files other agents own.
 
 ## Fixes that arrive meanwhile
 
@@ -617,8 +567,6 @@ over.
 - **The piece follows the fix.** The agent that owns the file rebases, and the fix's test passes on
   the new code before the piece merges.
 - **When the file has moved,** fix it in its new folder, and never bring the old path back.
-- **When the fix is a piece,** such as a restore that a crash cuts short, move the piece forward if
-  what it waits for is merged. If not, fix the old code when somebody would lose data.
 - **Security fixes go first,** and may stop any piece.
 - **Anything else waits.** File a new feature or a nicer behaviour, and build it on the new
   structure.
@@ -632,9 +580,7 @@ over.
 ## Designer's calls and assumptions
 
 - macOS support has no piece. It is a feature that impd lacks, so it waits for the end of the
-  freeze. 14.2 only brings its pages into line with the drivers.
-- The designer assumed that the early folders need no migration. Each agent checks its page's tables
-  before it starts.
+  freeze.
 - The designer estimated the sizes from today's line counts and imports. The first agent on a piece
   checks its size, and splits it before building.
 
@@ -654,10 +600,3 @@ over.
 - [ ] On disposable ZFS hosts, a rehearsed upgrade from `v9.0.0-rc.16`, and the way back, keeps a
       running, a sleeping and a stopped imp, with their checkpoints.
 - [ ] `docs/design/contract/` is gone, since each of its types is in the code.
-
-The owner dropped these trials on 1 January 2027, to finish the rebuild and try it in use:
-
-- three agents that know only the repo, each changing a feature;
-- a check of the whole result by one agent that built none of it;
-- a comparison of the memory charges with the VMs of a host that has run for a day;
-- the measurements that held back the pieces after them.

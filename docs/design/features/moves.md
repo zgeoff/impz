@@ -64,8 +64,8 @@ await client.moves.status({ ticket, waitSeconds: 25 });
 - `left` names what stayed behind: leases, pins, private networks, and grants that the target didn't
   take. Each comes from the part that owns it, in the answer of the target's `createImp`. The target
   sends the list back with `done`.
-- Until the [API step of the route](../route.md#17-the-other-folders-and-the-api), `moves.send`
-  waits for the end of the move, as it does now.
+- Until [17.31](../plan.md#17-the-other-folders-and-the-api), `moves.send` waits for the end of the
+  move, as it does now.
 
 **Events.** The source appends `MoveStarted` and `MoveAborted` while the imp is shown. A client then
 sees the hand-over as the imp's removal at the source, and as a new imp at the target. No other
@@ -414,16 +414,6 @@ again.
 The other columns of the tickets, how many tickets the loop takes at once, how progress is counted,
 the blob layout of a file set and how long to keep ended tickets beyond the
 [rollback window](./host-upkeep.md#moving-a-host-to-another-release).
-
-## Build it
-
-1. Take a claim where a move had a mark, and keep the files of a set with `openHolds`.
-2. Move the code into the folder with the artifact sets, signing key and trust list.
-3. Give the tickets their phases. The migration stops on an open ticket and names it.
-4. Build the receiver: `check`, `drop`, `narrowImp`, and `createImp` from the new copy.
-5. Build the sender with the second export, and the CLI with it. In the same change, delete the old
-   header, its reader and its history, the replay of checkpoints, the read records, the artifact
-   sets and the kinds of stored work that they ran as.
 
 ## Done when
 
