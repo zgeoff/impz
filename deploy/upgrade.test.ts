@@ -36,7 +36,7 @@ function setupTest() {
 
   return {
     directoryPath: directory,
-    restoreCommand: `bash ${new URL('restore-db.sh', import.meta.url).pathname} /var/lib/imp/db-copies/imp-1.sqlite`,
+    restoreCommand: `IMP_HOST_ENV_FILE=${join(directory, 'imp-host.env')} bash ${new URL('restore-db.sh', import.meta.url).pathname} /var/lib/imp/db-copies/imp-1.sqlite`,
   };
 }
 
@@ -2076,7 +2076,7 @@ test('it sleeps each awake imp with imp in a host image from before the CLI was 
   ]);
 });
 
-test('it copies the database once the imps sleep and before the restart, and tells how to put the copy back and what that loses', () => {
+test('it copies the database once the imps sleep and before the restart, and tells what a rollback to the copy loses', () => {
   const ctx = setupTest();
 
   createStubBin(ctx.directoryPath, 'podman', {
@@ -2120,8 +2120,8 @@ test('it copies the database once the imps sleep and before the restart, and tel
 
   expect(result.stdout.toString()).toInclude(
     'upgrade: copied the database to /var/lib/imp/db-copies/imp-1.sqlite\n' +
-      `upgrade: an older impd refuses a database that a newer one migrated. To put the copy back: ${ctx.restoreCommand}\n` +
-      'upgrade: putting the copy back loses every change to imps and access since. What was removed since stays removed, even where the copy still lists it\n',
+      'upgrade: an older impd refuses a database that a newer one migrated, so a rollback puts this copy back. That loses every change to imps and access since. What was removed since stays removed, even where the copy still lists it\n' +
+      'upgrade: the copy is no way back once an imp in it has moved to another host, and may be none after 7 days\n',
   );
 });
 
