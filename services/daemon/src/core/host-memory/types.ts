@@ -5,6 +5,32 @@ import type { AdmissionRequest } from './memory-admission';
 import type { Shortfall } from './pick-shortfall';
 import type { ProtectedImp } from './ram-budget-error';
 
+// the RAM the budget keeps for the imps whose names match a pattern
+export interface PriorityRam {
+  readonly mib: number;
+  readonly patterns: readonly string[];
+
+  // the part of mib kept in the budget less the huge page pool; unset keeps all of mib there too
+  readonly ordinaryMib?: number;
+}
+
+export interface HostMemoryConfig {
+  readonly ramBudgetMib: number;
+  readonly priorityRam: PriorityRam | null;
+
+  // how long an elastic guest could give back a step before impd unplugs it
+  readonly memoryShrinkAfterMs: number;
+
+  // the swap-in rate, in MiB a second, above which an elastic guest grows a step; 0 turns it off
+  readonly memorySwapInMibPerS: number;
+
+  // an elastic imp's cold boot asks the host for transparent huge pages
+  readonly isElasticTransparentHugePages: boolean;
+
+  // an elastic imp's cold boot takes the 2 MiB pool
+  readonly isElasticPoolPages: boolean;
+}
+
 export interface AwakeImp {
   readonly id: string;
   readonly name: string;

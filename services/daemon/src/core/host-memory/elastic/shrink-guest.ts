@@ -1,6 +1,6 @@
-import { getSpareTotalMib, toWholeBlocks } from '../../../vm/runtime';
 import type { GuestMemory, MemoryHotplug } from '../../drivers/vm/types';
 import type { VmHandle } from '../../drivers/vm/vm-handle';
+import { getSpareTotalMib, toWholeBlocks } from './resolve-max-memory-mib';
 import { findSwappedMib } from './swap-activity';
 
 const POLL_MS = 100;

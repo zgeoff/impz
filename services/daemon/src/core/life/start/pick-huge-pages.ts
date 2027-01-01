@@ -1,5 +1,6 @@
 import type { VmConfig } from '../../../vm/vm-config';
 import type { HugePages } from '../../drivers/vm/types';
+import type { HostMemoryConfig } from '../../host-memory/types';
 
 interface PageShape {
   readonly memoryMib: number;
@@ -55,7 +56,8 @@ export function pickColdPages(settings: Readonly<PageSettings>, imp: Readonly<Pa
 // so the host's own kernel decides whether the setting takes effect.
 export function readPageSettings(
   context: Readonly<{
-    config: Pick<VmConfig, 'hugePages' | 'isElasticTransparentHugePages' | 'isElasticPoolPages'>;
+    config: Pick<VmConfig, 'hugePages'> &
+      Pick<HostMemoryConfig, 'isElasticTransparentHugePages' | 'isElasticPoolPages'>;
     probeTransparentHugePages: () => boolean;
   }>,
 ): PageSettings {

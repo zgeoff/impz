@@ -1,16 +1,9 @@
 import { ImpdError } from '../../../platform/errors/impd-error';
+import { BLOCK_MIB } from '../../drivers/vm/get-region-mib';
 
 // Movable memory cannot hold the kernel's own allocations, so a guest that is mostly hot-plugged
 // memory runs out of kernel memory first.
 export const MAX_GROWTH_FACTOR = 4;
-
-// Firecracker's virtio-mem device sizes its region in whole slots, and plugs or unplugs whole blocks.
-export const SLOT_MIB = 128;
-export const BLOCK_MIB = 2;
-
-// The kernel onlines hot-plugged memory as movable with this argument, so an unplug can migrate
-// pages away.
-export const ONLINE_MOVABLE_ARG = 'memhp_default_state=online_movable';
 export const GROW_STEP_MIB = 256;
 
 // The balloon statistics lag up to 1 s and a tick is 500 ms, so this margin covers a burst of about
@@ -21,12 +14,6 @@ const LOW_FRACTION = 0.15;
 // The guest kernel pays 64 bytes of base memory per 4 KiB page of plugged memory. Measured, 3 GiB
 // plugged cost 48 MiB, and an unplugged region nothing.
 const STRUCT_PAGE_MIB_PER_GIB = 16;
-
-export function getRegionMib(memoryMib: number, maxMemoryMib: number): number {
-  const growth = maxMemoryMib - memoryMib;
-
-  return growth <= 0 ? 0 : Math.ceil(growth / SLOT_MIB) * SLOT_MIB;
-}
 
 export function getLowMib(totalMib: number): number {
   return Math.max(LOW_FLOOR_MIB, totalMib * LOW_FRACTION);

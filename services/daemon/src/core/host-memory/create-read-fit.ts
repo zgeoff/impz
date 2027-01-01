@@ -1,5 +1,4 @@
 import type { HostResources } from '../../vm/host/host-resources';
-import type { PriorityRam } from '../../vm/vm-config';
 import type { StartAdmission } from './build-start-admission';
 import type { UsageTotals } from './build-usage-totals';
 import type { PoolClaims } from './create-pool-claims';
@@ -7,7 +6,7 @@ import type { AdmissionRequest } from './memory-admission';
 import { pickMemoryFit } from './pick-memory-fit';
 import type { HostUsageInput } from './pick-memory-fit';
 import type { MemoryDeps } from './ram-governor';
-import type { AwakeImp, FitRequest, MemoryFit } from './types';
+import type { AwakeImp, FitRequest, MemoryFit, PriorityRam } from './types';
 
 interface ReadFitDeps extends Pick<MemoryDeps, 'now' | 'isBusy' | 'host'> {
   readonly claims: Pick<PoolClaims<AwakeImp>, 'checkHugePool'>;

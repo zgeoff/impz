@@ -1,29 +1,18 @@
 import { match } from 'ts-pattern';
 import { openAttachStream, openExecStream } from './exec-stream';
 import type { AgentExecRequest, ConnectedExecStream } from './exec-stream';
-import type { AgentStreamStart, StreamGuest, StreamOptions } from './types';
-import { withColdBoots } from './with-cold-boots';
+import type { AgentStreamStart, StreamGuest } from './types';
 import { withConnectFailure } from './with-connect-failure';
 
 export function openAgentStream(
   guest: StreamGuest,
   start: AgentStreamStart,
-  options: StreamOptions,
+  signal: AbortSignal | undefined,
 ): Promise<ConnectedExecStream> {
-  const readBoots = () => options.readColdBoots(guest.id);
-
   return match(start)
-    .with({ kind: 'exec' }, (exec) => {
-      const opening = openExec(guest, exec.request, options.signal);
-      const isSession = exec.request.session !== undefined && exec.request.outer !== true;
-
-      return isSession ? withColdBoots(opening, readBoots) : opening;
-    })
+    .with({ kind: 'exec' }, (exec) => openExec(guest, exec.request, signal))
     .with({ kind: 'attach' }, (attach) =>
-      withColdBoots(
-        openAttachStream(guest.dial, attach.request, undefined, options.signal),
-        readBoots,
-      ),
+      openAttachStream(guest.dial, attach.request, undefined, signal),
     )
     .exhaustive();
 }

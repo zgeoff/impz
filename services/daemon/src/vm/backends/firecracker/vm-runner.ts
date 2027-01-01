@@ -1,6 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
+import { BLOCK_MIB, SLOT_MIB, getRegionMib } from '../../../core/drivers/vm/get-region-mib';
 import type {
   BootConfig,
   FinishedWake,
@@ -42,7 +43,6 @@ import type { GroupRecord } from './group-record';
 import { makeMemoryCheck } from './make-memory-check';
 import { readDirtyTracking } from './read-dirty-tracking';
 import { recoverLaunch } from './recover-launch';
-import { BLOCK_MIB, SLOT_MIB, getRegionMib } from './resolve-max-memory-mib';
 import { resumeGroup } from './resume-group';
 import { sendIdentityToGuest } from './send-identity-to-guest';
 import { setupMemoryFiles } from './setup-memory-files';

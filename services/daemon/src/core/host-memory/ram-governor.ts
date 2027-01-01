@@ -4,7 +4,6 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { HostResources } from '../../vm/host/host-resources';
-import type { PriorityRam } from '../../vm/vm-config';
 import type { Refused } from '../tables/refused';
 import { buildBudgets, buildGuestBudgets } from './build-budgets';
 import type { Budgets } from './build-budgets';
@@ -32,7 +31,7 @@ import { probeHugePoolRoom } from './probe-huge-pool-room';
 import { buildNeededMib } from './ram-budget-error';
 import { readUsageSample } from './read-usage-sample';
 import type { FoundCharge } from './read-vm-inventory';
-import type { AwakeImp, FitRequest, MemoryFit, RamUsage } from './types';
+import type { AwakeImp, FitRequest, MemoryFit, PriorityRam, RamUsage } from './types';
 
 export const ENFORCE_INTERVAL_MS = 5000;
 export const ENFORCE_TRIGGER = 'RAM over budget';

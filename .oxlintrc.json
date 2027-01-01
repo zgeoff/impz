@@ -313,10 +313,11 @@
             "services/daemon/src/core/files/artifacts/**",
             "services/daemon/src/core/files/{build-sleep-tag,create-storage-gc,disk-budget,disk-usage-cache,is-usage-change,read-live-storage,trim-imp-logs}.{test.,}ts"
           ],
-          // what the saved files take from the VM's folders: the storage contract and its names
+          // what the saved files take: the files contract, the storage contract and its names
           "daemon-files-dependencies": [
+            "services/daemon/src/core/files/types.ts",
             "services/daemon/src/vm/files/write-regular-file.ts",
-            "services/daemon/src/vm/storage/{build-staged-artifact-id,constants,disk-full-error,is-delta-part,kept-secret-files,parse-storage-key,print-sweep,storage-backend,to-stage-key,types,vm-paths}.ts"
+            "services/daemon/src/vm/storage/{build-staged-artifact-id,constants,disk-full-error,is-delta-part,parse-storage-key,print-sweep,storage-backend,to-stage-key,types,vm-paths}.ts"
           ],
           // the saved-file store and its rows, which the layers above the core call
           "daemon-artifacts": ["services/daemon/src/core/files/artifacts/**"],
@@ -346,6 +347,10 @@
           // what a sleep and the imps read of each elastic guest
           "daemon-elastic-memory-readings": [
             "services/daemon/src/core/host-memory/elastic/{plugged-sizes,swap-activity}.ts"
+          ],
+          // the memory settings that a host's config holds, and the limits on what an imp may ask for
+          "daemon-memory-settings": [
+            "services/daemon/src/core/host-memory/{types,elastic/resolve-max-memory-mib}.ts"
           ],
           "daemon-elastic-memory-shrink": [
             "services/daemon/src/core/host-memory/elastic/shrink-guest.ts"
@@ -444,7 +449,7 @@
           "daemon-start-dependencies": [
             "services/daemon/src/core/host-memory/build-uffd-device-error.ts",
             "services/daemon/src/core/host-memory/memory-admission.ts",
-            "services/daemon/src/core/host-memory/ram-budget-error.ts",
+            "services/daemon/src/core/host-memory/{ram-budget-error,types}.ts",
             "services/daemon/src/host-net/leases/{pick-cold-boot-link,pick-cold-boot-setup,pick-guest-nic,pick-template-setup,types}.ts",
             "services/daemon/src/host-net/net/derive-slot-address.ts",
             "services/daemon/src/vm/{vm-config,host/host-resources}.ts",
@@ -570,8 +575,7 @@
           "daemon-secret-inputs": [
             "services/daemon/src/platform/db/{open-database,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/process/{build-backoff-ms,get-impd-logger,keyed-mutex,single-flight,ticker,write-file-durably}.ts",
-            "services/daemon/src/vm/storage/kept-secret-files.ts"
+            "services/daemon/src/platform/process/{build-backoff-ms,get-impd-logger,keyed-mutex,single-flight,ticker,write-file-durably}.ts"
           ],
           "daemon-network-policy": ["services/daemon/src/services/network-policy/**"],
           "daemon-network-policy-entries": [
@@ -1482,6 +1486,7 @@
               "daemon-core-restore",
               "daemon-core-saved-memory",
               "daemon-elastic-memory-readings",
+              "daemon-memory-settings",
               "daemon-capture-contract",
               "daemon-file-hold-contract",
               "daemon-turn-commit",

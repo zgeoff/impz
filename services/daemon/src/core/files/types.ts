@@ -120,6 +120,20 @@ export interface Files {
   readonly readDiskUse: () => Promise<HostDiskUse>;
 }
 
+interface KeptSecretDirectory {
+  readonly name: string;
+  readonly path: string;
+  readonly bytes: number;
+
+  readonly createdAt: Date | null;
+  readonly files: readonly string[];
+}
+
+export interface KeptSecretFiles {
+  readonly listKept: () => KeptSecretDirectory[];
+  readonly removeKept: (name: string) => void;
+}
+
 interface StoredFilePaths {
   readonly key: string;
   readonly hasMemory: boolean;

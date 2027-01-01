@@ -1,6 +1,8 @@
 import { join } from 'node:path';
 import { IdentityIssuerSchema, ImpPatternSchema } from '@impz/api';
 import * as z from 'zod';
+import { MAX_GROWTH_FACTOR } from './core/host-memory/elastic/resolve-max-memory-mib';
+import type { PriorityRam } from './core/host-memory/types';
 import { loadBackupConfig } from './features/backups/backup-config';
 import {
   HttpsEnvSchema,
@@ -46,8 +48,7 @@ import { readHostGuestArch } from './platform/arch/read-host-guest-arch';
 import { MovesEnvSchema, readMovesConfig } from './read-moves-config';
 import type { MovesConfig } from './read-moves-config';
 import { parseTailnetRules } from './services/access/auth/parse-tailnet-rules';
-import { MAX_GROWTH_FACTOR } from './vm/runtime';
-import type { KsmConfig, PriorityRam } from './vm/vm-config';
+import type { KsmConfig } from './vm/vm-config';
 
 const PortSchema = z.coerce.number().pipe(z.int().min(1).max(65_535));
 

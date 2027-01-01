@@ -1,8 +1,8 @@
 import type { ColdBoot } from '@impz/api';
 import { isRecord } from '@zgeoff/std';
-import { AgentError } from './agent-connection';
-import type { ConnectedExecStream } from './exec-stream';
-import { isAgentError } from './is-agent-error';
+import { AgentError } from '../../vm/agent-client/agent-connection';
+import type { ConnectedExecStream } from '../../vm/agent-client/exec-stream';
+import { isAgentError } from '../../vm/agent-client/is-agent-error';
 
 // The agent knows the boots of its own guest alone, so impd adds the cold boots it has on record.
 export async function withColdBoots<Opened extends ConnectedExecStream | null>(

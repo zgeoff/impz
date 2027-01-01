@@ -3,20 +3,14 @@ import type { AgentDial } from '../../core/drivers/vm/types';
 import { openAttachStream, openCheckedAttachStream, openTapStream } from './exec-stream';
 import type { ConnectedExecStream } from './exec-stream';
 import { isAgentError } from './is-agent-error';
-import type { CheckedAttach, StreamGuest, StreamOptions } from './types';
-import { withColdBoots } from './with-cold-boots';
+import type { CheckedAttach, StreamGuest } from './types';
 
 export async function openCheckedAttach(
   guest: StreamGuest,
   attach: CheckedAttach,
-  options: StreamOptions,
+  signal: AbortSignal | undefined,
 ): Promise<ConnectedExecStream | null> {
-  // The guest replaces its viewer before STARTED, so all database reads finish first.
-  const coldBoots = await options.readColdBoots(guest.id);
-
-  const stream = await withColdBoots(openRun(guest.dial, attach, options.signal), () =>
-    Promise.resolve(coldBoots),
-  );
+  const stream = await openRun(guest.dial, attach, signal);
 
   const output = stream?.output;
 

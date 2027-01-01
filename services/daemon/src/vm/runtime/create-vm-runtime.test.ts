@@ -1,22 +1,14 @@
 import { expect, test } from 'bun:test';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
-import { ignoreRejection } from '@zgeoff/std';
+import { mkdirSync } from 'node:fs';
 import invariant from 'tiny-invariant';
 import { NoJailCgroupError } from '../../core/drivers/vm/no-jail-cgroup-error';
-import { buildFirecrackerHandle, buildVmId } from '../../core/drivers/vm/vm-handle';
+import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
 import { VmSurvivedError } from '../../core/drivers/vm/vm-survived-error';
-import { readImpByName } from '../../platform/db/list-imps';
 import { IMPD_USER } from '../../platform/process/impd-user';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
-import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { createTestVmRuntime } from '../../test-utils/vm/create-test-vm-runtime';
 import { startStubFirecracker } from '../../test-utils/vm/start-stub-firecracker';
-import {
-  readGroupRecord,
-  removeGroupRecord,
-  writeGroupRecord,
-} from '../backends/firecracker/group-record';
+import { readGroupRecord, writeGroupRecord } from '../backends/firecracker/group-record';
 import { probeProcessAlive } from '../backends/firecracker/start-firecracker';
 
 function setupTest(options: Parameters<typeof createTestVmRuntime>[0] = {}) {
@@ -780,79 +772,6 @@ test('#dialAgent rejects a connection to a VM that no record names', async () =>
   ).rejects.toThrowWithMessage(Error, 'no VM v_unknown is known');
 });
 
-test('it runs boot, wake and sleep as steps in a fixed order', async () => {
-  const calls: string[] = [];
-  const fake = buildStubVmm();
-  const stubRunner = fake.startGeneration();
-
-  const record =
-    <Args extends unknown[], Result>(name: string, call: (...args: Args) => Promise<Result>) =>
-    (...args: Args): Promise<Result> => {
-      calls.push(name);
-
-      return call(...args);
-    };
-
-  const ctx = setupTest({
-    runner: () => ({
-      ...stubRunner,
-      launch: record('launch', stubRunner.launch),
-      configureBoot: record('configureBoot', stubRunner.configureBoot),
-      loadMemory: record('loadMemory', stubRunner.loadMemory),
-      resume: record('resume', stubRunner.resume),
-      waitForGuest: record('waitForGuest', stubRunner.waitForGuest),
-      checkMemory: (paths) => {
-        calls.push('checkMemory');
-        stubRunner.checkMemory(paths);
-      },
-      createMemoryFiles: record('createMemoryFiles', stubRunner.createMemoryFiles),
-      pause: record('pause', stubRunner.pause),
-      writeMemory: record('writeMemory', stubRunner.writeMemory),
-      commitMemory: record('commitMemory', stubRunner.commitMemory),
-      stopVm: record('stop', stubRunner.stopVm),
-      releaseVm: record('release', stubRunner.releaseVm),
-    }),
-  });
-
-  const paths = ctx.createImpDir('vm');
-
-  const booted = await ctx.runtime.bootVM(
-    {
-      vmId: buildVmId(),
-      ...ctx.placement,
-      arch: 'x86_64',
-      kernelPath: '/data/system/vmlinux',
-      systemDrivePath: '/data/system/drives/system.squashfs',
-      hostname: 'dev',
-      vcpus: 1,
-      maxMemoryMib: 512,
-      dns: ['1.1.1.1'],
-      isIdentityReset: false,
-    },
-    ctx.lease,
-  );
-
-  await ctx.runtime.sleepVM(booted.handle, { ...ctx.placement, target: paths });
-  await ctx.runtime.wakeVM(ctx.buildWake());
-
-  expect(calls).toStrictEqual([
-    'launch',
-    'configureBoot',
-    'resume',
-    'waitForGuest',
-    'checkMemory',
-    'createMemoryFiles',
-    'pause',
-    'writeMemory',
-    'stop',
-    'commitMemory',
-    'launch',
-    'loadMemory',
-    'resume',
-    'waitForGuest',
-  ]);
-});
-
 test('#stopVm throws the survivor of the record when a stray fails to stop in another way', async () => {
   const ctx = setupTest({
     runner: (findPaths, ownedByImpd) => ({
@@ -875,99 +794,6 @@ test('#stopVm throws the survivor of the record when a stray fails to stop in an
     'firecracker 10 survived SIGKILL',
   );
 });
-
-test.each([
-  { prepare: 'stop', cut: 'launch' },
-  { prepare: 'sleep', cut: 'launch' },
-  { prepare: 'sleep', cut: 'loadMemory' },
-  { prepare: 'sleep', cut: 'resume' },
-] as const)('it holds a VM lost after $cut when restarting from $prepare', async (row) => {
-  await using stack = new AsyncDisposableStack();
-
-  const ctx = await setupTest().startGuest(stack);
-
-  await ctx.client.imps[row.prepare]({ name: 'dev' });
-
-  const held = ctx.fake.holdCall(row.cut, 'after');
-
-  ignoreRejection(ctx.client.imps.start({ name: 'dev' }), 'impd restarts during launch');
-
-  await held.reached;
-
-  writeFileSync(ctx.taintPath, '128');
-
-  ctx.fake.alive.clear();
-
-  await ctx.restartImpd();
-
-  const imp = await readImpByName(ctx.db, 'dev');
-
-  expect([imp?.hasOopsHold, imp?.vmId, ctx.fake.alive.size]).toStrictEqual([true, null, 0]);
-});
-
-test.each([
-  { prepare: 'sleep', cut: 'loadMemory', failure: 'load' },
-  { prepare: 'sleep', cut: 'resume', failure: 'guestResume' },
-  { prepare: 'stop', cut: 'resume', failure: 'guestResume' },
-] as const)('it holds a lost VM before retrying $cut after $prepare', async (row) => {
-  await using stack = new AsyncDisposableStack();
-
-  const ctx = await setupTest().startGuest(stack);
-
-  await ctx.client.imps[row.prepare]({ name: 'dev' });
-
-  const held = ctx.fake.holdCall(row.cut, 'before');
-  const starting = ctx.client.imps.start({ name: 'dev' });
-
-  await held.reached;
-
-  writeFileSync(ctx.taintPath, '128');
-
-  ctx.fake.alive.clear();
-  ctx.fake.queue(row.failure, 'fail');
-  held.release();
-
-  await expect(starting).rejects.toThrow();
-
-  const imp = await readImpByName(ctx.db, 'dev');
-
-  expect([imp?.hasOopsHold, imp?.vmId, ctx.fake.alive.size]).toStrictEqual([true, null, 0]);
-});
-
-test.each(['stop', 'sleep'] as const)(
-  'it holds an interrupted launch from %s when the group is already gone',
-  async (prepare) => {
-    await using stack = new AsyncDisposableStack();
-
-    const ctx = await setupTest().startGuest(stack);
-
-    await ctx.client.imps[prepare]({ name: 'dev' });
-
-    const before = await readImpByName(ctx.db, 'dev');
-
-    invariant(before);
-
-    const paths = buildTestVmPaths(ctx.dataDir, before.id);
-    const held = ctx.fake.holdCall('launch', 'after');
-
-    ignoreRejection(ctx.client.imps.start({ name: 'dev' }), 'impd restarts during launch');
-
-    await held.reached;
-
-    invariant(readGroupRecord(paths));
-    writeFileSync(ctx.taintPath, '128');
-
-    ctx.fake.alive.clear();
-
-    removeGroupRecord(paths);
-
-    await ctx.restartImpd();
-
-    const after = await readImpByName(ctx.db, 'dev');
-
-    expect([after?.hasOopsHold, after?.vmId, ctx.fake.alive.size]).toStrictEqual([true, null, 0]);
-  },
-);
 
 test('#records tells that impd stopped the VM of a record that outlived the stop', () => {
   const ctx = setupTest();

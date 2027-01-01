@@ -1,9 +1,10 @@
 import type { OutdatedPart } from '@impz/api';
+import { collectOutdatedParts } from '../../core/life/boot/collect-outdated-parts';
 import type { Fallback } from '../../core/life/load/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readColdBootReason } from '../../vm/runtime';
 import type { SnapshotMeta } from '../../vm/sleep/snapshot-meta';
-import { collectOutdatedParts, readBootIdentity } from '../../vm/sleep/vm-identity';
+import { readBootIdentity } from '../../vm/sleep/vm-identity';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 
