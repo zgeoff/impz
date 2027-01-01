@@ -10,7 +10,6 @@ import type { FilesID, Trx } from '../../core/tables/types';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
-import { writeImageName } from '../../platform/db/write-image-name';
 import { buildConflictError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -24,6 +23,7 @@ import {
   updateImageUse,
 } from './storage/create-image';
 import { listNamelessImages } from './storage/list-nameless-images';
+import { writeImageName } from './storage/write-image-name';
 import type { ImageHolds, SavedImage } from './types';
 
 interface ImagesHostPartDeps {

@@ -534,6 +534,9 @@
           "daemon-image-record": [
             "services/daemon/src/services/images/storage/{create-image,image-record,read-image-in-use}.ts"
           ],
+          "daemon-image-name-write": [
+            "services/daemon/src/services/images/storage/write-image-name.ts"
+          ],
           "daemon-images-entry": ["services/daemon/src/services/images/create-images.ts"],
           "daemon-image-disks": [
             "services/daemon/src/services/images/derive-image-name.ts",
@@ -559,7 +562,7 @@
           "daemon-image-inputs": [
             "services/daemon/src/core/claims/{check-stored-claim,imp-claim-error}.ts",
             "services/daemon/src/core/create/{to-create-params,types}.ts",
-            "services/daemon/src/platform/db/{list-imps,open-database,remove-image-name,to-imp-claim,types,with-imp-transaction,write-image-name}.ts",
+            "services/daemon/src/platform/db/{list-imps,open-database,to-imp-claim,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/arch/{read-host-guest-arch,require-guest-arch}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{build-exit-error,command-runner,get-impd-logger,run-checked,single-flight,start-real-timer,start-timer,types}.ts",
@@ -1873,6 +1876,7 @@
               "daemon-access-entries",
               "daemon-enforcement-contract",
               "daemon-grant-formats",
+              "daemon-image-name-write",
               "daemon-image-record",
               "daemon-images-contract",
               "daemon-network-policy-entries",
@@ -2037,6 +2041,7 @@
               "daemon-backups",
               "daemon-checkpoint-record",
               "daemon-credential-gone-error",
+              "daemon-image-name-write",
               "daemon-image-record",
               "daemon-public-exposure-test-utils",
               "daemon-secret-storage"
@@ -2680,8 +2685,6 @@
         "services/daemon/src/platform/db/migrations/**",
         // the exceptions, by the part that takes each: delete a name with its move. services/access
         "services/daemon/src/platform/caller/types.ts",
-        // services/images
-        "services/daemon/src/platform/db/{drop-unnamed-image-pins,remove-image-name,write-image-name}.ts",
         // services/secrets-and-grants
         "services/daemon/src/platform/secrets/scoped-grant-schema.ts",
         // core/files

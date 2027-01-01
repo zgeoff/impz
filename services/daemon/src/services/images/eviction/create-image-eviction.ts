@@ -1,9 +1,9 @@
 import { formatBytes, getErrorMessage } from '@impz/shared';
-import { removeImageName } from '../../../platform/db/remove-image-name';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { FALLBACK_DEFAULT_IMAGE } from '../constants';
 import { listEvictableImages } from '../storage/list-evictable-images';
+import { removeImageName } from '../storage/remove-image-name';
 import { updateImpImageUse } from '../storage/update-imp-image-use';
 import type { DiskRoom, EvictableImage, EvictionMarks, ImagesDeps } from '../types';
 import { isOverHighMark } from './is-over-high-mark';

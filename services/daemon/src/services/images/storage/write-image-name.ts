@@ -1,5 +1,5 @@
+import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { dropUnnamedImagePins } from './drop-unnamed-image-pins';
-import type { ImpTransaction } from './with-imp-transaction';
 
 interface ImageNameDetail {
   // null keeps the name's ref, or takes the files' own for a new name

@@ -1,6 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
 import type { ImpQueries } from '../../platform/db/open-database';
-import { removeImageName } from '../../platform/db/remove-image-name';
 import type { LiveGuard } from '../../platform/db/types';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import {
@@ -21,6 +20,7 @@ import type { ImageRecord } from './storage/image-record';
 import { listImageAliases } from './storage/list-image-aliases';
 import { readImageByAlias } from './storage/read-image-by-alias';
 import { removeImageAlias } from './storage/remove-image-alias';
+import { removeImageName } from './storage/remove-image-name';
 import { updateAliasedImageUse } from './storage/update-aliased-image-use';
 import { updateImageAlias } from './storage/update-image-alias';
 import { updateImagePin } from './storage/update-image-pin';
