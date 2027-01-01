@@ -1625,6 +1625,7 @@ test("it installs this host's certificate in a granted guest that arrives with i
 
   const ctx = await setupMoveHosts({
     isShared: true,
+    isGrantsKept: true,
     target: {
       installBundle: (vsockPath) => {
         installs.push(vsockPath);
@@ -1638,27 +1639,45 @@ test("it installs this host's certificate in a granted guest that arrives with i
 
   const imp = await createReadyImp(ctx.source.client, { name: 'dev', image: 'ubuntu' });
 
+  const secret = { name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' } as const;
+
+  await ctx.source.client.secrets.add(secret);
+  await ctx.target.client.secrets.add(secret);
+  await ctx.source.client.grants.add({ name: 'dev', secret: 'gh' });
+
+  // the wake installs the certificate of the source
   await ctx.source.client.imps.sleep({ name: 'dev' });
+  await ctx.source.client.imps.wake({ name: 'dev' });
+  await ctx.source.client.imps.sleep({ name: 'dev' });
+
+  const onSource = await listInstalledCertificates(ctx.source.db);
+
   await ctx.runMove('dev');
 
-  await ctx.target.client.secrets.add({
-    name: 'gh',
-    kind: 'github',
-    value: 'ghp_SECRETVALUE0123456789',
-  });
+  const onArrival = await listInstalledCertificates(ctx.target.db);
 
-  await ctx.target.client.grants.add({ name: 'dev', secret: 'gh' });
   await ctx.target.client.imps.wake({ name: 'dev' });
 
+  const onTarget = await listInstalledCertificates(ctx.target.db);
   const boots = await listColdBoots(ctx.target.db, imp.id);
-  const certificates = await listInstalledCertificates(ctx.target.db);
 
-  expect({ boots, installs: installs.length, certificates }).toStrictEqual({
-    boots: [],
+  const row = {
+    impID: toTagged<ImpID>(imp.id),
+    certificate: expect.stringContaining('BEGIN CERTIFICATE'),
+  };
+
+  expect({
+    onSource,
+    onArrival,
+    onTarget,
+    installs: installs.length,
+    boots,
+  }).toStrictEqual({
+    onSource: [row],
+    onArrival: [],
+    onTarget: [row],
     installs: 1,
-    certificates: [
-      { impID: toTagged<ImpID>(imp.id), certificate: expect.stringContaining('BEGIN CERTIFICATE') },
-    ],
+    boots: [],
   });
 });
 
