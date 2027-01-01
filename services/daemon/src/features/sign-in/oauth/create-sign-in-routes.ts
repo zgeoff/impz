@@ -4,22 +4,29 @@ import type { MCPAuth, Requester } from '@zgeoff/mcp-auth';
 import { createMCPHTTPApp } from '@zgeoff/mcp-auth/elysia';
 import { Elysia, NotFound } from 'elysia';
 import type { HttpRoute, RequestFacts } from '../../../api/types';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { Log } from '../../../core/tables/types';
+import type { ImpdMcpAuth } from './create-impd-mcp-auth';
 import type { ImpLimits } from './imp-limits-schema';
-import { recordSecurityEvent } from './record-security-event';
+
+interface SignInRouteDeps {
+  readonly oauth: Pick<ImpdMcpAuth, 'server' | 'recordEvent'>;
+  readonly log: Log;
+}
 
 const UNKNOWN_REQUESTER: Requester = { socketAddress: null, connectingIP: null, userAgent: null };
 
 // The sign-in pages, the token calls and the metadata that an OAuth client reads. None without a
 // public address.
-export function createSignInRoutes(auth: MCPAuth<Scope, ImpLimits> | null): readonly HttpRoute[] {
+export function createSignInRoutes(deps: Readonly<SignInRouteDeps>): readonly HttpRoute[] {
+  const auth = deps.oauth.server;
+
   if (auth === null) {
     return [];
   }
 
   const requesters = new WeakMap<Request, Requester>();
 
-  const app = createOAuthApp(auth, (request) => requesters.get(request) ?? UNKNOWN_REQUESTER);
+  const app = createOAuthApp(deps, auth, (request) => requesters.get(request) ?? UNKNOWN_REQUESTER);
 
   const respond = (request: Request, from: RequestFacts): Promise<Response> => {
     requesters.set(request, {
@@ -54,6 +61,7 @@ export function createSignInRoutes(auth: MCPAuth<Scope, ImpLimits> | null): read
 const NO_OWN_PATHS = '/.impd-none';
 
 function createOAuthApp(
+  deps: Readonly<SignInRouteDeps>,
   auth: MCPAuth<Scope, ImpLimits>,
   readRequester: (request: Request) => Requester,
 ) {
@@ -62,7 +70,7 @@ function createOAuthApp(
     hosts: new Set([new URL(auth.issuer).host]),
     origins: new Set([auth.issuer]),
     readRequester,
-    security: { record: recordSecurityEvent },
+    security: { record: deps.oauth.recordEvent },
     mcp: { fetch: refuseMcp },
     besidePrefix: NO_OWN_PATHS,
   });
@@ -73,9 +81,7 @@ function createOAuthApp(
         return new Response('not found', { status: 404 });
       }
 
-      getImpdLogger('public').warning('public sign-in: {error}', {
-        error: getErrorMessage(context.error),
-      });
+      deps.log.warn('public sign-in: {error}', { error: getErrorMessage(context.error) });
 
       return new Response('internal error', { status: 500 });
     })

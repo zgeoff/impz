@@ -1,7 +1,6 @@
 import type { Scope } from '@impz/api';
 import type { Access } from '@zgeoff/mcp-auth';
 import type { Principal } from '../../../api/types';
-import { toLegacyGrants } from '../../../services/access/principal/to-legacy-grants';
 import { findTokenID } from '../find-token-id';
 import type { ImpLimits } from './imp-limits-schema';
 import { pickGrantScope } from './pick-grant-scope';
@@ -22,13 +21,14 @@ export function buildOAuthCaller(
   }
 
   const approverTokenId = approver === null ? null : findTokenID(approver);
+  const imps = access.limits.imps;
 
   return {
     id: { iss: `host:${hostId}`, sub: `grant:${access.grantID}` },
     kind: 'oauth',
     display: `${access.clientName}/${access.grantID}`,
     leaseDisplay: `${access.clientName} via ${approver === null ? 'passkey' : approver.leaseDisplay}`,
-    grants: toLegacyGrants({ scope: pickGrantScope(access.scopes), imps: access.limits.imps }),
+    grants: [{ scope: pickGrantScope(access.scopes), on: imps === null ? 'all' : { names: imps } }],
     grantable: approver?.grantable ?? [],
     imageRefPrefix: null,
     credentialId: access.grantID,

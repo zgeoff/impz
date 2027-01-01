@@ -680,15 +680,6 @@
             "services/daemon/src/platform/db/migrations/migration-046-move-grants-to-mcp-auth.test.ts",
             "services/daemon/src/api/public-listener.test.ts"
           ],
-          "daemon-sign-in-inputs": [
-            "services/daemon/src/services/access/principal/{to-legacy-grants,to-legacy-reach}.ts",
-            "services/daemon/src/platform/db/open-database.ts",
-            "services/daemon/src/platform/errors/impd-error.ts",
-            "services/daemon/src/platform/http/{is-allowed-origin,session-cookie}.ts",
-            "services/daemon/src/platform/process/get-impd-logger.ts",
-            "services/daemon/src/platform/secrets/{is-valid-signature,sign}.ts",
-            "services/daemon/src/services/access/auth/{revocations,token-store,types}.ts"
-          ],
           "daemon-wake-proxy": ["services/daemon/src/services/wake-proxy/**"],
           "daemon-wake-proxy-contract": ["services/daemon/src/services/wake-proxy/types.ts"],
           "daemon-wake-proxy-peers": ["services/daemon/src/services/wake-proxy/forwarded-peers.ts"],
@@ -1572,7 +1563,7 @@
               "services/daemon/src/features/checkpoints/**",
               "services/daemon/src/features/events-and-operations/**",
               "services/daemon/src/features/forks/**",
-              "services/daemon/src/features/sign-in/**",
+              "services/daemon/src/features/sign-in/**/{*.test,test-utils/*}.ts",
               "services/daemon/src/features/public-exposure/**",
               "services/daemon/src/features/credential-broker/**",
               "services/daemon/src/features/tailnet-names/**",
@@ -1600,13 +1591,6 @@
             "ignore": ["services/daemon/src/features/mcp/*.test.ts"],
             "allow": ["daemon-mcp", "daemon-route-contract"],
             "reason": "A tool calls the public API as its caller, and asks nothing of the core, a service or a feature. Call the published client, which create-parts.ts passes in."
-          },
-          {
-            "name": "daemon-sign-in-dependencies",
-            "from": ["daemon-sign-in"],
-            "ignore": ["**/*.test.ts", "**/test-utils/**"],
-            "allow": ["daemon-sign-in", "daemon-part-contracts", "daemon-sign-in-inputs"],
-            "reason": "Sign-in reads the token store, and opens the OAuth library on the database itself, until access and the core offer both."
           },
           {
             "name": "daemon-sign-in-opening",

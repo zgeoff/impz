@@ -24,6 +24,7 @@ export function buildStubSignInAccess(): SignInAccess {
       },
       server: null,
       removeExpired: refuseCall,
+      recordEvent: refuseCall,
     },
     dashboardSessions: { buildSession: refuseCall, readSessions: refuseCall },
   };

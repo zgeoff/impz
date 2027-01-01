@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { readRequestFacts } from '../../../api/read-request-facts';
+import { buildOAuthDeps } from '../../../impd/build-oauth-deps';
 import { createRevocations } from '../../../services/access/auth/revocations';
 import { loadTokenStore } from '../../../services/access/auth/token-store';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
@@ -25,8 +26,8 @@ async function setupTest() {
   });
 
   const oauth = await createImpdMcpAuth({
+    ...buildOAuthDeps(database.db),
     hostId: 'test',
-    db: database.db,
     tokens,
     revocations,
     config: { origin: 'https://imp.example', host: 'imp.example', port: 7171, serviceFiles: null },
@@ -74,7 +75,7 @@ test('it refuses a token whose grant went after the token was checked', async ()
   const grant = await seedOAuthGrant(ctx.server, { scope: 'read', imps: ['dev-*'] });
 
   const wayIn = createOAuthWayIn({
-    server: ctx.server,
+    ...ctx.oauth,
     readCaller: async (access) => {
       await ctx.oauth.admin.grants.revoke(grant.grantID);
 
@@ -131,10 +132,9 @@ test('it stands aside for a request with no authorization header, and logs that'
 test('it stands aside on an impd with no public address', async () => {
   const ctx = await setupTest();
 
-  const answer = await createOAuthWayIn({
-    server: null,
-    readCaller: ctx.oauth.readCaller,
-  }).authenticate(ctx.readFacts({ authorization: 'Bearer some-token' }));
+  const answer = await createOAuthWayIn({ ...ctx.oauth, server: null }).authenticate(
+    ctx.readFacts({ authorization: 'Bearer some-token' }),
+  );
 
   expect(answer).toStrictEqual({ kind: 'absent' });
 });

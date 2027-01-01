@@ -5,6 +5,7 @@ import { sql } from 'kysely';
 import invariant from 'tiny-invariant';
 import type { GrantableSecret } from '../../../api/types';
 import { createImpdMcpAuth } from '../../../features/sign-in/oauth/create-impd-mcp-auth';
+import { buildOAuthDeps } from '../../../impd/build-oauth-deps';
 import { createRevocations } from '../../../services/access/auth/revocations';
 import { loadTokenStore } from '../../../services/access/auth/token-store';
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
@@ -34,8 +35,8 @@ async function setupTest() {
     });
 
     const oauth = await createImpdMcpAuth({
+      ...buildOAuthDeps(db),
       hostId: 'test',
-      db,
       tokens,
       revocations,
       config: {

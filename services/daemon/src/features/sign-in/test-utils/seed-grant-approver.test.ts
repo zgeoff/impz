@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import invariant from 'tiny-invariant';
+import { buildOAuthDeps } from '../../../impd/build-oauth-deps';
 import { createRevocations } from '../../../services/access/auth/revocations';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { createImpdMcpAuth } from '../oauth/create-impd-mcp-auth';
@@ -10,8 +11,8 @@ test('it names another approver on the grant alone', async () => {
   const database = await createTestDatabase();
 
   const oauth = await createImpdMcpAuth({
+    ...buildOAuthDeps(database.db),
     hostId: 'test',
-    db: database.db,
     tokens: { findById: () => null },
     revocations: createRevocations(),
     config: { origin: 'https://imp.example', host: 'imp.example', port: 7171, serviceFiles: null },

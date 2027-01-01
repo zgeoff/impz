@@ -1,16 +1,17 @@
 import type { Handlers, OpenCall } from '../../../api/types';
 import { buildRefused } from '../../../core/tables/refused';
-import type { TokenStore } from '../../../services/access/auth/token-store';
 import { findTokenID } from '../find-token-id';
+import type { SessionCookieNames, Tokens } from '../types';
 import type { DashboardSessions } from './create-dashboard-sessions';
 import type { EndedSessions } from './create-ended-sessions';
 import { buildClearedSessionCookies, buildSessionCookie } from './session-cookie';
 import type { SessionCookie } from './session-cookie';
 
 interface SessionProcedureDeps {
-  readonly tokens: Pick<TokenStore, 'authenticate'>;
+  readonly tokens: Pick<Tokens, 'authenticate'>;
   readonly sessions: Pick<DashboardSessions, 'buildSession' | 'readSessions'>;
   readonly endedSessions: Pick<EndedSessions, 'end'>;
+  readonly cookieNames: SessionCookieNames;
 }
 
 type SessionProcedures = Pick<Handlers<'sign-in'>['auth'], 'login' | 'logout'>;
@@ -31,10 +32,9 @@ export function createSessionProcedures(deps: Readonly<SessionProcedureDeps>): S
         return Promise.resolve(buildRefused('UNAUTHORIZED', 'Unauthorized'));
       }
 
-      writeCookie(
-        call,
-        buildSessionCookie(deps.sessions.buildSession(tokenId), call.from.isSecure),
-      );
+      const session = deps.sessions.buildSession(tokenId);
+
+      writeCookie(call, buildSessionCookie(deps.cookieNames, session, call.from.isSecure));
 
       return Promise.resolve({});
     },
@@ -46,7 +46,7 @@ export function createSessionProcedures(deps: Readonly<SessionProcedureDeps>): S
       // The browser keeps its cookie when this fails, so the person can try again.
       await deps.endedSessions.end(deps.sessions.readSessions(call.from.sessionCookies));
 
-      for (const cookie of buildClearedSessionCookies(call.from.isSecure)) {
+      for (const cookie of buildClearedSessionCookies(deps.cookieNames, call.from.isSecure)) {
         writeCookie(call, cookie);
       }
 

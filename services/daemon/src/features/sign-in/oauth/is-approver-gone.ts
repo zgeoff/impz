@@ -1,10 +1,10 @@
 import type { GrantView } from '@zgeoff/mcp-auth';
-import type { TokenStore } from '../../../services/access/auth/token-store';
+import type { Tokens } from '../types';
 import { findApproverID } from './find-approver-id';
 
 export function isApproverGone(
   grant: Pick<GrantView, 'approvedBy'>,
-  tokens: Pick<TokenStore, 'findById'>,
+  tokens: Pick<Tokens, 'findById'>,
 ): boolean {
   const tokenID = findApproverID(grant.approvedBy);
 

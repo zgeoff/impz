@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import invariant from 'tiny-invariant';
+import { buildOAuthDeps } from '../../../impd/build-oauth-deps';
 import { createRevocations } from '../../../services/access/auth/revocations';
 import { loadTokenStore } from '../../../services/access/auth/token-store';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
@@ -34,8 +35,8 @@ async function setupTest() {
   });
 
   const oauth = await createImpdMcpAuth({
+    ...buildOAuthDeps(held.db),
     hostId: 'test',
-    db: held.db,
     tokens,
     revocations,
     config: { origin: 'https://imp.example', host: 'imp.example', port: 7171, serviceFiles: null },
@@ -67,8 +68,8 @@ async function setupTest() {
 
   const openServiceAuth = async (serviceFiles: ServiceFiles) => {
     const opened = await createImpdMcpAuth({
+      ...buildOAuthDeps(held.db),
       hostId: 'test',
-      db: held.db,
       tokens,
       revocations,
       config: { origin: 'https://imp.example', host: 'imp.example', port: 7171, serviceFiles },
@@ -241,8 +242,8 @@ test('it opens the admin calls alone when impd serves no public route', async ()
   const database = await createTestDatabase();
 
   const oauth = await createImpdMcpAuth({
+    ...buildOAuthDeps(database.db),
     hostId: 'test',
-    db: database.db,
     tokens: { findById: () => null },
     revocations: createRevocations(),
     config: null,

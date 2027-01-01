@@ -1,7 +1,6 @@
 import type { Scope } from '@impz/api';
 import type { Access } from '@zgeoff/mcp-auth';
 import type { Principal } from '../../../api/types';
-import { toLegacyGrants } from '../../../services/access/principal/to-legacy-grants';
 import type { ImpLimits } from './imp-limits-schema';
 import { pickGrantScope } from './pick-grant-scope';
 import type { ServiceClients } from './read-service-settings';
@@ -29,7 +28,7 @@ export function buildServiceCaller(
     kind: 'service',
     display: access.clientName,
     leaseDisplay: `${access.clientName} via client credentials`,
-    grants: toLegacyGrants({ scope: pickGrantScope(access.scopes), imps: entry.imps }),
+    grants: [{ scope: pickGrantScope(access.scopes), on: { names: entry.imps } }],
     grantable: [],
     imageRefPrefix: null,
     credentialId: access.clientName,
