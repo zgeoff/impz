@@ -138,7 +138,8 @@ async function setupTest() {
 
   const tunnelPorts = new Map([[443, realHost.port]]);
 
-  const clock = { nowMs: Date.UTC(2026, 0, 1) };
+  // curl checks the broker's certificates against the real time, so a fixed start would expire
+  const clock = { nowMs: Date.now() };
   const installedCa = join(dataDir, 'guest-bundle.pem');
 
   const harness = await startTestImpd(stack, {
