@@ -1,8 +1,8 @@
+import { sendOrClose } from '@impz/shared/sockets/send-or-close';
+import { sendUpstreamOrClose } from '@impz/shared/sockets/send-upstream-or-close';
+import { toSendableCloseCode } from '@impz/shared/sockets/to-sendable-close-code';
+import type { UpstreamSocket } from '@impz/shared/sockets/types';
 import type { ServerWebSocket, WebSocketHandler } from 'bun';
-import { sendOrClose } from '../../../platform/http/send-or-close';
-import { sendUpstreamOrClose } from '../../../platform/http/send-upstream-or-close';
-import { toSendableCloseCode } from '../../../platform/http/to-sendable-close-code';
-import type { UpstreamSocket } from '../../../platform/http/types';
 import type { ConnectionAudit } from './plan-upgrade';
 
 export interface RelayData {

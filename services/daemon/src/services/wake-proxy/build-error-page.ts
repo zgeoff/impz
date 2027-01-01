@@ -1,4 +1,4 @@
-import { renderHTML } from '../render-html';
+import { renderHTML } from './render-html';
 
 const STATUS_TITLES: Readonly<Record<number, string>> = {
   401: 'Sign in to this imp',

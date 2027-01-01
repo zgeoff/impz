@@ -233,6 +233,7 @@
       "dependencies": {
         "@zgeoff/std": "catalog:",
         "ipaddr.js": "catalog:",
+        "lru-cache": "catalog:",
       },
       "devDependencies": {
         "@bufbuild/protobuf": "catalog:",

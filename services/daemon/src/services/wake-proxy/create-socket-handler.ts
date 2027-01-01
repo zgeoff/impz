@@ -1,7 +1,7 @@
+import { sendOrClose } from '@impz/shared/sockets/send-or-close';
+import { sendUpstreamOrClose } from '@impz/shared/sockets/send-upstream-or-close';
+import { toSendableCloseCode } from '@impz/shared/sockets/to-sendable-close-code';
 import type { WebSocketHandler } from 'bun';
-import { sendOrClose } from '../../platform/http/send-or-close';
-import { sendUpstreamOrClose } from '../../platform/http/send-upstream-or-close';
-import { toSendableCloseCode } from '../../platform/http/to-sendable-close-code';
 import type { SocketData } from './types';
 
 export function createSocketHandler(maxQueueBytes?: number): WebSocketHandler<SocketData> {

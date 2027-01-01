@@ -2,7 +2,7 @@ import { formatHostLabel, formatImpRef } from '@impz/api';
 import type { FailedPort } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { createSemaphore } from '@impz/shared/limits/semaphore';
-import type { Logger } from '@logtape/logtape';
+import type { Log } from '../../core/tables/types';
 import type { Imp } from '../../core/write-imp/imp';
 import type { ProxyServer } from './types';
 
@@ -16,7 +16,7 @@ interface OwnPort {
 interface PortListenersDeps {
   readonly portOfSlot: (slot: number) => number;
   readonly startServer: (port: number, owner: OwnPort) => ProxyServer;
-  readonly logger: Pick<Logger, 'warning'>;
+  readonly log: Pick<Log, 'warn'>;
 }
 
 // The port that each imp has of its own. One queue runs the changes, so a close always ends before
@@ -52,7 +52,7 @@ export function createPortListeners(deps: PortListenersDeps) {
       const reason = getErrorMessage(error);
 
       if (failed.get(owner.id)?.slot !== owner.slot) {
-        deps.logger.warning('cannot listen on :{port} for {name}: {error}', {
+        deps.log.warn('cannot listen on :{port} for {name}: {error}', {
           port: String(port),
           name: owner.ref,
           error: reason,

@@ -1,6 +1,6 @@
+import type { UpstreamSocket } from '@impz/shared/sockets/types';
 import type { Server } from 'bun';
 import type { openUpstreamSocket } from '../../../platform/http/open-upstream-socket';
-import type { UpstreamSocket } from '../../../platform/http/types';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { buildGuestGoneAnswer } from './build-guest-gone-answer';
 import { planUpgrade } from './plan-upgrade';

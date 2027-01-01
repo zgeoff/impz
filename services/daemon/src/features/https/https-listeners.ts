@@ -5,7 +5,7 @@ import type { ProxyIngress, ProxyRoute } from '../../services/wake-proxy/types';
 import type { Certificate } from './acme/cert-store';
 import type { DomainNames, DomainRoute } from './parse-domain-host';
 import { parseDomainHost } from './parse-domain-host';
-import type { BuildErrorPage, HttpsInfo } from './types';
+import type { HttpsInfo } from './types';
 
 export interface HttpsListeners {
   readonly setCertificate: (certificate: Certificate) => void;
@@ -41,7 +41,6 @@ interface HttpsListenersOptions {
   readonly httpPort: number;
 
   readonly routing?: ListenerRouting;
-  readonly buildErrorPage: BuildErrorPage;
   readonly log: Log;
 }
 
@@ -52,7 +51,7 @@ interface AddressListeners {
 
 export function createHttpsListeners(options: HttpsListenersOptions): HttpsListeners {
   const domain = options.domain;
-  const buildErrorPage = options.buildErrorPage;
+  const buildErrorPage = options.proxy.buildErrorPage;
   const log = options.log;
   const names = { domain, apiHost: options.apiHost };
   const ports = { https: options.httpsPort, http: options.httpPort };

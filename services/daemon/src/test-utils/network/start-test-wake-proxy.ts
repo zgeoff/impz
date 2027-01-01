@@ -9,10 +9,10 @@ type Assembly = Parameters<typeof buildWakeProxyAssembly>;
 
 type WakeProxyDeps = Parameters<typeof createWakeProxy>[0];
 
-interface TestWakeProxyOptions extends Omit<
-  WakeProxyDeps,
-  'settings' | 'imps' | 'readTailnetHost'
+interface TestWakeProxyOptions extends Partial<
+  Omit<WakeProxyDeps, 'settings' | 'imps' | 'peers' | 'readTailnetHost'>
 > {
+  readonly peers: WakeProxyDeps['peers'];
   readonly config: Assembly[0];
   readonly db: ImpDatabase;
   readonly imps: Pick<Assembly[1], 'openGuest'>;

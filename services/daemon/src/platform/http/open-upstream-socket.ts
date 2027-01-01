@@ -1,6 +1,6 @@
+import type { UpstreamSocket } from '@impz/shared/sockets/types';
 import invariant from 'tiny-invariant';
 import type { StartTimer } from '../process/start-timer';
-import type { UpstreamSocket } from './types';
 
 interface OpenOptions {
   readonly timeoutMs: number;

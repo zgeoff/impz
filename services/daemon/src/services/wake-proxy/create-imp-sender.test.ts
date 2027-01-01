@@ -1,5 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { setImmediate } from 'node:timers/promises';
+import { buildRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
 import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
 import { buildMockImpRoute } from '../../test-utils/network/build-mock-imp-route';
 import { createConnections } from './create-connections';
@@ -20,7 +22,7 @@ function setupTest() {
 
   const end = mock(() => {});
   const guest = { imp, wokeMs: 10, end };
-  const openGuest = mock<() => Promise<OpenedGuest>>(() => Promise.resolve(guest));
+  const openGuest = mock<() => Promise<OpenedGuest | Refused>>(() => Promise.resolve(guest));
   const waitForPort = mock(() => Promise.resolve(true));
   const readImp = mock(() => Promise.resolve(imp));
   const release = mock(() => {});
@@ -33,7 +35,7 @@ function setupTest() {
     imps: { openGuest, readImp },
     waitForPort,
     addConnection: connections.addConnection,
-    logger: { warning: mock() },
+    log: { info: () => {}, warn: () => {} },
   });
 
   return {
@@ -74,6 +76,25 @@ test('it releases a public request whose wake throws', async () => {
     releases: 1,
     forwards: 0,
   });
+});
+
+test.each([
+  [buildRefused('NOT_FOUND', 'no imp named orchard'), { status: 404, retryAfter: null }],
+  [buildRefused('MOVING', 'it moves', { retryAfterS: 4 }), { status: 503, retryAfter: '4' }],
+  [buildRefused('BUSY', 'work holds it'), { status: 503, retryAfter: '30' }],
+])('it answers a wake refused with %o and releases the request', async (refusal, answer) => {
+  const ctx = setupTest();
+
+  ctx.openGuest.mockResolvedValueOnce(refusal);
+
+  const response = await ctx.send(ctx.request, ctx.route, ctx.forward);
+
+  expect({
+    status: response?.status,
+    retryAfter: response?.headers.get('retry-after'),
+    releases: ctx.release.mock.calls.length,
+    forwards: ctx.forward.mock.calls.length,
+  }).toStrictEqual({ ...answer, releases: 1, forwards: 0 });
 });
 
 test('it releases the request on disconnect during wake and ends the use when the wake returns', async () => {

@@ -1597,13 +1597,13 @@ test('it warns through its logger, naming the imp, when the imp’s server close
   await ctx.createTestImage('ubuntu');
 
   const upstream = startStubCutStream(ctx.stack, 'data: first\n\n');
-  const warning = mock();
+  const warning = mock(() => {});
 
   const proxy = startTestWakeProxy({
     config: ctx.config,
     db: ctx.db,
     imps: ctx.impd.imps,
-    logger: { warning },
+    log: { info: () => {}, warn: warning },
     peers: createForwardedPeers(Date.now),
     ports: { proxy: 0, slot: () => 0 },
   });
@@ -2967,7 +2967,7 @@ test('it releases the use and names a service check failure after wake', async (
   await ctx.createTestImage('ubuntu');
 
   const fault = buildTransactionFailure();
-  const logger = { warning: mock() };
+  const log = { info: mock(), warn: mock() };
 
   const proxy = startTestWakeProxy({
     config: ctx.config,
@@ -2975,7 +2975,7 @@ test('it releases the use and names a service check failure after wake', async (
     imps: ctx.impd.imps,
     peers: createForwardedPeers(Date.now),
     ports: { proxy: 0, slot: () => 0 },
-    logger,
+    log,
   });
 
   ctx.stack.defer(() => proxy.stop());
@@ -3011,7 +3011,7 @@ test('it releases the use and names a service check failure after wake', async (
   expect(page).toContain('Could not check the service');
   expect(page).not.toContain('could not wake');
 
-  expect(logger.warning).toHaveBeenCalledWith('could not check service for {imp}: {reason}', {
+  expect(log.warn).toHaveBeenCalledWith('could not check service for {imp}: {reason}', {
     imp: 'pub--hill',
     reason: 'the database failed',
   });

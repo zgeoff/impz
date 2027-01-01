@@ -12,7 +12,7 @@ import type { DnsProvider } from './dns/dns-provider';
 import { createHttpsListeners } from './https-listeners';
 import type { HttpsListeners, ListenerRouting } from './https-listeners';
 import type { HttpsConfig } from './read-https-config';
-import type { BuildErrorPage, HttpsInfo, Loop, ReadTailnet, StartLoop } from './types';
+import type { HttpsInfo, Loop, ReadTailnet, StartLoop } from './types';
 
 const RENEW_INTERVAL_MS = 10 * 60_000;
 const ADDRESS_INTERVAL_MS = 30_000;
@@ -63,7 +63,6 @@ interface HttpsServiceDeps {
   readonly readServePorts: () => Promise<readonly number[]>;
   readonly now: () => number;
   readonly startLoop: StartLoop;
-  readonly buildErrorPage: BuildErrorPage;
   readonly log: Log;
 }
 
@@ -121,7 +120,6 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
       apiHost,
       httpsPort: set.ports.https,
       httpPort: set.ports.http,
-      buildErrorPage: deps.buildErrorPage,
       log,
       ...(set.routing !== undefined && { routing: set.routing }),
     });

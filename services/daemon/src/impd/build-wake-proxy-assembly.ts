@@ -1,16 +1,22 @@
 import type { Config } from '../config';
+import { ImpClaimError } from '../core/claims/imp-claim-error';
 import { deriveSlotAddress } from '../core/drivers/network/derive-slot-address';
+import { buildRefused } from '../core/tables/refused';
 import type { OpenImpGuest } from '../core/uses/create-guest-opener';
+import { isImpdError } from '../platform/errors/impd-error';
+import { openUpstreamSocket } from '../platform/http/open-upstream-socket';
+import { stripSessionCookie } from '../platform/http/session-cookie';
+import { startRealTimer } from '../platform/process/start-real-timer';
 import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
+import type { OpenedGuest } from '../services/wake-proxy/types';
+import { buildImpdLog } from './build-impd-log';
 import type { ImpdDeps } from './impd-deps';
 import type { WakeProxyAssembly } from './types';
 
 interface ProxyDrivers
   extends Pick<ImpdDeps, 'proxyPorts'>, Pick<WakeProxyAssembly, 'readTailnetHost'> {
   readonly peers: ForwardedPeers;
-  readonly openGuest: (
-    ...opening: Parameters<OpenImpGuest>
-  ) => ReturnType<WakeProxyAssembly['openGuest']>;
+  readonly openGuest: (...opening: Parameters<OpenImpGuest>) => Promise<OpenedGuest>;
 }
 
 export function buildWakeProxyAssembly(
@@ -27,17 +33,34 @@ export function buildWakeProxyAssembly(
     },
     peers: drivers.peers,
     readTailnetHost: drivers.readTailnetHost,
+    log: buildImpdLog('proxy'),
+    startTimer: startRealTimer,
+    stripSessionCookie,
+    openUpstreamSocket,
 
     // the ID picks the imp, and the label is only what an error calls it
-    openGuest: (route, signal) =>
-      drivers.openGuest(
-        {
-          kind: 'resolved',
-          imp: { id: route.id, name: route.label, project: null },
-          reference: route.label,
-          ...(route.by !== undefined && { by: route.by }),
-        },
-        { mode: 'wake', countAs: 'proxy', isRequest: true, signal },
-      ),
+    openGuest: async (route, signal) => {
+      try {
+        return await drivers.openGuest(
+          {
+            kind: 'resolved',
+            imp: { id: route.id, name: route.label, project: null },
+            reference: route.label,
+            ...(route.by !== undefined && { by: route.by }),
+          },
+          { mode: 'wake', countAs: 'proxy', isRequest: true, signal },
+        );
+      } catch (error) {
+        if (error instanceof ImpClaimError) {
+          return error.refusal;
+        }
+
+        if (isImpdError(error, 'NOT_FOUND')) {
+          return buildRefused(error.code, error.message);
+        }
+
+        throw error;
+      }
+    },
   };
 }

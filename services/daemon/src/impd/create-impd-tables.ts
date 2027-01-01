@@ -12,6 +12,7 @@ import { createExposureStore } from '../features/public-exposure/create-exposure
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
+import { buildImpdLog } from './build-impd-log';
 import { createMoveClaims } from './create-move-claims';
 import { createMoveFileHolds } from './create-move-file-holds';
 import { createParts } from './create-parts';
@@ -99,6 +100,10 @@ export async function createImpdTables(
     settings: { mainPort: 0, shownPort: 0, apiPort: 0, portOfSlot: requireGuestRuntime },
     peers: { register: requireGuestRuntime, take: requireGuestRuntime },
     readTailnetHost: null,
+    log: buildImpdLog('proxy'),
+    startTimer: requireGuestRuntime,
+    stripSessionCookie: requireGuestRuntime,
+    openUpstreamSocket: requireGuestRuntime,
     openGuest: requireGuestRuntime,
   };
 

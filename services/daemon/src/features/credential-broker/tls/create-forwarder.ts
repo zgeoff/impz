@@ -1,11 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
 import { getErrorMessage } from '@impz/shared';
+import { tapStream } from '@impz/shared/streams/tap-stream';
+import type { StreamEnd } from '@impz/shared/streams/tap-stream';
 import type { Logger } from '@logtape/logtape';
 import { ignoreRejection } from '@zgeoff/std';
 import { isRefused } from '../../../core/tables/refused';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { tapStream } from '../../../platform/process/tap-stream';
-import type { StreamEnd } from '../../../platform/process/tap-stream';
 import type {
   Completed,
   Credentials,
