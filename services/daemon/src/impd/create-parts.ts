@@ -78,6 +78,7 @@ import { assembleMoves } from './assemble-moves';
 import { assemblePublicExposure } from './assemble-public-exposure';
 import { assembleTailnetNames } from './assemble-tailnet-names';
 import { assembleTelemetry } from './assemble-telemetry';
+import { buildCheckpointStore } from './build-checkpoint-store';
 import { buildImpdLog } from './build-impd-log';
 import { buildLeaseDeps } from './build-lease-deps';
 import { createCommandDeps } from './create-command-deps';
@@ -375,7 +376,7 @@ export function createParts(
   const tailnetNames = assembleTailnetNames(core, wakeProxy);
   const sessions = createSessions(createSessionDeps(core, { programs, now }, sessionOptions));
   const guestServices = createGuestServices(wireGuestServiceDeps(core, core.guestServices));
-  const checkpointPins = createCheckpointPins(core);
+  const checkpointPins = createCheckpointPins({ ...core, store: buildCheckpointStore(core.db) });
 
   const watchdog =
     core.watchdog === undefined ? null : createWatchdog(wireWatchdogDeps(core, core.watchdog));

@@ -1,7 +1,7 @@
 import invariant from 'tiny-invariant';
 import type { CopyPath } from '../../core/definition/define-copy-part';
 import { buildImpHolder } from './build-imp-holder';
-import { listCheckpoints, readCheckpoint, readCheckpointById } from './checkpoint-record';
+import { listCheckpoints, readCheckpoint } from './checkpoint-record';
 import type { CheckpointRecord } from './checkpoint-record';
 import { checkpointsCopyPart } from './checkpoints-copy-part';
 import type { CheckpointStore, CopiedCheckpointStore } from './types';
@@ -39,7 +39,7 @@ async function writeCopied(
     ...(label !== null && { label }),
   });
 
-  const created = await readCheckpointById(store, id);
+  const created = await readCheckpoint(store, impID, id);
 
   invariant(created, `copied checkpoint ${id} has no row`);
 

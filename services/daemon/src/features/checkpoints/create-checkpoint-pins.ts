@@ -4,13 +4,16 @@ import type { MoveOmission } from '../../core/life/stop/types';
 import type { Refused } from '../../core/tables/refused';
 import type { OpenTables } from '../../core/tables/tables';
 import type { FilesID, ImpID, Trx } from '../../core/tables/types';
+import { listCheckpoints } from './checkpoint-record';
 import { PIN_HOLDER_PREFIX } from './constants';
 import { GENERATED_TABLES } from './generated-tables';
 import type { Rows } from './generated-tables';
+import type { CheckpointStore } from './types';
 
 interface CheckpointPinsDeps {
   readonly openTables: OpenTables<Rows['own']>;
   readonly files: Pick<Files, 'holdFiles' | 'dropFiles'>;
+  readonly store: Pick<CheckpointStore, 'listHeld'>;
 }
 
 export type CheckpointPins = ReturnType<typeof createCheckpointPins>;
@@ -26,15 +29,18 @@ export function createCheckpointPins(deps: CheckpointPinsDeps) {
       return new Set(rows.map((row) => row.filesID));
     },
 
-    // A pin names a caller of this host, so a move leaves it behind.
+    // A pin names a caller of this host, so a move leaves it behind. The row names one imp, and
+    // other imps can hold the checkpoint too.
     readMoveOmission: async (id: string): Promise<MoveOmission | null> => {
-      const rows = await tables
-        .select()
-        .from('checkpoint_pins')
-        .where('impID', '=', toTagged<ImpID>(id))
-        .list();
+      const held = await listCheckpoints(deps.store, id);
 
-      return rows.length === 0 ? null : { count: rows.length, what: 'checkpoint pin(s)' };
+      const heldIDs = new Set(held.map((checkpoint) => checkpoint.id));
+
+      const rows = await tables.select().from('checkpoint_pins').list();
+
+      const count = rows.filter((row) => row.impID === id || heldIDs.has(row.filesID)).length;
+
+      return count === 0 ? null : { count, what: 'checkpoint pin(s)' };
     },
 
     writePin: async (

@@ -1,5 +1,5 @@
 import type { Checkpoint, CheckpointDetail, KeptCheckpoint } from '@impz/api';
-import { IMP_HOLDER_PREFIX, PIN_HOLDER_PREFIX } from './constants';
+import { IMP_HOLDERS, IMP_HOLDER_PREFIX, PIN_HOLDER_PREFIX } from './constants';
 import type { CheckpointStore } from './types';
 
 export interface CheckpointRecord {
@@ -16,11 +16,13 @@ export interface CheckpointRecord {
 }
 
 // The hold makes the checkpoint: its files can outlive it, because a pin or a fork holds them too.
+// Files that several imps hold are a checkpoint of each. This reads one of them, so call it for
+// files that one imp holds, such as those that a capture just made.
 export async function readCheckpointById(
   store: Pick<CheckpointStore, 'listHeld'>,
   id: string,
 ): Promise<CheckpointRecord | undefined> {
-  const [checkpoint] = await store.listHeld(IMP_HOLDER_PREFIX, { id });
+  const [checkpoint] = await store.listHeld(IMP_HOLDERS, { id });
 
   return checkpoint;
 }
@@ -30,7 +32,7 @@ export function listCheckpoints(
   store: Pick<CheckpointStore, 'listHeld'>,
   impID: string,
 ): Promise<CheckpointRecord[]> {
-  return store.listHeld(IMP_HOLDER_PREFIX, { impID });
+  return store.listHeld(IMP_HOLDERS, { impID });
 }
 
 export async function readCheckpoint(
@@ -74,7 +76,7 @@ export async function listKeptCheckpoints(
   store: Pick<CheckpointStore, 'listUnheld'>,
   pinnedIDs: readonly string[],
 ): Promise<CheckpointDetailRecord[]> {
-  const kept = await store.listUnheld(IMP_HOLDER_PREFIX, pinnedIDs);
+  const kept = await store.listUnheld(IMP_HOLDERS, pinnedIDs);
 
   return kept.map((files) => ({
     checkpoint: files.checkpoint,

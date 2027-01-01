@@ -24,8 +24,8 @@ anything.
 
 Files of the imp that are still on the host are held and not downloaded, because saved files never
 change. An imp that slept or was stopped in the last run, and was destroyed since, comes back from
-the copy that the run kept. Its checkpoints keep their IDs. A copy beside its original gets
-checkpoints with new IDs, because a checkpoint belongs to one imp.
+the copy that the run kept. Its checkpoints keep their IDs. A copy beside its original shares each
+checkpoint whose files are still on the host, and the files stay until nothing holds them.
 
 An imp appears whole, in one commit, or not at all. An image that can't come back stops nothing,
 because the disk of an imp is complete without it. When impd stops in the middle of a restore of the

@@ -26,13 +26,10 @@ interface RestoredFilesOptions {
   readonly base: string;
   readonly imp: RestorableImp;
   readonly workDir: string;
-
-  // the imp is still here, and a checkpoint can be in the list of one imp only
-  readonly isOriginalHere: boolean;
 }
 
-// Holds each of the imp's files that is still here, and downloads the others: its checkpoints, oldest
-// first, and then its disk. Each download is written over a clone of the one before it, so they share
+// Holds each of the imp's files that is still here, also one that another imp holds, and downloads
+// the others: its checkpoints, oldest first, and then its disk. Each download is written over a clone of the one before it, so they share
 // every block that they shared where they came from.
 export async function createRestoredFiles(
   deps: RestoredFilesDeps,
@@ -44,7 +41,8 @@ export async function createRestoredFiles(
   for (const checkpoint of imp.checkpoints) {
     const saved = checkpoint.disk;
     const savedID = toTagged<FilesID>(saved.id);
-    const local = options.isOriginalHere ? 'other' : await readLocal(deps, savedID, 'checkpoint');
+
+    const local = await readLocal(deps, savedID, 'checkpoint');
 
     const created = await createRestoredDisk(deps, options, {
       saved,

@@ -288,9 +288,9 @@ const restoreImp = async (saved: SavedImp, as: string | null) => {
 - A disk whose ID is still here is held and not downloaded: saved files never change. When those
   files have lost their disk, or a clean-up is removing them, the restore downloads the disk into
   files with a new ID.
-- The checkpoints of a copy beside its original are downloaded into files with new IDs, because a
-  checkpoint is in the list of one imp. Once the
-  [checkpoints have a table of their own](./checkpoints.md), both imps can list the same files.
+- A copy beside its original holds the same checkpoint files as the original, under the same IDs.
+  Each imp has [a hold of its own](./checkpoints.md), so a removal on one leaves the other's list
+  whole.
 - The grants, the policy, the checkpoints and the imp land in one commit. What the copy could not
   bring is in `left`, and the report passes it on.
 - A restore uses the newest snapshot that has the imp, at or before the time asked. It passes over a
@@ -431,7 +431,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `#restoreBackup restores the disk and checkpoints newest first, each checkpoint under the ID it had`
       and `#restoreBackup downloads no file that this host still has` in
       `features/backups/create-backup-service.test.ts`
-- [ ] A copy beside its original lists the checkpoints of the original, and downloads none of them
+- [x] A copy beside its original lists the checkpoints of the original, and downloads none of them:
+      `#restoreBackup gives a copy beside its imp the original’s checkpoints, downloading none of them`
+      in `features/backups/create-backup-service.test.ts`
 - [x] A restore that is killed at any write before the commit that makes the imp leaves no imp and
       no files. One that is killed from that commit on leaves the whole imp:
       `#restoreBackup leaves no imp and no files when impd is killed at point 1` and the points

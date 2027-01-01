@@ -13,18 +13,24 @@ interface CheckpointFiles {
   readonly storageKey: string;
 }
 
+// The holders that are imps: the prefix with an imp's ID after it, and none that starts with `except`
+interface ImpHolders {
+  readonly prefix: string;
+  readonly except: string;
+}
+
 // The saved files of the host, as one connection reads and writes them. A holder is its prefix with
 // a key after it, which is the imp's ID for the files that an imp holds.
 export interface CheckpointStore {
-  // those that their imp holds, newest first
+  // Those that an imp holds, newest first. Files that several imps hold come once for each.
   readonly listHeld: (
-    holderPrefix: string,
+    holders: ImpHolders,
     wanted: Readonly<{ id: string } | { impID: string }>,
   ) => Promise<CheckpointRecord[]>;
 
-  // those of the IDs that their imp holds no longer, newest first
+  // those of the IDs that no imp holds, newest first
   readonly listUnheld: (
-    holderPrefix: string,
+    holders: ImpHolders,
     ids: readonly string[],
   ) => Promise<
     readonly { readonly checkpoint: CheckpointRecord; readonly digest: string | null }[]
@@ -44,7 +50,8 @@ export interface CheckpointStore {
 
 // the same, in the transaction that writes the row of an imp that arrives
 export interface CopiedCheckpointStore extends CheckpointStore {
-  // Makes the files the imp's, and holds them for it. It throws on a label that the holder uses.
+  // Holds the files for the imp, beside any other imp that holds them. Files that name no imp as
+  // their origin get this one. It throws on a label that the holder uses.
   readonly giveFiles: (id: string, impID: string, hold: Hold) => Promise<void>;
 }
 
