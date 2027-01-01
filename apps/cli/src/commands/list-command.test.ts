@@ -14,6 +14,7 @@ import {
   startStubImpdRelease,
   startStubInnerAgent,
 } from '@impz/daemon/test-utils';
+import { seedServicePort } from '@impz/daemon/test-utils/platform/seed-service-port';
 import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { readSleepMeta } from '@impz/daemon/test-utils/vm/read-sleep-meta';
@@ -636,7 +637,7 @@ test('#list names the saved host under --all over a host field that a newer impd
   });
 });
 
-test('#url prints the https URL first when impd has a domain', async () => {
+test('#url prints the URL on the internet before the local one, and the URL of each service last', async () => {
   const ctx = await setupTest();
 
   const box = await startImpdHost(ctx.stack, {
@@ -647,12 +648,17 @@ test('#url prints the https URL first when impd has a domain', async () => {
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'challtestsrv',
       IMP_DNS_API_URL: 'http://127.0.0.1:1',
+      IMP_PUBLIC_IP: '203.0.113.7',
     },
   });
 
   await box.createTestImage('ubuntu');
 
-  await createReadyImp(box.client, { name: 'box' });
+  const imp = await createReadyImp(box.client, { name: 'box' });
+
+  await seedServicePort(box.db, imp.id, { service: 'api', port: 3000 });
+
+  await box.client.imps.expose({ name: 'box', auth: 'token' });
 
   const printed = await runCLIInProcess({
     args: ['url', 'box', '--human'],
@@ -660,7 +666,11 @@ test('#url prints the https URL first when impd has a domain', async () => {
   });
 
   expect(printed).toStrictEqual({
-    stdout: 'https://box.imp.example.com\nhttp://box.imp.localhost:7080\n',
+    stdout: [
+      'https://box.imp.example.com\n',
+      'http://box.imp.localhost:7080\n',
+      'http://api--box.imp.localhost:7080\n',
+    ].join(''),
     stderr: '',
     code: 0,
   });
@@ -1056,6 +1066,30 @@ test('#url prints one URL a line for --human', async () => {
   });
 
   expect(result).toStrictEqual({ stdout: `${imp.url}\n`, stderr: '', code: 0 });
+});
+
+test('#url names the part of impd whose URLs it could not read', async () => {
+  const ctx = await setupTest();
+
+  const box = await startImpdHost(ctx.stack, {
+    env: { IMP_TAILSCALE_NODE: '1' },
+    boundaries: { readTailscale: () => Promise.reject(new Error('tailscaled is down')) },
+  });
+
+  await box.createTestImage('base');
+
+  await createReadyImp(box.client, { name: 'dev' });
+
+  const result = await runCLIInProcess({
+    args: ['url', 'dev'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '{"addresses":[],"missing":["wake-proxy"]}\n',
+    stderr: 'impz: impd could not read the URLs of wake-proxy; run impz url again\n',
+    code: 0,
+  });
 });
 
 test('#setPolicy warns when a connection that the policy forbids may still be open', async () => {

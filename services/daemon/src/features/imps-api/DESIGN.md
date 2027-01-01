@@ -13,7 +13,7 @@ an imp asks for the same view through `call.showImp`.
 
 Because the view needs the fields of every part, impd builds this feature from the list of the other
 parts. A part that is late or fails is named in the view's `missing`, and the rest of the view
-stays.
+stays. `imps.url` joins the addresses that the parts give in the same way.
 
 The composition root supplies the commands on an imp. Each one takes the call's own check, and
 decides on the imp again once it has the imp's turn. A caller whose access ended during the wait

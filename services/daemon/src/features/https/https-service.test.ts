@@ -428,6 +428,64 @@ test('it serves an expired certificate on disk at start while renewal fails', as
   expect(body).toBe('served on 127.0.0.1');
 });
 
+test('it gives an imp no HTTPS address while another program holds the port', async () => {
+  const ctx = await setupTest();
+
+  const api = createStubCloudflareApi({ tokens: ['cf-token'] });
+
+  network.use(...api.handlers);
+
+  const squatter = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    routes: { '/*': () => new Response('') },
+  });
+
+  ctx.stack.defer(() => squatter.stop(true));
+
+  const stored = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
+
+  ctx.store.writeCertificate(stored);
+
+  const service = createHttpsService({
+    ...ctx.tools,
+    config: {
+      domain: 'imp.test',
+      apiHost: 'imp.test',
+      httpsPort: squatter.port ?? 0,
+      httpPort: 0,
+      dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
+      acmeDirectory: 'https://acme.invalid/directory',
+      acmeEmail: null,
+      acmeCaFile: null,
+      public: null,
+    },
+    store: ctx.store,
+    issue: () => Promise.reject(new Error('the CA is down')),
+    dns: createCloudflareProvider({
+      ...ctx.tools,
+      fetch,
+      readToken: () => Promise.resolve('cf-token'),
+      clock: createFakeClock(),
+    }),
+    proxy: ctx.proxy,
+    readTailnet: null,
+    readServePorts: () => Promise.resolve([]),
+    now: Date.now,
+  });
+
+  ctx.stack.defer(() => service.stop());
+  service.start();
+
+  await waitFor(() => {
+    expect(service.readStatus().notListening).toBeArrayOfSize(1);
+  });
+
+  const addresses = await service.listAddresses({ name: 'box', project: null, servicePorts: {} });
+
+  expect(addresses).toStrictEqual([]);
+});
+
 test('it says it serves an expired certificate until a renewal succeeds', async () => {
   const ctx = await setupTest();
 

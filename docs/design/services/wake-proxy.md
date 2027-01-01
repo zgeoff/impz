@@ -289,7 +289,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `services/wake-proxy/create-imp-sender.test.ts`
 - [x] `it gives the API the address of the socket, whatever the client’s headers say` passes in
       `services/wake-proxy/create-wake-proxy.test.ts`
-- [ ] "it gives the URLs of each service that has a port"
+- [x] "it gives the URLs of each service that has a port":
+      `it gives a service with a port a URL of its own, and leaves the imp’s as it was` in
+      `features/guest-services/create-service-api.test.ts`
 - ~~This part gives the imp's own port and its plain URL through `impFields`.~~ Struck, because the
   [imps API](../features/imps-api.md) builds both from the imp's own row and the proxy's ports, in
   `features/imps-api/create-base-views.ts`. So an answer has them even when a part's share is late.

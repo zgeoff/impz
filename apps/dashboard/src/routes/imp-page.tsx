@@ -1,3 +1,4 @@
+import { pickServiceAddresses } from '@impz/api';
 import { formatImpRef } from '@impz/client';
 import type { Imp } from '@impz/client';
 import { formatBytes, formatMib } from '@impz/shared';
@@ -89,6 +90,11 @@ function ImpDetails(props: ImpDetailsProps) {
     ...SLOW,
   });
 
+  const addresses = urls.data?.addresses ?? [];
+  const services = pickServiceAddresses(addresses);
+  const https = addresses.find((each) => each.kind === 'https' && each.service === null);
+  const tailnet = addresses.find((each) => each.kind === 'tailnet');
+
   return (
     <dl className={styles['details']}>
       {imp.project !== undefined && (
@@ -121,10 +127,10 @@ function ImpDetails(props: ImpDetailsProps) {
       </dd>
       <dt>URL</dt>
       <dd>
-        {urls.data?.https !== undefined && urls.data.https !== null && (
+        {https !== undefined && (
           <>
-            <a href={urls.data.https} target="_blank" rel="noreferrer">
-              {urls.data.https}
+            <a href={https.url} target="_blank" rel="noreferrer">
+              {https.url}
             </a>
             {' · '}
           </>
@@ -132,23 +138,26 @@ function ImpDetails(props: ImpDetailsProps) {
         <a href={imp.url} target="_blank" rel="noreferrer">
           {imp.url}
         </a>
-        {urls.data?.tailnet !== undefined && urls.data.tailnet !== null && (
+        {tailnet !== undefined && (
           <>
             {' · '}
-            <a href={urls.data.tailnet} target="_blank" rel="noreferrer">
-              {urls.data.tailnet}
+            <a href={tailnet.url} target="_blank" rel="noreferrer">
+              {tailnet.url}
             </a>
           </>
         )}
+        {urls.data?.missing !== undefined && (
+          <div>impd could not read the URLs of {urls.data.missing.join(', ')}</div>
+        )}
       </dd>
-      {urls.data?.services !== undefined && urls.data.services.length > 0 && (
+      {services.length > 0 && (
         <>
           <dt>Service URLs</dt>
           <dd>
-            {urls.data.services.map((service) => (
-              <div key={service.name}>
-                <a href={service.https ?? service.local} target="_blank" rel="noreferrer">
-                  {service.https ?? service.local}
+            {services.map((address) => (
+              <div key={address.service}>
+                <a href={address.url} target="_blank" rel="noreferrer">
+                  {address.url}
                 </a>
               </div>
             ))}

@@ -1,6 +1,9 @@
+import { collectHostLabels } from '@impz/api';
+import type { ImpAddress } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import type { Log } from '../../core/tables/types';
+import type { Imp } from '../../core/write-imp/imp';
 import type { ProxyIngress } from '../../services/wake-proxy/types';
 import { createCertManager } from './acme/cert-manager';
 import type { CertStore, Certificate } from './acme/cert-store';
@@ -34,7 +37,11 @@ export interface HttpsService {
   readonly start: () => void;
   readonly stopLoops: () => Promise<void>;
   readonly openListeners: (set: ListenerSet) => OpenListeners;
-  readonly formatUrl: (label: string) => string;
+
+  // of the imp and of each of its services; none while no certificate is served
+  readonly listAddresses: (
+    imp: Pick<Imp, 'name' | 'project' | 'servicePorts'>,
+  ) => Promise<readonly ImpAddress[]>;
 
   // of the listeners on loopback and the tailnet
   readonly readPorts: () => HttpsPorts;
@@ -245,10 +252,20 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
 
   return {
     openListeners,
-    formatUrl: (label) => {
+    listAddresses: (imp) => {
+      if (listeners.readPorts().https === null) {
+        return Promise.resolve([]);
+      }
+
       const port = config.httpsPort === 443 ? '' : `:${String(config.httpsPort)}`;
 
-      return `https://${label}.${domain}${port}`;
+      return Promise.resolve(
+        collectHostLabels(imp).map((each) => ({
+          kind: 'https',
+          url: `https://${each.label}.${domain}${port}`,
+          service: each.service,
+        })),
+      );
     },
     readPorts: listeners.readPorts,
     readStatus: () => ({

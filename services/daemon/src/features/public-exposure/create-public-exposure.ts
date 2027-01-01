@@ -1,4 +1,5 @@
 import { formatHostLabel } from '@impz/api';
+import type { ImpAddress } from '@impz/api';
 import { ignoreRejection } from '@zgeoff/std';
 import type { Call, Handlers } from '../../api/types';
 import { buildRefused, isRefused } from '../../core/tables/refused';
@@ -200,15 +201,20 @@ export function createPublicExposure(store: ExposureStore, deps: PublicExposureD
       return { ip: place.address, imps: exposed.length, records: records.readState() };
     },
 
-    // the public URL of the imp, or null
-    readUrl: async (
-      imp: Readonly<{ id: Imp['id']; project: string | null; name: string }>,
-    ): Promise<string | null> => {
+    listAddresses: async (
+      imp: Pick<Imp, 'id' | 'project' | 'name'>,
+    ): Promise<readonly ImpAddress[]> => {
       const exposure = await store.readExposure(imp.id);
 
       return site === null || place === null || exposure === null
-        ? null
-        : `https://${formatHostLabel(imp)}.${site.domain}`;
+        ? []
+        : [
+            {
+              kind: 'public',
+              url: `https://${formatHostLabel(imp)}.${site.domain}`,
+              service: null,
+            },
+          ];
     },
   } as const;
 }

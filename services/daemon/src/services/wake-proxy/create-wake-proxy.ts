@@ -1,8 +1,10 @@
-import { formatHostLabel, formatServiceLabel } from '@impz/api';
+import { collectHostLabels, formatHostLabel, formatServiceLabel } from '@impz/api';
+import type { ImpAddress } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { Logger } from '@logtape/logtape';
 import { ignoreRejection } from '@zgeoff/std';
 import { match } from 'ts-pattern';
+import type { Imp } from '../../core/write-imp/imp';
 import { buildErrorPage } from '../../platform/http/proxy/build-error-page';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
@@ -46,12 +48,17 @@ export interface WakeProxyDeps {
   };
   readonly imps: ProxyImps;
   readonly peers: ForwardedPeers;
+
+  // the name that the tailnet has for this host; null on a host that is on none
+  readonly readTailnetHost: (() => Promise<string>) | null;
   readonly logger?: Pick<Logger, 'warning'> | undefined;
   readonly startTimer?: StartTimer | undefined;
   readonly serviceStartTimeoutMs?: number | undefined;
   readonly upstreamSocketTimeoutMs?: number | undefined;
   readonly maxUpstreamQueueBytes?: number | undefined;
 }
+
+type AddressedImp = Pick<Imp, 'name' | 'project' | 'slot' | 'servicePorts'>;
 
 interface FreedLease {
   readonly impId: string;
@@ -323,6 +330,24 @@ export function createWakeProxy(deps: WakeProxyDeps) {
         connections.cutLease({ impID: lease.impId, slot: lease.slot }),
     },
     readHostInfo: () => Promise.resolve({ failedPorts: ports.listFailures() }),
+
+    listAddresses: async (imp: AddressedImp): Promise<ImpAddress[]> => {
+      const local = collectHostLabels(imp).map((each): ImpAddress => ({
+        kind: 'local',
+        url: `http://${each.label}.imp.localhost:${String(settings.shownPort)}`,
+        service: each.service,
+      }));
+
+      if (deps.readTailnetHost === null) {
+        return local;
+      }
+
+      const host = await deps.readTailnetHost();
+
+      const url = `http://${host}:${String(settings.portOfSlot(imp.slot))}`;
+
+      return [...local, { kind: 'tailnet', url, service: null }];
+    },
 
     // the follow comes first, so no change falls between the pass and it
     afterImps: async (): Promise<void> => {

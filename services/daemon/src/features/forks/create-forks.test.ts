@@ -607,20 +607,20 @@ test.each(['fulfilled', 'rejected'] as const)(
 
     const fork = await ctx.client.imps.fork({ source: 'dev', name: 'old', checkpoint: 'v1' });
     const copied = await readFile(ctx.storage.resolveImpPaths(fork.id).disk, 'utf8');
-    const urls = await ctx.client.imps.url({ name: 'old' });
+    const stored = await readImpById(ctx.db, fork.id);
     const source = await ctx.client.imps.get({ name: 'dev' });
 
     expect({
       status: added.status,
       copied,
-      port: urls.services?.[0]?.port,
+      ports: stored?.servicePorts,
       sourceRequests: agent.requests.slice(requests).map((request) => request.op),
       isSourceFrozen: ctx.steps.slice(seen).includes('freeze'),
       source: source.state,
     }).toStrictEqual({
       status: addStatus,
       copied: 'web listens on 8080',
-      port: 9090,
+      ports: { web: 9090 },
       sourceRequests: [],
       isSourceFrozen: false,
       source: 'running',
@@ -990,14 +990,14 @@ test.each([
     await ctx.client.services.list({ name: 'dev' });
 
     const fork = await ctx.client.imps.fork(request);
-    const urls = await ctx.client.imps.url({ name: 'forked' });
+    const stored = await readImpById(ctx.db, fork.id);
 
     expect({
       state: fork.state,
-      ports: urls.services?.map((entry) => entry.port),
+      ports: stored?.servicePorts,
     }).toStrictEqual({
       state: example.capture === 'memory' ? 'sleeping' : 'running',
-      ports: example.former === 'addressed' ? [8080] : [],
+      ports: example.former === 'addressed' ? { web: 8080 } : {},
     });
   },
 );
@@ -1064,19 +1064,19 @@ test('it holds the addresses of services while a memory fork copies its source, 
 
   await forking;
 
-  const copied = await ctx.client.imps.url({ name: 'copy' });
-  const source = await ctx.client.imps.url({ name: 'dev' });
+  const copied = await readImpByName(ctx.db, 'copy');
+  const source = await readImpByName(ctx.db, 'dev');
 
   expect({
     during,
     fork,
-    copied: copied.services,
-    source: source.services?.map((entry) => entry.port),
+    copied: copied?.servicePorts,
+    source: source?.servicePorts,
   }).toStrictEqual({
     during: { status: 'rejected', reason: expect.objectContaining({ code: 'BUSY' }) },
     fork: undefined,
-    copied: [],
-    source: [9090],
+    copied: {},
+    source: { web: 9090 },
   });
 });
 
@@ -1127,19 +1127,19 @@ test('it holds the addresses of services while a disk fork copies its source, an
 
   await forking;
 
-  const copied = await ctx.client.imps.url({ name: 'copy' });
-  const source = await ctx.client.imps.url({ name: 'dev' });
+  const copied = await readImpByName(ctx.db, 'copy');
+  const source = await readImpByName(ctx.db, 'dev');
 
   expect({
     during,
     fork,
-    copied: copied.services,
-    source: source.services?.map((entry) => entry.port),
+    copied: copied?.servicePorts,
+    source: source?.servicePorts,
   }).toStrictEqual({
     during: { status: 'rejected', reason: expect.objectContaining({ code: 'BUSY' }) },
     fork: undefined,
-    copied: [],
-    source: [9090],
+    copied: {},
+    source: { web: 9090 },
   });
 });
 
@@ -1516,13 +1516,17 @@ test('it gives the fork an address for each service of its source that has one',
   await seedServicePort(ctx.db, ctx.source.id, { service: 'web', port: 3000 });
   await seedServicePort(ctx.db, ctx.source.id, { service: 'api', port: 4000 });
 
-  await ctx.client.imps.fork({ source: 'dev', name: 'copy' });
-
+  const fork = await ctx.client.imps.fork({ source: 'dev', name: 'copy' });
   const urls = await ctx.client.imps.url({ name: 'copy' });
+  const stored = await readImpById(ctx.db, fork.id);
 
-  expect(urls.services).toStrictEqual([
-    { name: 'api', port: 4000, local: urls.local.replace('copy', 'api--copy'), https: null },
-    { name: 'web', port: 3000, local: urls.local.replace('copy', 'web--copy'), https: null },
+  expect([urls.addresses, stored?.servicePorts]).toStrictEqual([
+    [
+      { kind: 'local', url: fork.url, service: null },
+      { kind: 'local', url: fork.url.replace('copy', 'api--copy'), service: 'api' },
+      { kind: 'local', url: fork.url.replace('copy', 'web--copy'), service: 'web' },
+    ],
+    { api: 4000, web: 3000 },
   ]);
 });
 

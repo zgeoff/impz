@@ -408,14 +408,14 @@ with the last user of the old record or of `ImpTarget`, by
 
 ## Behaviour kept and changed
 
-| Behaviour                                                       | Here    | Test                                     |
-| --------------------------------------------------------------- | ------- | ---------------------------------------- |
-| listeners close when an imp's host label changes, before a sync | kept    | `follow-db-writes.test.ts`               |
-| a slot stays taken until every part has let it go               | kept    | `create-slot-leases.test.ts`             |
-| a loop never overlaps itself, and outlives a failed pass        | kept    | `ticker.test.ts`                         |
-| a database from a newer impd is refused                         | kept    | `run-migrations.test.ts`                 |
-| a late link answers nothing, or throws, until it is filled      | dropped | none: 17.29 deletes the last late links  |
-| each migration decides whether it needs a transaction           | changed | none: `run-migrations.ts` wraps each one |
+| Behaviour                                                       | Here    | Test                                                   |
+| --------------------------------------------------------------- | ------- | ------------------------------------------------------ |
+| listeners close when an imp's host label changes, before a sync | kept    | `follow-db-writes.test.ts`                             |
+| a slot stays taken until every part has let it go               | kept    | `create-slot-leases.test.ts`                           |
+| a loop never overlaps itself, and outlives a failed pass        | kept    | `ticker.test.ts`                                       |
+| a database from a newer impd is refused                         | kept    | `run-migrations.test.ts`                               |
+| a late link answers nothing, or throws, until it is filled      | dropped | none: 17.29 deletes the last late links                |
+| each migration decides whether it needs a transaction           | changed | none: `run-migrations.ts` runs all that are due in one |
 
 ## Builder decides
 
@@ -472,8 +472,9 @@ Look beside each tick for the check. Unticked items remain open. Each path start
       `it counts a tableless registration just once` in `impd/require-registered-parts.test.ts`. The
       full daemon's parts match the folders:
       `it registers the exec socket, ticket and file calls as the commands feature` in
-      `features/commands/create-commands.test.ts`. `host-identity` is a value that impd reads before
-      it makes a part, so it is in neither. The core still runs with an empty list:
+      `features/commands/create-commands.test.ts`. Two folders are no part, so they are in neither:
+      impd reads `host-identity` before it makes a part, and `templates` has no `public.ts` yet. The
+      core still runs with an empty list:
       `it starts with an empty list and creates, sleeps and wakes an imp` in
       `impd/create-parts.test.ts`
 - ~~"it joins two features only where the page says so": a need of one feature that a named member

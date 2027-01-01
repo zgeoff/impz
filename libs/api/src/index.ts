@@ -283,6 +283,7 @@ export {
 export type { HostKey, TrustedHost } from './schemas/host-key-schema';
 export { readHostKeyThumbprint } from './rules/read-host-key-thumbprint';
 export { hasScope } from './rules/has-scope';
+export { pickServiceAddresses } from './rules/pick-service-addresses';
 export { formatGrantSpelling } from './rules/format-grant-spelling';
 export { isManageOnAll } from './rules/is-manage-on-all';
 export { isScopedManager } from './rules/is-scoped-manager';
@@ -294,9 +295,11 @@ export { AccessGrantInputSchema, AccessGrantSchema } from './schemas/access-gran
 export type { AccessGrant } from './schemas/access-grant-schema';
 export { ImpAttributesSchema } from './schemas/imp-attributes-schema';
 export type { ImpAttributes } from './schemas/imp-attributes-schema';
+export type { ImpAddress } from './schemas/imp-address-schema';
 export { ImpIDSchema } from './schemas/imp-id-schema';
 export { ImpRefInputSchema } from './schemas/imp-ref-input-schema';
 export { ImpRefSchema } from './schemas/imp-ref-schema';
+export { collectHostLabels } from './schemas/collect-host-labels';
 export { formatHostLabel } from './schemas/format-host-label';
 export { HOST_LABEL_MAX, formatServiceLabel } from './schemas/format-service-label';
 export { formatImpRef } from './schemas/format-imp-ref';

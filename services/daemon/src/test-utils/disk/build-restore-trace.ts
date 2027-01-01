@@ -95,7 +95,7 @@ function buildInitial(trial: RestoreTrial) {
   const start = [...admission, 'before queue', 3, ...stage];
 
   if (trial.variant === 'stop') {
-    return [...start, 4, 'before swapDisk', 'retired', 'after swapDisk'];
+    return [...start, 4, 'before swapDisk', 'retired', 'after swapDisk', 4, ...clear];
   }
 
   if (trial.variant === 'stage-failure') {

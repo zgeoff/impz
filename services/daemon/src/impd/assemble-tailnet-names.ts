@@ -1,3 +1,4 @@
+import type { ImpAddress } from '@impz/api';
 import { countSlots } from '../core/drivers/network/derive-slot-address';
 import { createTailnetNames } from '../features/tailnet-names/create-tailnet-names';
 import type { TailnetNamesDeps } from '../features/tailnet-names/create-tailnet-names';
@@ -18,12 +19,11 @@ interface TailnetNamesCore extends Pick<TailnetNamesDeps, 'imps' | 'stopping'> {
 // the part while the names are off, or where nothing serves imps
 const NAMES_OFF: Pick<
   ReturnType<typeof createTailnetNames>,
-  'name' | 'hostSection' | 'readUrl' | 'releaseName'
+  'name' | 'hostSection' | 'releaseName'
 > & { readonly readHostInfo: () => Promise<null> } = {
   name: 'tailnet-names',
   hostSection: 'tailnetNames',
   readHostInfo: () => Promise.resolve(null),
-  readUrl: () => null,
   releaseName: () => Promise.resolve(),
 };
 
@@ -39,7 +39,7 @@ export function assembleTailnetNames(core: TailnetNamesCore, proxy: Pick<ProxyIn
   const dataDir = config.dataDir;
   const slotPorts = { first: config.portBase, count: countSlots(config.subnet) };
 
-  return createTailnetNames({
+  const part = createTailnetNames({
     prefix: names.prefix,
     dataDir,
     hostID: options.hostID,
@@ -69,4 +69,17 @@ export function assembleTailnetNames(core: TailnetNamesCore, proxy: Pick<ProxyIn
     startTimer: options.clock.schedule,
     stopping: core.stopping,
   });
+
+  return {
+    ...part,
+    listAddresses: (imp: Parameters<typeof part.readUrl>[0]): Promise<ImpAddress[]> => {
+      const url = part.readUrl(imp);
+
+      if (url === null) {
+        return Promise.resolve([]);
+      }
+
+      return Promise.resolve([{ kind: 'tailnet-name', url, service: null }]);
+    },
+  };
 }
