@@ -61,10 +61,10 @@ async function setupTest(options: Options = {}, memory?: GuestMemory) {
 
     invariant(watchdog);
 
-    watchdog.follow(original, { kind: 'silent' });
+    watchdog.follow({ ...original, vmID: original.vmId }, { kind: 'silent' });
     harness.advance(11_000);
     harness.fake.queue('agentReady', 'fail', 'fail');
-    watchdog.follow(original, { kind: 'silent' });
+    watchdog.follow({ ...original, vmID: original.vmId }, { kind: 'silent' });
 
     await watchdog.settle();
   };

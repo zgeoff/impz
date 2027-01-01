@@ -230,7 +230,7 @@ async function openTunnel(source: string, host: string, port: number, guest: Con
 - A granted host on port 443 goes to TLS. On another port it is a plain tunnel with no credential.
 - When a policy gets narrower, the listener closes each tunnel that `keepsTunnel` refuses.
 - A tunnel doesn't count as use of the imp. The guest's own open connection keeps it awake, through
-  [guest activity](../services/guest-activity.md).
+  [guest activity](../../../services/daemon/src/services/guest-activity/DESIGN.md).
 - The audit rows are those of `refuse` and of a request to a granted host. A plain tunnel that opens
   leaves none.
 

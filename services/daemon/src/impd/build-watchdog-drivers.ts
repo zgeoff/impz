@@ -46,7 +46,7 @@ export function buildWatchdogDrivers(ports: WatchdogPorts) {
         return work({
           id: imp.id,
           name: imp.name,
-          vmId: imp.vmId,
+          vmID: imp.vmId,
           capture: (hold) =>
             withRefusal(async () => {
               const filesID = buildArtifactID('watchdog', ports.now());

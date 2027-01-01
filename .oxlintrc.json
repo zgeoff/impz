@@ -1549,6 +1549,7 @@
               "services/daemon/src/features/public-exposure/**",
               "services/daemon/src/features/credential-broker/**",
               "services/daemon/src/features/moves/**/*.test.ts",
+              "services/daemon/src/services/guest-activity/*.test.ts",
               "services/daemon/src/services/host-identity/*.test.ts",
               "services/daemon/src/services/images/**",
               "services/daemon/src/services/programs/**",

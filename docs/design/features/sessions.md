@@ -72,8 +72,8 @@ export interface SessionTap {
 ```
 
 It declares `procedures`, `beforeStop`, `afterImps`, one loop, `impFields` and `open`. Guest
-activity gets its [`follow`](../services/guest-activity.md) from the feature list. The closing that
-`open` returns ends each tap and writes how far each log got.
+activity gets its [`follow`](../../../services/daemon/src/services/guest-activity/DESIGN.md) from
+the feature list. The closing that `open` returns ends each tap and writes how far each log got.
 
 ## Listing never wakes
 

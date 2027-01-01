@@ -7,7 +7,7 @@ type Seen = Pick<Imp, 'id' | 'state' | 'vmID'>;
 
 export interface WatchdogFieldsDeps {
   readonly readKept: () => Promise<ReadonlyMap<string, FilesID>>;
-  readonly readSilentSince: (vm: Pick<WatchedImp, 'id' | 'vmId'>) => Date | null;
+  readonly readSilentSince: (vm: Pick<WatchedImp, 'id' | 'vmID'>) => Date | null;
   readonly readImps: (ids: readonly ImpID[]) => Promise<readonly Seen[]>;
 }
 
@@ -15,7 +15,7 @@ export function createWatchdogFields(deps: WatchdogFieldsDeps) {
   const read = async (imps: readonly Seen[]) => {
     const silent = imps.map((imp) => ({
       id: imp.id,
-      since: imp.state === 'running' ? deps.readSilentSince({ id: imp.id, vmId: imp.vmID }) : null,
+      since: imp.state === 'running' ? deps.readSilentSince(imp) : null,
     }));
 
     const kept = await deps.readKept();

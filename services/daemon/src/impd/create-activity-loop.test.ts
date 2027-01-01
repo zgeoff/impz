@@ -362,6 +362,8 @@ test('it shows no inner container from before a sleep once the imp wakes', async
 
   await ctx.impd.idle.runCheck();
 
+  const before = await ctx.imps.toApi(record);
+
   agent.close();
 
   await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
@@ -369,6 +371,7 @@ test('it shows no inner container from before a sleep once the imp wakes', async
   const awake = await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
   const shown = await ctx.imps.toApi(awake);
 
+  expect(before.inner).toStrictEqual({ up: false, restarts: 3 });
   expect(shown.state).toBe('running');
   expect(shown).not.toContainKey('inner');
 });

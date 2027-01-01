@@ -127,8 +127,9 @@ export const createParts = ({ core, drivers, host, settings, nowMs, log }: PartD
   first, because [backups](../features/backups.md) puts their host parts back in that order.
 - The order of the list is the order of each start-up step, and of each hook but `beforeStop`, which
   asks all parts at the same time. [Start and stop](./start-and-stop.md) uses the reverse to close.
-  Nothing else depends on it. The followers of [guest activity](../services/guest-activity.md) have
-  an order of their own.
+  Nothing else depends on it. The followers of
+  [guest activity](../../../services/daemon/src/services/guest-activity/DESIGN.md) have an order of
+  their own.
 - `commands` declares `openProgram` in its own types and never learns who gives it. In a test, pass
   a function.
 - A feature that is switched off stays in the list with its tables. When it stores something, it
@@ -156,8 +157,9 @@ Two features that are joined change together. Take the first of these that works
    builder adds the reason beside the count.
 
 Three such links stay. A function that a _service_ gives or takes isn't one: a service names no
-feature, so a feature that follows [guest activity](../services/guest-activity.md) or adds a set-up
-to programs registers with it.
+feature, so a feature that follows
+[guest activity](../../../services/daemon/src/services/guest-activity/DESIGN.md) or adds a set-up to
+programs registers with it.
 
 | The link that stays                                                                        | Why                                                                                       |
 | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |

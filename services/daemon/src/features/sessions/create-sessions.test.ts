@@ -2419,10 +2419,10 @@ test('it clears watchdog silence and saves newly seen sessions before idle sleep
 
   invariant(record && watchdog);
 
-  watchdog.follow(record, { kind: 'silent' });
+  watchdog.follow({ ...record, vmID: record.vmId }, { kind: 'silent' });
   ctx.advance(ctx.config.watchdogTimeoutS * 1000 + 1);
   ctx.fake.queue('agentReady', 'fail', 'fail');
-  watchdog.follow(record, { kind: 'silent' });
+  watchdog.follow({ ...record, vmID: record.vmId }, { kind: 'silent' });
 
   await watchdog.settle();
 

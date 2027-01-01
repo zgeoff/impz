@@ -19,13 +19,13 @@ interface AgentWatchdogDeps {
 interface AgentWatchdog {
   readonly observe: (imp: WatchedImp, answered: boolean) => void;
   readonly forget: (id: string) => void;
-  readonly readSilentSince: (imp: Pick<WatchedImp, 'id' | 'vmId'>) => Date | null;
+  readonly readSilentSince: (imp: Pick<WatchedImp, 'id' | 'vmID'>) => Date | null;
   readonly settle: () => Promise<void>;
 }
 
 interface Silence {
   readonly sinceMs: number;
-  readonly vmId: string | null;
+  readonly vmID: string | null;
 }
 
 export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
@@ -159,11 +159,11 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
 
       const previous = silences.get(imp.id);
 
-      if (previous !== undefined && previous.vmId !== imp.vmId) {
+      if (previous !== undefined && previous.vmID !== imp.vmID) {
         removeSilence(imp.id);
       }
 
-      const silence = silences.get(imp.id) ?? { sinceMs: deps.now(), vmId: imp.vmId };
+      const silence = silences.get(imp.id) ?? { sinceMs: deps.now(), vmID: imp.vmID };
 
       silences.set(imp.id, silence);
 
@@ -179,7 +179,7 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
     readSilentSince: (imp) => {
       const silence = silences.get(imp.id);
 
-      return silence?.vmId === imp.vmId && reported.has(imp.id) ? new Date(silence.sinceMs) : null;
+      return silence?.vmID === imp.vmID && reported.has(imp.id) ? new Date(silence.sinceMs) : null;
     },
 
     settle: async () => {

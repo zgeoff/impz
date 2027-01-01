@@ -236,7 +236,7 @@ come from these:
 | `coldBootReason`                 | the cause of the last of `coldBoots`, for a running imp whose last start was cold                                                                                                |
 | `nextBootReason`                 | the first of `readColdReasons`, for a sleeping imp                                                                                                                               |
 | `ip`                             | `findLease(imp.id)`                                                                                                                                                              |
-| `inner`                          | the [guest activity](../services/guest-activity.md) service, as a share                                                                                                          |
+| `inner`                          | the [guest activity](../../../services/daemon/src/services/guest-activity/DESIGN.md) service, as a share                                                                         |
 | `port`, `url`                    | the ports of the [wake proxy](../services/wake-proxy.md)                                                                                                                         |
 | `move`                           | [moves](./moves.md), as a share                                                                                                                                                  |
 | `diskUsage`                      | `readDiskUse().imps`, measured in the background                                                                                                                                 |
@@ -272,8 +272,9 @@ nothing, such as the start of a running imp, succeeds and isn't listed.
 
 - A read wakes nothing and waits for no change under way.
 - `imps.list` repairs nothing, so an imp whose VM just died shows as running until the next pass of
-  [guest activity](../services/guest-activity.md), 2 seconds at most. `imps.get` calls `repairImp`,
-  which only tries. When that throws, it answers with `readImp` and logs the reason.
+  [guest activity](../../../services/daemon/src/services/guest-activity/DESIGN.md), 2 seconds at
+  most. `imps.get` calls `repairImp`, which only tries. When that throws, it answers with `readImp`
+  and logs the reason.
 - A hidden imp, such as a helper that builds an image or a staged copy, is in no list. `get` answers
   `NOT_FOUND` for it.
 

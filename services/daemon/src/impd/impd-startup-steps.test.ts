@@ -447,10 +447,10 @@ test.each(
 
           invariant(watchdog && imp);
 
-          watchdog.follow(imp, { kind: 'silent' });
+          watchdog.follow({ ...imp, vmID: imp.vmId }, { kind: 'silent' });
           ctx.advance(11_000);
           ctx.fake.queue('agentReady', 'fail', 'fail');
-          watchdog.follow(imp, { kind: 'silent' });
+          watchdog.follow({ ...imp, vmID: imp.vmId }, { kind: 'silent' });
 
           await watchdog.settle();
         },

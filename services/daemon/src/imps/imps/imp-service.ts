@@ -139,6 +139,7 @@ export type ImpService = ImpCommands & {
 
   readonly lookAtVMs: () => Promise<void>;
   readonly readUsage: VMUsageReader['readUsage'];
+  readonly readCPUMs: VMUsageReader['readCPUMs'];
   readonly readMemory: VMUsageReader['readMemory'];
 
   // the memory that impd plugged into the imp's VM; undefined for an imp that it gave none
@@ -331,6 +332,7 @@ export function createImpService(
     events,
     lookAtVMs: () => lookAtRunningVMs(context),
     readUsage: context.usage.readUsage,
+    readCPUMs: context.usage.readCPUMs,
     readMemory: context.usage.readMemory,
     readPluggedMib: context.pluggedSizes.read,
     readCpuHost: () => ({

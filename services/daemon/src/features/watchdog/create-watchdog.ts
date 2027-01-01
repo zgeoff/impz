@@ -19,7 +19,7 @@ interface WatchdogDeps extends HostFaultWarningsDeps, WatchdogFilesDeps {
   readonly readViewImps: WatchdogFieldsDeps['readImps'];
 
   // one ping: false when the agent gives no answer in time, or the imp has no VM
-  readonly probeAgent: (vmId: string | null, limitMs: number) => Promise<boolean>;
+  readonly probeAgent: (vmID: string | null, limitMs: number) => Promise<boolean>;
 
   // whether somebody has the imp's turn now
   readonly probeHeld: (id: string) => boolean;
@@ -52,17 +52,17 @@ export function createWatchdog(deps: WatchdogDeps) {
         return false;
       }
 
-      const answered = await deps.probeAgent(imp.vmId, CONFIRM_MS);
+      const answered = await deps.probeAgent(imp.vmID, CONFIRM_MS);
 
       return !answered && !deps.probeHeld(imp.id);
     },
     recover: (imp) =>
       deps.tryWithRunning(imp.id, async (held) => {
-        if (held.vmId !== imp.vmId) {
+        if (held.vmID !== imp.vmID) {
           return false;
         }
 
-        const answered = await deps.probeAgent(held.vmId, RECHECK_MS);
+        const answered = await deps.probeAgent(held.vmID, RECHECK_MS);
 
         if (answered) {
           deps.log(held.name).info('its agent answers again; the watchdog stands down');

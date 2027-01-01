@@ -18,7 +18,7 @@ function setupTest() {
 
 test('it reports a silent agent once, past the timeout and a failed ping', async () => {
   const ctx = setupTest();
-  const imp = { id: 'dev-id', name: 'dev', vmId: 'first' };
+  const imp = { id: 'dev-id', name: 'dev', vmID: 'first' };
   const recover = mock(() => Promise.resolve(true));
 
   const watchdog = createAgentWatchdog({
@@ -44,7 +44,7 @@ test('it reports a silent agent once, past the timeout and a failed ping', async
   await watchdog.settle();
 
   expect(watchdog.readSilentSince(imp)).toStrictEqual(new Date(0));
-  expect(watchdog.readSilentSince({ ...imp, vmId: 'another' })).toBeNull();
+  expect(watchdog.readSilentSince({ ...imp, vmID: 'another' })).toBeNull();
 
   expect(ctx.logs).toStrictEqual([
     'WARNING dev: the agent has not answered for 60s; its VM still runs (watchdog: report)',
@@ -55,7 +55,7 @@ test('it reports a silent agent once, past the timeout and a failed ping', async
 
 test('it logs a check that fails, and checks again on the next silent ping', async () => {
   const ctx = setupTest();
-  const imp = { id: 'dev-id', name: 'dev', vmId: 'first' };
+  const imp = { id: 'dev-id', name: 'dev', vmID: 'first' };
   const recover = mock(() => Promise.reject(new Error('the database is locked')));
 
   const watchdog = createAgentWatchdog({
@@ -85,7 +85,7 @@ test('it logs a check that fails, and checks again on the next silent ping', asy
 
 test('it reports no silence before the timeout', async () => {
   const ctx = setupTest();
-  const imp = { id: 'dev-id', name: 'dev', vmId: 'first' };
+  const imp = { id: 'dev-id', name: 'dev', vmID: 'first' };
 
   const watchdog = createAgentWatchdog({
     ...ctx.deps,
@@ -109,7 +109,7 @@ test('it reports no silence before the timeout', async () => {
 
 test('it reports no silence for an agent that answers the longer ping', async () => {
   const ctx = setupTest();
-  const imp = { id: 'dev-id', name: 'dev', vmId: 'first' };
+  const imp = { id: 'dev-id', name: 'dev', vmID: 'first' };
 
   const watchdog = createAgentWatchdog({
     ...ctx.deps,
@@ -133,7 +133,7 @@ test('it reports no silence for an agent that answers the longer ping', async ()
 
 test('it ends a reported silence and logs it when the idle loop gets an answer again', async () => {
   const ctx = setupTest();
-  const imp = { id: 'dev-id', name: 'dev', vmId: 'first' };
+  const imp = { id: 'dev-id', name: 'dev', vmID: 'first' };
 
   const watchdog = createAgentWatchdog({
     ...ctx.deps,
@@ -161,7 +161,7 @@ test('it ends a reported silence and logs it when the idle loop gets an answer a
 
 test('it backs off restarts, then stops at three an hour', async () => {
   const ctx = setupTest();
-  const imp = { id: 'dev-id', name: 'dev', vmId: 'first' };
+  const imp = { id: 'dev-id', name: 'dev', vmID: 'first' };
   const recoveredAt: number[] = [];
 
   const watchdog = createAgentWatchdog({
@@ -202,7 +202,7 @@ test('it backs off restarts, then stops at three an hour', async () => {
 
 test('it counts from zero again after a restart that another operation held off', async () => {
   const ctx = setupTest();
-  const imp = { id: 'dev-id', name: 'dev', vmId: 'first' };
+  const imp = { id: 'dev-id', name: 'dev', vmID: 'first' };
   const recover = mock(() => Promise.resolve(true)).mockResolvedValueOnce(false);
 
   const watchdog = createAgentWatchdog({
@@ -237,7 +237,7 @@ test('it counts from zero again after a restart that another operation held off'
 
 test('it starts the silence of an imp that is held or gone over', async () => {
   const ctx = setupTest();
-  const imp = { id: 'dev-id', name: 'dev', vmId: 'first' };
+  const imp = { id: 'dev-id', name: 'dev', vmID: 'first' };
 
   const watchdog = createAgentWatchdog({
     ...ctx.deps,
@@ -266,7 +266,7 @@ test('it starts the silence of an imp that is held or gone over', async () => {
 
 test('it discards a pending confirmation when a VM is skipped', async () => {
   const ctx = setupTest();
-  const imp = { id: 'birch-id', name: 'birch', vmId: 'first' };
+  const imp = { id: 'birch-id', name: 'birch', vmID: 'first' };
   const confirmation = Promise.withResolvers<boolean>();
   const recover = mock(() => Promise.resolve(true));
 
@@ -291,7 +291,7 @@ test('it discards a pending confirmation when a VM is skipped', async () => {
 
 test('it discards a pending confirmation when a VM is replaced', async () => {
   const ctx = setupTest();
-  const imp = { id: 'birch-id', name: 'birch', vmId: 'first' };
+  const imp = { id: 'birch-id', name: 'birch', vmID: 'first' };
   const confirmation = Promise.withResolvers<boolean>();
   const recover = mock(() => Promise.resolve(true));
 
@@ -304,7 +304,7 @@ test('it discards a pending confirmation when a VM is replaced', async () => {
   });
 
   watchdog.observe(imp, false);
-  watchdog.observe({ ...imp, vmId: 'second' }, false);
+  watchdog.observe({ ...imp, vmID: 'second' }, false);
   confirmation.resolve(true);
 
   await watchdog.settle();

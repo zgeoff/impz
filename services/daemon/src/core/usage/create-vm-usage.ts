@@ -69,12 +69,20 @@ export interface VMUsageReader {
   // looks at the VM now; null when it is gone
   readonly readUsage: (vmID: string) => Promise<VMUsage | null>;
 
+  // The CPU time of the VM's own process since it started, and null when that can't be read. It is no
+  // look: `readUsage` counts from its own last look, and counts the imp's whole cgroup where it can,
+  // which holds the page handler of a restored VM as well.
+  readonly readCPUMs: (vmID: string) => Promise<number | null>;
+
   // the VM's memory as of the last look, or of a look now when there was none
   readonly readMemory: (vmID: string) => Promise<VmMemory>;
 
   // Forgets every other VM. The next look at one of those goes on from its stored start.
   readonly keepOnly: (isKept: (vmID: string) => boolean) => void;
 }
+
+// /proc/<pid>/stat counts CPU time in USER_HZ ticks, hundredths of a second.
+const USEC_PER_TICK = 10_000;
 
 export function createVMUsage(readers: UsageReaders): VMUsageReader {
   let sequence = 0;
@@ -138,6 +146,11 @@ export function createVMUsage(readers: UsageReaders): VMUsageReader {
 
       return look?.usage ?? null;
     },
+    readCPUMs: async (vmID) => {
+      const ticks = await readers.host.readCpuTicks(buildFirecrackerHandle(vmID));
+
+      return ticks === null ? null : (ticks * USEC_PER_TICK) / 1000;
+    },
     readMemory: async (vmID) => {
       const look = seen.get(vmID);
 
@@ -158,9 +171,6 @@ export function createVMUsage(readers: UsageReaders): VMUsageReader {
     },
   };
 }
-
-// /proc/<pid>/stat counts CPU time in USER_HZ ticks, hundredths of a second.
-const USEC_PER_TICK = 10_000;
 
 async function readCounters(
   readers: UsageReaders,

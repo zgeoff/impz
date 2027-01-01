@@ -31,7 +31,8 @@ const answer = await client.operations.cancel({ id }); // the operation, or refu
 | `operations.cancel`                 | needs `manage` on the imp, or on the host for work without an imp                    |
 
 - A snapshot repairs nothing. An imp whose VM has just died shows as running until the next pass of
-  [guest activity](../services/guest-activity.md), 2 s at most, and that pass then gives an event.
+  [guest activity](../../../services/daemon/src/services/guest-activity/DESIGN.md), 2 s at most, and
+  that pass then gives an event.
 - `events.list` takes a `limit` of up to 500, and answers with the events and the next position.
 - `operations.list` takes `impID`, `isOpen` and a `limit` of up to 100. It looks through all open
   work and the newest 1,000 that ended.

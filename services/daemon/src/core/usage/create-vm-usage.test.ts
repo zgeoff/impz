@@ -13,7 +13,7 @@ import { createVMUsage } from './create-vm-usage';
 function setupTest() {
   const state: {
     cpu: CpuStat | null;
-    ticks: number;
+    ticks: number | null;
 
     // null while the VM has no network interface to read
     net: { rxBytes: number; txBytes: number } | null;
@@ -472,6 +472,33 @@ test('#readUsage leaves a later boot alone when a look at an earlier boot finish
   const usage = await ctx.usage.readUsage('v_11');
 
   expect(usage?.cpuMs).toBe(500);
+});
+
+test('#readCPUMs counts the process alone, and takes nothing from the total that #readUsage counts', async () => {
+  const ctx = setupTest();
+
+  await ctx.usage.startCounting({ id: 'a', slot: 1 }, 'v_10');
+
+  ctx.state.cpu = { usageUsec: 400_000, throttledUsec: 0 };
+  ctx.state.ticks = 15;
+
+  const cpuMs = await ctx.usage.readCPUMs('v_10');
+
+  ctx.state.cpu = { usageUsec: 900_000, throttledUsec: 0 };
+
+  const usage = await ctx.usage.readUsage('v_10');
+
+  expect({ cpuMs, total: usage?.cpuMs }).toStrictEqual({ cpuMs: 150, total: 900 });
+});
+
+test('#readCPUMs answers null when nobody can read the process', async () => {
+  const ctx = setupTest();
+
+  ctx.state.ticks = null;
+
+  const cpuMs = await ctx.usage.readCPUMs('v_10');
+
+  expect(cpuMs).toBeNull();
 });
 
 test('#readMemory keeps the newer look when an earlier one finishes after it', async () => {

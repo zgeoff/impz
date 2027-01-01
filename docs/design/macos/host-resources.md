@@ -71,8 +71,9 @@ interface VzGroup {
 - If any CPU or memory field is missing, skip the sample and keep the last successful sample and
   counter baseline for that VM ID. Show the last successful sample with its original timestamp. Omit
   the sample and its RAM and RSS readings until the first successful sample.
-- If a CPU reading is missing, answer `null`. [Idle sleep](../features/idle-sleep.md) doesn't count
-  CPU for that look or for the next one, which has nothing to compare with.
+- If a CPU reading is missing, answer `null`.
+  [Idle sleep](../../../services/daemon/src/features/idle-sleep/DESIGN.md) doesn't count CPU for
+  that look or for the next one, which has nothing to compare with.
 
 ## Decisions
 

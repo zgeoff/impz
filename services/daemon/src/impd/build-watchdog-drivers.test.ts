@@ -64,10 +64,10 @@ async function setupTest(options: Pick<TestImpdOptions, 'wrapDatabase'> = {}) {
 
     invariant(imp && current);
 
-    current.follow(imp, { kind: 'silent' });
+    current.follow({ ...imp, vmID: imp.vmId }, { kind: 'silent' });
     harness.advance(11_000);
     harness.fake.queue('agentReady', 'fail', 'fail');
-    current.follow(imp, { kind: 'silent' });
+    current.follow({ ...imp, vmID: imp.vmId }, { kind: 'silent' });
 
     await current.settle();
   };
@@ -100,10 +100,10 @@ test('it marks since when the agent is silent and keeps the imp running under re
 
   invariant(typeof created?.vmId === 'string');
 
-  ctx.watchdog.follow(created, { kind: 'silent' });
+  ctx.watchdog.follow({ ...created, vmID: created.vmId }, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
-  ctx.watchdog.follow(created, { kind: 'silent' });
+  ctx.watchdog.follow({ ...created, vmID: created.vmId }, { kind: 'silent' });
 
   await ctx.watchdog.settle();
 
@@ -128,17 +128,17 @@ test('it starts to count again for an imp whose turn is taken as the wait ends',
 
   invariant(created);
 
-  ctx.watchdog.follow(created, { kind: 'silent' });
+  ctx.watchdog.follow({ ...created, vmID: created.vmId }, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
 
   await ctx.impd.imps.withImp({ kind: 'resolved', imp: created }, async () => {
-    ctx.watchdog.follow(created, { kind: 'silent' });
+    ctx.watchdog.follow({ ...created, vmID: created.vmId }, { kind: 'silent' });
 
     await ctx.watchdog.settle();
   });
 
-  ctx.watchdog.follow(created, { kind: 'silent' });
+  ctx.watchdog.follow({ ...created, vmID: created.vmId }, { kind: 'silent' });
 
   await ctx.watchdog.settle();
 
@@ -164,13 +164,13 @@ test('it restarts a guest cold and records why, with an open use', async () => {
   const use = ctx.impd.imps.tracker.reserve(created.id, 'exec', () => {});
 
   use.bind(created.vmId);
-  ctx.watchdog.follow(created, { kind: 'silent' });
+  ctx.watchdog.follow({ ...created, vmID: created.vmId }, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
 
   const lines = captureImpdLogs();
 
-  ctx.watchdog.follow(created, { kind: 'silent' });
+  ctx.watchdog.follow({ ...created, vmID: created.vmId }, { kind: 'silent' });
 
   await ctx.watchdog.settle();
 
@@ -267,10 +267,10 @@ test('it keeps the awake deadline across the watchdog’s cold restart', async (
 
   invariant(created);
 
-  ctx.watchdog.follow(created, { kind: 'silent' });
+  ctx.watchdog.follow({ ...created, vmID: created.vmId }, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
-  ctx.watchdog.follow(created, { kind: 'silent' });
+  ctx.watchdog.follow({ ...created, vmID: created.vmId }, { kind: 'silent' });
 
   await ctx.watchdog.settle();
 
@@ -296,14 +296,14 @@ test('it logs why a restart failed under restart when the cold boot fails', asyn
 
   invariant(typeof created?.vmId === 'string');
 
-  ctx.watchdog.follow(created, { kind: 'silent' });
+  ctx.watchdog.follow({ ...created, vmID: created.vmId }, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
   ctx.fake.queue('boot', 'fail');
 
   const lines = captureImpdLogs();
 
-  ctx.watchdog.follow(created, { kind: 'silent' });
+  ctx.watchdog.follow({ ...created, vmID: created.vmId }, { kind: 'silent' });
 
   await ctx.watchdog.settle();
 
@@ -327,10 +327,10 @@ test('it records a watchdog restart as the cause of a cold boot', async () => {
 
   invariant(created);
 
-  ctx.watchdog.follow(created, { kind: 'silent' });
+  ctx.watchdog.follow({ ...created, vmID: created.vmId }, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
-  ctx.watchdog.follow(created, { kind: 'silent' });
+  ctx.watchdog.follow({ ...created, vmID: created.vmId }, { kind: 'silent' });
 
   await ctx.watchdog.settle();
 
@@ -615,13 +615,13 @@ test('it keeps the VM under restart when the agent answers again under the lock'
 
   invariant(typeof created?.vmId === 'string');
 
-  ctx.watchdog.follow(created, { kind: 'silent' });
+  ctx.watchdog.follow({ ...created, vmID: created.vmId }, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'ok');
 
   const lines = captureImpdLogs();
 
-  ctx.watchdog.follow(created, { kind: 'silent' });
+  ctx.watchdog.follow({ ...created, vmID: created.vmId }, { kind: 'silent' });
 
   await ctx.watchdog.settle();
 
@@ -651,10 +651,10 @@ test('it leaves alone under restart a VM that a sleep and a wake replaced during
 
   const seen = { ...created, vmId: 'v_replaced' };
 
-  ctx.watchdog.follow(seen, { kind: 'silent' });
+  ctx.watchdog.follow({ ...seen, vmID: seen.vmId }, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
-  ctx.watchdog.follow(seen, { kind: 'silent' });
+  ctx.watchdog.follow({ ...seen, vmID: seen.vmId }, { kind: 'silent' });
 
   await ctx.watchdog.settle();
 
