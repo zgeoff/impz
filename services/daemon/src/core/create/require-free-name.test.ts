@@ -1,39 +1,21 @@
-import { expect, onTestFinished, test } from 'bun:test';
-import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { expect, test } from 'bun:test';
 import { requireFreeName } from './require-free-name';
 
-function setupTest() {
-  const stack = new AsyncDisposableStack();
-
-  onTestFinished(() => stack.disposeAsync());
-
-  return startTestImpd(stack).then((ctx) =>
-    Object.assign(ctx, {
-      https: {
-        domain: 'imp.example.com',
-        apiHost: 'dash.imp.example.com',
-        httpsPort: 443,
-        public: null,
-      },
-    }),
-  );
-}
-
-test('it refuses an imp named like the label of the API host', async () => {
-  const ctx = await setupTest();
+test('it refuses an imp named like the label of the API host', () => {
+  const https = { domain: 'imp.example.com', apiHost: 'dash.imp.example.com' };
 
   expect(() => {
-    requireFreeName(ctx.https, 'dash');
+    requireFreeName(https, 'dash');
   }).toThrow(
     "imp name dash is taken: dash.imp.example.com serves impd's API and dashboard (IMP_API_HOST), so an imp served at dash would share its host; choose another name",
   );
 });
 
-test('it refuses a service whose address is the label of the API host', async () => {
-  const ctx = await setupTest();
+test('it refuses a service whose address is the label of the API host', () => {
+  const https = { domain: 'imp.example.com', apiHost: 'web--shop.imp.example.com' };
 
   expect(() => {
-    requireFreeName({ ...ctx.https, apiHost: 'web--shop.imp.example.com' }, 'shop', null, {
+    requireFreeName(https, 'shop', null, {
       web: 3000,
     });
   }).toThrow(
@@ -41,19 +23,19 @@ test('it refuses a service whose address is the label of the API host', async ()
   );
 });
 
-test('it allows any other name', async () => {
-  const ctx = await setupTest();
+test('it allows any other name', () => {
+  const https = { domain: 'imp.example.com', apiHost: 'dash.imp.example.com' };
 
   expect(() => {
-    requireFreeName(ctx.https, 'dev');
+    requireFreeName(https, 'dev');
   }).not.toThrow();
 });
 
-test('it allows every name when the API is on the bare domain', async () => {
-  const ctx = await setupTest();
+test('it allows every name when the API is on the bare domain', () => {
+  const https = { domain: 'imp.example.com', apiHost: 'imp.example.com' };
 
   expect(() => {
-    requireFreeName({ ...ctx.https, apiHost: ctx.https.domain }, 'dash');
+    requireFreeName(https, 'dash');
   }).not.toThrow();
 });
 
@@ -63,18 +45,18 @@ test('it allows every name when HTTPS is off', () => {
   }).not.toThrow();
 });
 
-test('it refuses an imp in a project whose host label is the label of the API host', async () => {
-  const ctx = await setupTest();
+test('it refuses an imp in a project whose host label is the label of the API host', () => {
+  const https = { domain: 'imp.example.com', apiHost: 'dash--shop.imp.example.com' };
 
   expect(() => {
-    requireFreeName({ ...ctx.https, apiHost: 'dash--shop.imp.example.com' }, 'dash', 'shop');
+    requireFreeName(https, 'dash', 'shop');
   }).toThrow('so an imp served at dash--shop would share its host; choose another name');
 });
 
-test('it allows an imp in a project whose name alone is the label of the API host', async () => {
-  const ctx = await setupTest();
+test('it allows an imp in a project whose name alone is the label of the API host', () => {
+  const https = { domain: 'imp.example.com', apiHost: 'dash.imp.example.com' };
 
   expect(() => {
-    requireFreeName(ctx.https, 'dash', 'shop');
+    requireFreeName(https, 'dash', 'shop');
   }).not.toThrow();
 });
