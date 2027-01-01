@@ -282,9 +282,9 @@ route_is_ra() { [[ " $1 " == *" proto ra "* ]]; }
 # render_ra_file UPLINK: the sysctl.d file. The key's slash form keeps a
 # dotted interface name (eth0.100) whole.
 render_ra_file() {
-  printf '%s\n' "# Written by deploy/bootstrap.sh (docs/guides/install.md#ipv6). Podman turns on" \
-    "# IPv6 forwarding for imp-host's network; with forwarding on, the kernel" \
-    "# takes router adverts on $1 only with accept_ra=2." \
+  printf '%s\n' "# Written by deploy/bootstrap.sh. Podman turns on IPv6 forwarding for" \
+    "# imp-host's network; with forwarding on, the kernel takes router adverts" \
+    "# on $1 only with accept_ra=2." \
     "net/ipv6/conf/$1/accept_ra = 2"
 }
 
@@ -321,7 +321,7 @@ ra_userspace() {
     log "router adverts: $owner takes them on $uplink; IPv6 was on already"
     return
   fi
-  local why="the IPv6 default route on $uplink comes from router adverts that $owner takes. Podman turns on IPv6 forwarding for imp-host's network, and $owner may then drop them, and the route with them. Make it keep router adverts with forwarding on (systemd-networkd: IPv6AcceptRA=yes; netplan: accept-ra: true), then run again with --ipv6 on --ra-handled (docs/guides/install.md#ipv6)"
+  local why="the IPv6 default route on $uplink comes from router adverts that $owner takes. Podman turns on IPv6 forwarding for imp-host's network, and $owner may then drop them, and the route with them. Make it keep router adverts with forwarding on (systemd-networkd: IPv6AcceptRA=yes; netplan: accept-ra: true), then run again with --ipv6 on --ra-handled"
   [ -n "$ipv6_auto" ] || die "$why; or give --ipv6 off"
   warn "$why. ipv6: off"
   return 1

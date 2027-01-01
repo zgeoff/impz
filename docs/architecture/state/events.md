@@ -18,8 +18,7 @@ A cursor has `after`, the sequence number a client has read through. It can also
 which identifies the log history. An imp snapshot holds the current, visible imps and the cursor to
 read on from.
 
-See [reading events](../../guides/operations.md#follow-and-resume-events),
-[how impd checks access](../access/authorization.md), and
+See [how impd checks access](../access/authorization.md) and
 [how impd records and resumes operations](./operations.md).
 
 ## Event writes

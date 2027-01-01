@@ -1,7 +1,6 @@
 # Boots NixOS VMs with nixosModules.imp, as scripts/test-bootstrap.sh --stub
-# does for bootstrap.sh. No imp boots; that needs the release image
-# (docs/guides/nixos.md#test-it). Needs KVM, with nesting for the VMs'
-# /dev/kvm.
+# does for bootstrap.sh. No imp boots; that needs the release image. Needs
+# KVM, with nesting for the VMs' /dev/kvm.
 #
 # host: a ZFS pool on a second disk and a stand-in image that runs the real
 #   host/scripts/tailscale-up.sh against a fake tailscale, after

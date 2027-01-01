@@ -551,7 +551,6 @@ in
 
     systemd.services.imp-host = {
       description = "imp host (impd, Firecracker, tailscaled)";
-      documentation = [ "https://github.com/zgeoff/impz/blob/main/docs/guides/nixos.md" ];
       wantedBy = [ "multi-user.target" ];
       requires = [ "imp-host-image.service" ] ++ lib.optional zfs "imp-zfs-dataset.service";
       wants = [ "network-online.target" ];

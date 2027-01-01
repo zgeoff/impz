@@ -12,13 +12,13 @@
       mkPulumiPlugin = import ./deploy/nixos/pulumi-plugin.nix;
     in
     {
-      # The imp host on NixOS (docs/guides/nixos.md).
+      # The imp host on NixOS.
       nixosModules.imp = ./deploy/nixos/module.nix;
       nixosModules.default = self.nixosModules.imp;
 
       # The Pulumi plugin of a release, patched to start on NixOS. A flake at a
       # commit can't pin the hash of the asset built from it, so this takes the
-      # version and hash (docs/guides/nixos.md#the-pulumi-plugin).
+      # version and hash.
       lib.mkPulumiPlugin = mkPulumiPlugin;
 
       # The module's nix-unit cases, which checks.eval runs.

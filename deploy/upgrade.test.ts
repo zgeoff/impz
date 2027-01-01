@@ -246,7 +246,7 @@ test('it refuses --compose, saying the systemd unit replaces the Compose recipe'
   expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toStrictEqual({
     exitCode: 1,
     stderr:
-      'upgrade: the Compose recipe is gone; the systemd unit that deploy/bootstrap.sh installs replaces it (docs/guides/install.md). Nothing changed.\n',
+      'upgrade: the Compose recipe is gone, and a systemd unit replaces it: take imp-host down with docker compose, then run deploy/bootstrap.sh, which installs the unit. Nothing changed.\n',
   });
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe('');
@@ -346,7 +346,7 @@ test('it refuses to run without lib/host-env.sh beside it, saying how to take bo
   expect(result.stderr.toString()).toBe(
     'upgrade: no ./lib/host-env.sh beside this script; take both from the new image: ' +
       'podman run --rm <new image> tar -cf - -C /usr/local/share/imp deploy | tar -xf -, ' +
-      'then run deploy/upgrade.sh (docs/guides/operations.md#upgrade)\n',
+      'then run deploy/upgrade.sh\n',
   );
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe('');
@@ -372,7 +372,7 @@ test('it refuses a host with no imp-host container under Podman or Docker, befor
   expect(result.exitCode).toBe(1);
 
   expect(result.stderr.toString()).toBe(
-    'upgrade: no imp-host container; start the host first (docs/guides/install.md)\n',
+    'upgrade: no imp-host container; start the host first with systemctl start imp-host, or install it with deploy/bootstrap.sh\n',
   );
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
@@ -553,7 +553,8 @@ test('it keeps the units of a Docker host as .baks, and names them in the rollba
       `then mv ${proxyBackup} ${join(ctx.directoryPath, 'imp-docker-proxy.service')}, ` +
       'then systemctl daemon-reload, then systemctl enable --now imp-docker-proxy, ' +
       'then systemctl start imp-host.\n' +
-      'upgrade: imp no longer needs Docker; docs/guides/operations.md#upgrade says how to remove it.\n',
+      'upgrade: imp no longer needs Docker. Once you no longer need to roll back, ' +
+      'run docker image rm old, and remove Docker if nothing else uses it.\n',
   );
 });
 

@@ -877,9 +877,9 @@ test('#render_ra_file keeps a dotted interface name whole', () => {
 
   expect(runSourcedFunction({ script, fn: 'render_ra_file', args: ['eth0.100'] }).stdout)
     .toMatchInlineSnapshot(`
-      "# Written by deploy/bootstrap.sh (docs/guides/install.md#ipv6). Podman turns on
-      # IPv6 forwarding for imp-host's network; with forwarding on, the kernel
-      # takes router adverts on eth0.100 only with accept_ra=2.
+      "# Written by deploy/bootstrap.sh. Podman turns on IPv6 forwarding for
+      # imp-host's network; with forwarding on, the kernel takes router adverts
+      # on eth0.100 only with accept_ra=2.
       net/ipv6/conf/eth0.100/accept_ra = 2
       "
     `);
@@ -1436,7 +1436,7 @@ test('#preflight refuses a host whose imp-host runs under Docker', () => {
     exitCode: 1,
     stdout: '== preflight\nbootstrap: OS: Ubuntu 24.04.3 LTS\n',
     stderr:
-      'bootstrap: imp-host runs under Docker, from an older release: run deploy/upgrade.sh of this release, which moves the host to Podman (docs/guides/operations.md#upgrade); nothing changed\n',
+      'bootstrap: imp-host runs under Docker, from an older release: run deploy/upgrade.sh of this release, which moves the host to Podman; nothing changed\n',
   });
 });
 
@@ -1704,7 +1704,7 @@ test('#check_docker_host refuses a host whose imp-host runs under Docker, naming
     exitCode: 1,
     stdout: '',
     stderr:
-      'bootstrap: imp-host runs under Docker, from an older release: run deploy/upgrade.sh of this release, which moves the host to Podman (docs/guides/operations.md#upgrade); nothing changed\n',
+      'bootstrap: imp-host runs under Docker, from an older release: run deploy/upgrade.sh of this release, which moves the host to Podman; nothing changed\n',
   });
 });
 
@@ -1731,7 +1731,7 @@ test('#check_docker_host refuses a stopped older host whose installed unit runs 
     exitCode: 1,
     stdout: '',
     stderr:
-      'bootstrap: imp-host runs under Docker, from an older release: run deploy/upgrade.sh of this release, which moves the host to Podman (docs/guides/operations.md#upgrade); nothing changed\n',
+      'bootstrap: imp-host runs under Docker, from an older release: run deploy/upgrade.sh of this release, which moves the host to Podman; nothing changed\n',
   });
 });
 

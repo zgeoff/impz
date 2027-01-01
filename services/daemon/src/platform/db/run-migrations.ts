@@ -124,7 +124,7 @@ function requireKnownMigrations(
   const known = Object.keys(migrations).toSorted().at(-1) ?? '';
 
   throw new Error(
-    `the database is at migration ${newest}, newer than this impd's last, ${known}: start the impd that wrote it or a newer one, or restore an older database copy (docs/guides/operations.md#database-copy-and-restore)`,
+    `the database is at migration ${newest}, newer than this impd's last, ${known}: start the impd that wrote it or a newer one, or restore an older database copy with deploy/restore-db.sh`,
   );
 }
 

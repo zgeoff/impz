@@ -771,8 +771,7 @@ jobs:
         continue-on-error: true
         run: sudo podman rm -f imp-dev
 
-  # The NixOS VM test, which needs /dev/kvm, and nested KVM inside the VMs
-  # (docs/guides/nixos.md#test-it).
+  # The NixOS VM test, which needs /dev/kvm, and nested KVM inside the VMs.
   nix-vm:
     needs: [pick-tests, checks]
     if: ${{ fromJSON(needs.pick-tests.outputs.runs)['nix-vm'] }}

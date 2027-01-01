@@ -167,7 +167,7 @@ ONE IMP
         hold    Keep an imp awake for a while (0 releases)
       update    Change an imp's CPU limit or weight (at once when running), its vCPUs (stopped only), its HTTP port, its project, its labels or its disk size
         fork    Create an imp from another imp's disk or checkpoint, or its running memory (--memory)
-        move    Move an imp to another saved host: a running or stopped one cold, a sleeping one with its memory (see docs/guides/hosts.md)
+        move    Move an imp to another saved host: a running or stopped one cold, a sleeping one with its memory
       remove    Destroy an imp and its disk and checkpoints
         exec    Run a command in an imp (impz exec [-t] <name> -- cmd args)
      console    Open a shell in an imp, in a session that outlives the terminal (ctrl-] detaches)

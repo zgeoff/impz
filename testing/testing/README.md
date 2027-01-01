@@ -48,29 +48,21 @@ test('it creates an imp from a test image', async () => {
 ```
 
 Register `impd.stop` with `onTestFinished` to stop impd and remove its temporary data even if the
-test fails. For more examples, see the [testing guide](../../docs/guides/testing.md).
+test fails.
 
 ## Features
 
-- **[Daemon tests](../../docs/guides/testing.md#control-the-test-daemon):** Test the impd API and
-  imp lifecycle in a Bun process.
-- **[Commands](../../docs/guides/testing.md#run-commands):** Answer the commands your client runs in
-  an imp with a handler.
-- **[Image adds](../../docs/guides/testing.md#add-images):** Add an image from a stubbed reference,
-  with no registry.
-- **[Fault injection](../../docs/guides/testing.md#inject-faults):** Test how your client handles
-  failed requests and broken connections.
-- **[Test identity tokens](../../docs/guides/testing.md#sign-an-identity-token):** Test your
-  verifier without starting impd.
-- **[Servers in an imp](../../docs/guides/testing.md#play-a-server-in-the-imp):** Use a handler to
-  answer the connections your client opens to an imp.
-- **[Reverse forwards](../../docs/guides/testing.md#connect-to-a-reverse-forward):** Connect to a
-  forward from a stand-in guest, by port or by Unix socket.
+- **Daemon tests:** Test the impd API and imp lifecycle in a Bun process.
+- **Commands:** Answer the commands your client runs in an imp with a handler.
+- **Image adds:** Add an image from a stubbed reference, with no registry.
+- **Fault injection:** Test how your client handles failed requests and broken connections.
+- **Test identity tokens:** Test your verifier without starting impd.
+- **Servers in an imp:** Use a handler to answer the connections your client opens to an imp.
+- **Reverse forwards:** Connect to a forward from a stand-in guest, by port or by Unix socket.
 
 ## Configuration
 
-Pass daemon settings to `startTestImpd` in `env`. See
-[how to configure the test daemon](../../docs/guides/testing.md#configuration).
+Pass daemon settings to `startTestImpd` in `env`.
 
 ## Documentation
 

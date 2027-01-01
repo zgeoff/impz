@@ -4,8 +4,7 @@
 #   deploy/upgrade.sh
 #
 # A host on an older release gets this script, with the deploy/lib/host-env.sh
-# it sources, from the new image, not from its own release
-# (docs/guides/operations.md#upgrade):
+# it sources, from the new image, not from its own release:
 #
 #   podman run --rm <new image> tar -cf - -C /usr/local/share/imp deploy | tar -xf -
 #   deploy/upgrade.sh
@@ -47,7 +46,7 @@
 #    release-please marker lines.
 # 4. Prints how to roll back, how many imps will boot cold and how many run
 #    outdated parts, then lists the imps: a NOTE says which boot cold on
-#    their next wake, and why (docs/guides/operations.md#upgrade).
+#    their next wake, and why.
 #
 # Needs podman, curl and jq on the host, and docker to move a Docker host.
 #
@@ -69,7 +68,7 @@ here=${BASH_SOURCE[0]%/*}
 [ "$here" != "${BASH_SOURCE[0]}" ] || here=.
 host_env=$here/lib/host-env.sh
 if [ ! -r "$host_env" ]; then
-  echo "upgrade: no $host_env beside this script; take both from the new image: podman run --rm <new image> tar -cf - -C /usr/local/share/imp deploy | tar -xf -, then run deploy/upgrade.sh (docs/guides/operations.md#upgrade)" >&2
+  echo "upgrade: no $host_env beside this script; take both from the new image: podman run --rm <new image> tar -cf - -C /usr/local/share/imp deploy | tar -xf -, then run deploy/upgrade.sh" >&2
   exit 1
 fi
 # shellcheck source=deploy/lib/host-env.sh
@@ -92,7 +91,7 @@ readonly legacy_image_line=IMP_HOST_IMAGE=ghcr.io/zgeoff/imp-host:latest
 case ${1:-} in
   '') ;;
   --compose)
-    echo "upgrade: the Compose recipe is gone; the systemd unit that deploy/bootstrap.sh installs replaces it (docs/guides/install.md). Nothing changed." >&2
+    echo "upgrade: the Compose recipe is gone, and a systemd unit replaces it: take imp-host down with docker compose, then run deploy/bootstrap.sh, which installs the unit. Nothing changed." >&2
     exit 1
     ;;
   *)
@@ -510,7 +509,7 @@ done
 
 runtime=$(find_runtime)
 if [ -z "$runtime" ]; then
-  echo "upgrade: no $container container; start the host first (docs/guides/install.md)" >&2
+  echo "upgrade: no $container container; start the host first with systemctl start $container, or install it with deploy/bootstrap.sh" >&2
   exit 1
 fi
 
@@ -535,7 +534,7 @@ new=$(image_id "$new_ref")
 contract=$(podman image inspect -f '{{index .Config.Labels "imp.host-contract"}}' "$image")
 if [ "$contract" != no-docker ]; then
   echo "upgrade: $image needs a Docker socket (imp.host-contract ${contract:-unset}), which a Podman host does not give. Nothing changed." >&2
-  echo "upgrade: to roll back to it, put back the imp-host.service.bak-<time> (and imp-docker-proxy.service.bak-<time>) units that the upgrade from it kept, or run deploy/bootstrap.sh of its release (docs/guides/operations.md#upgrade)." >&2
+  echo "upgrade: to roll back to it, put back the imp-host.service.bak-<time> (and imp-docker-proxy.service.bak-<time>) units that the upgrade from it kept, or run deploy/bootstrap.sh of its release." >&2
   exit 1
 fi
 
@@ -562,7 +561,7 @@ fetch_file imp-host.service "$unit_file" || exit 1
 # An image from before the move to Podman has the no-docker label and a unit
 # that runs Docker, which would put this host back on Docker.
 if ! grep -q '^ExecStart=/usr/bin/podman run ' "$unit_file.new"; then
-  echo "upgrade: the imp-host.service in $image does not run Podman, which this host runs imp-host with; to go back to it, put back the units that the upgrade from it kept, or run deploy/bootstrap.sh of its release (docs/guides/operations.md#upgrade). Nothing changed." >&2
+  echo "upgrade: the imp-host.service in $image does not run Podman, which this host runs imp-host with; to go back to it, put back the units that the upgrade from it kept, or run deploy/bootstrap.sh of its release. Nothing changed." >&2
   exit 1
 fi
 
@@ -640,7 +639,7 @@ pick_cli
 
 if [ "$moved_from" = docker ]; then
   echo "upgrade: done, on Podman. $(format_rollback)"
-  echo "upgrade: imp no longer needs Docker; docs/guides/operations.md#upgrade says how to remove it."
+  echo "upgrade: imp no longer needs Docker. Once you no longer need to roll back, run docker image rm $old, and remove Docker if nothing else uses it."
 else
   echo "upgrade: done. $(format_rollback)"
 fi

@@ -99,10 +99,10 @@ in
         "80:7480"
       ];
       description = ''
-        podman -p specs that publish the public listeners for public imps
-        (docs/guides/https.md#public-imps), as IMP_PUBLIC_PORTS does for
-        deploy/imp-host.service. Set IMP_PUBLIC_IP in settings too, and open
-        the ports in the host's firewall.
+        podman -p specs that publish the public listeners for public imps,
+        as IMP_PUBLIC_PORTS does for deploy/imp-host.service. Set
+        IMP_PUBLIC_IP in settings too, and open the ports in the host's
+        firewall.
       '';
     };
 
@@ -133,8 +133,8 @@ in
         IMP_IDLE_TIMEOUT_S = 60;
       };
       description = ''
-        More imp-host.env keys (docs/guides/install.md#change-host-settings). They go into
-        the Nix store: put secrets in environmentFile.
+        More imp-host.env keys. They go into the Nix store: put secrets in
+        environmentFile.
       '';
     };
 
@@ -154,10 +154,10 @@ in
       enable = lib.mkEnableOption ''
         imps' IPv6: imp-host runs on the Podman network imp-host, with the
         /64 `ipv6.subnet` and the bridge br-imphost, behind netavark's NAT66,
-        and impd's IMP_SUBNET6=auto gives imps IPv6 behind its own NAT66
-        (docs/guides/nixos.md#ipv6). Podman turns on IPv6 forwarding for it,
-        so the host's IPv6 default route must not depend on router adverts
-        the kernel would then drop: an assertion asks for a static
+        and impd's IMP_SUBNET6=auto gives imps IPv6 behind its own NAT66.
+        Podman turns on IPv6 forwarding for it, so the host's IPv6 default
+        route must not depend on router adverts the kernel would then drop:
+        an assertion asks for a static
         networking.defaultGateway6, networkd with IPv6AcceptRA = true on
         `ipv6.uplink`, or `ipv6.routerAdverts`. Turning it off again
         cold-boots every imp that has an IPv6 prefix'';
@@ -239,8 +239,8 @@ in
       default = null;
       example = "/run/secrets/imp-dns-api-token";
       description = ''
-        The DNS provider's API token (docs/guides/https.md), outside the Nix
-        store, instead of IMP_DNS_API_TOKEN in environmentFile; set one, not
+        The DNS provider's API token, outside the Nix store,
+        instead of IMP_DNS_API_TOKEN in environmentFile; set one, not
         both. It is copied to /run/imp-host/dns before each start, when the
         file changes, and every 5 minutes, and impd reads the copy at each
         DNS call, so a new token works without a restart. A missing or

@@ -5,9 +5,8 @@
 #
 # <copy> is the path that `impz system copy-database` or deploy/upgrade.sh printed, a
 # database that an earlier run saved, or any file on the host that such a copy
-# was kept in. Everything that changed in
-# the database since the copy is lost: imps' records and access
-# (docs/guides/operations.md#restore-sqlite).
+# was kept in. Everything that changed in the database since the copy is lost:
+# imps' records and access.
 #
 # 1. Finds the data directory: /var/lib/imp on an XFS host. On a ZFS host that
 #    directory is empty, since the container mounts the dataset itself, so the

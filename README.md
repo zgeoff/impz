@@ -3,7 +3,6 @@
 
   <p>
     <a href="./docs/README.md">Documentation</a> •
-    <a href="./docs/guides/install.md#change-host-settings">Host settings</a> •
     <a href="./docs/architecture/overview.md">Architecture</a>
   </p>
 </div>
@@ -24,8 +23,8 @@ and try two things at once.
 
 ## Install
 
-Run `deploy/bootstrap.sh` from a release on a Linux host with `/dev/kvm`, or use the
-[NixOS module](./docs/guides/nixos.md). Then install the CLI on your own machine:
+Run `deploy/bootstrap.sh` from a release on a Linux host with `/dev/kvm`, or use the NixOS module.
+Then install the CLI on your own machine:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/zgeoff/impz/main/install.sh | sh
@@ -40,23 +39,17 @@ impz checkpoints restore box clean
 Most commands print JSON, so a script or an agent can read them. Add `--human` for tables and
 sentences.
 
-Read the [install guide](./docs/guides/install.md) for the host, Tailscale and the token.
-
 ## Features
 
 - **[A RAM budget](./docs/architecture/guests/memory.md):** when the host runs short, the imps you
   touched least go to sleep first.
-- **[Any OCI image](./docs/guides/images.md):** pull one from a registry, or build your own in a
-  throwaway imp.
-- **[Keys stay on the host](./docs/guides/connectors.md):** connectors add your API tokens on the
-  way out, so an agent inside an imp never sees them.
-- **[Egress rules](./docs/guides/networks.md):** decide what each imp may reach, and put imps on
-  private networks together.
-- **[A URL for every imp](./docs/guides/tailscale.md):** on your tailnet, or over
-  [HTTPS](./docs/guides/https.md) on your own domain.
-- **[Built for agents](./docs/guides/mcp.md):** an MCP server, a typed client on npm, and a
-  [dashboard](./docs/guides/install.md#open-the-dashboard).
+- **Any OCI image:** pull one from a registry, or build your own in a throwaway imp.
+- **Keys stay on the host:** connectors add your API tokens on the way out, so an agent inside an
+  imp never sees them.
+- **Egress rules:** decide what each imp may reach, and put imps on private networks together.
+- **A URL for every imp:** on your tailnet, or over HTTPS on your own domain.
+- **Built for agents:** an MCP server, a typed client on npm, and a dashboard.
 
 ## Documentation
 
-Read [docs/](./docs/README.md) for the architecture, the guides and development.
+Read [docs/](./docs/README.md) for the architecture and development.

@@ -91,7 +91,6 @@ scripts/           @impz/scripts, a private workspace package: the ci, dev, rele
 patches/           bun patches for third-party packages
 docs/
   architecture/    how imp is built
-  guides/          steps a user does
   reference/       generated reference
   runbooks/        operator and contributor procedures
 ```

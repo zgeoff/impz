@@ -322,7 +322,7 @@ COPY --from=compile /out/impd /out/impz /usr/local/bin/
 COPY --from=dashboard /src/apps/dashboard/dist /usr/local/share/imp/dashboard
 # deploy/bootstrap.sh and deploy/upgrade.sh install the units and seccomp
 # profile of the image they run; a host on an older release gets upgrade.sh
-# and restore-db.sh, with the lib/host-env.sh they source, from here (docs/guides/operations.md)
+# and restore-db.sh, with the lib/host-env.sh they source, from here
 COPY deploy/imp-host.service deploy/imp-host.seccomp.json deploy/upgrade.sh \
      deploy/restore-db.sh /usr/local/share/imp/deploy/
 # upgrade.sh reads from the new image which open work and moves that image cannot finish

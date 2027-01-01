@@ -1,7 +1,6 @@
-# pulumi-resource-impz from a GitHub release (docs/guides/nixos.md#the-pulumi-plugin).
-# The release's executable is a `bun build --compile` binary linked against
-# glibc, with /lib64/ld-linux-x86-64.so.2 as its ELF interpreter, which NixOS
-# does not have. Only that interpreter changes, to the store's loader. A
+# pulumi-resource-impz from a GitHub release. The release's executable is a
+# `bun build --compile` binary linked against glibc, with
+# /lib64/ld-linux-x86-64.so.2 as its ELF interpreter, which NixOS does not have. Only that interpreter changes, to the store's loader. A
 # compiled Bun program reads its JavaScript from the end of its own file, so
 # nothing else may be rewritten or stripped: no strip, no autoPatchelfHook.
 {
