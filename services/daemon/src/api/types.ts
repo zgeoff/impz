@@ -107,10 +107,20 @@ export interface PartCaller extends Caller {
 export interface RequestFacts {
   readonly authenticated?: Caller;
   readonly listener: 'api' | 'public';
+  readonly path: string;
+
+  // what the Host header names, in lower case and with no port; null when it names none
+  readonly host: string | null;
+
+  // true for a header of any scheme, so a way in can tell a malformed one from none
+  readonly hasAuthorization: boolean;
   readonly bearer: string | null;
   readonly sessionCookies: readonly string[];
   readonly takesCookies: boolean;
   readonly isSameOrigin: boolean;
+
+  // Also true for a client that is no browser, and for an address that the user typed.
+  readonly isAmbientOrigin: boolean;
   readonly isSecure: boolean;
   readonly peerAddress: string;
   readonly inProcess: Caller | null;

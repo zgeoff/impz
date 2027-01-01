@@ -1,6 +1,18 @@
 import { expect, test } from 'bun:test';
+import { readRequestFacts } from '../../../api/read-request-facts';
 import { buildStubTailscale } from '../../../test-utils/network/build-stub-tailscale';
 import { createKnownHosts, isAllowedAmbientRequest } from './is-allowed-ambient-request';
+
+function setupTest() {
+  return {
+    readFacts: (headers: Readonly<Record<string, string>>) =>
+      readRequestFacts(new Request('http://imp:7070/rpc/system/info', { headers }), {
+        listener: 'api',
+        peerAddress: null,
+        takesCookies: false,
+      }),
+  };
+}
 
 test.each([
   ['imp:7070'],
@@ -11,51 +23,44 @@ test.each([
 ])(
   '#isAllowedAmbientRequest takes the known host %p from a client that is not a browser',
   (host) => {
-    const request = new Request(`http://${host}/rpc/system/info`, { headers: { host } });
+    const ctx = setupTest();
 
     expect(
       isAllowedAmbientRequest(
-        request,
+        ctx.readFacts({ host }),
         new Set(['localhost', '[::1]', '[fd7a:115c:a1e0::7]', 'imp', 'imp.tail1234.ts.net']),
       ),
     ).toBeTrue();
   },
 );
 
-test('#isAllowedAmbientRequest refuses a host impd does not know, as after DNS rebinding', () => {
-  const request = new Request('http://rebound.example:7070/rpc/system/info', {
-    headers: { host: 'rebound.example:7070' },
-  });
+test.each([
+  ['rebound.example:7070', 'a host impd does not know, as after DNS rebinding'],
+  ['', 'a request with no host'],
+  ['imp 7070', 'a host header that names no host'],
+])('#isAllowedAmbientRequest refuses %p, %s', (host) => {
+  const ctx = setupTest();
 
-  expect(isAllowedAmbientRequest(request, new Set(['localhost', 'imp']))).toBeFalse();
-});
-
-test('#isAllowedAmbientRequest refuses a request with no host', () => {
-  const request = new Request('http://imp:7070/rpc/system/info', { headers: { host: '' } });
-
-  expect(isAllowedAmbientRequest(request, new Set(['imp']))).toBeFalse();
-});
-
-test('#isAllowedAmbientRequest refuses a host header that names no host', () => {
-  const request = new Request('http://imp:7070/rpc/system/info', {
-    headers: { host: 'imp 7070' },
-  });
-
-  expect(isAllowedAmbientRequest(request, new Set(['imp']))).toBeFalse();
+  expect(
+    isAllowedAmbientRequest(ctx.readFacts({ host }), new Set(['localhost', 'imp'])),
+  ).toBeFalse();
 });
 
 test('#isAllowedAmbientRequest takes a browser on impd’s own origin', () => {
-  const request = new Request('http://imp:7070/rpc/system/info', {
-    headers: { host: 'imp:7070', origin: 'http://imp:7070', 'sec-fetch-site': 'same-origin' },
+  const ctx = setupTest();
+
+  const request = ctx.readFacts({
+    host: 'imp:7070',
+    origin: 'http://imp:7070',
+    'sec-fetch-site': 'same-origin',
   });
 
   expect(isAllowedAmbientRequest(request, new Set(['imp']))).toBeTrue();
 });
 
 test('#isAllowedAmbientRequest takes a navigation the user typed', () => {
-  const request = new Request('http://imp:7070/', {
-    headers: { host: 'imp:7070', 'sec-fetch-site': 'none' },
-  });
+  const ctx = setupTest();
+  const request = ctx.readFacts({ host: 'imp:7070', 'sec-fetch-site': 'none' });
 
   expect(isAllowedAmbientRequest(request, new Set(['imp']))).toBeTrue();
 });
@@ -70,9 +75,8 @@ test.each([
   [{ 'sec-fetch-site': 'cross-site' }, 'a page on another site'],
   [{ origin: 'http://[imp' }, 'an origin that is no URL'],
 ])('#isAllowedAmbientRequest refuses %p, from %s', (headers) => {
-  const request = new Request('http://imp:7070/rpc/system/info', {
-    headers: { host: 'imp:7070', ...headers },
-  });
+  const ctx = setupTest();
+  const request = ctx.readFacts({ host: 'imp:7070', ...headers });
 
   expect(isAllowedAmbientRequest(request, new Set(['imp']))).toBeFalse();
 });

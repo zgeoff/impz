@@ -4,12 +4,9 @@ import { recordSecurityEvent } from './record-security-event';
 
 const ABSENT: AuthAnswer = { kind: 'absent' };
 
-// RFC 9110 reads the scheme in any case.
-const BEARER_PATTERN = /^Bearer (?<token>\S+)$/iv;
-
 // An access token that the OAuth server gave a client, or a service client's token.
 export function createOAuthWayIn(oauth: Pick<ImpdMcpAuth, 'server' | 'readCaller'>): WayIn {
-  return (options) => ({
+  return {
     on: ['public'],
     authenticate: async (request) => {
       if (oauth.server === null) {
@@ -21,32 +18,24 @@ export function createOAuthWayIn(oauth: Pick<ImpdMcpAuth, 'server' | 'readCaller
           kind: 'bearer',
           outcome: 'rejected',
           reason,
-          path: new URL(request.url).pathname,
-          requester: {
-            socketAddress: options.peer,
-            connectingIP: null,
-            userAgent: request.headers.get('user-agent'),
-          },
+          path: request.path,
+          requester: { socketAddress: request.peerAddress, connectingIP: null, userAgent: null },
         });
       };
 
-      const authorization = request.headers.get('authorization');
-
-      if (authorization === null) {
+      if (!request.hasAuthorization) {
         recordRefusal('missing');
 
         return ABSENT;
       }
 
-      const token = BEARER_PATTERN.exec(authorization)?.groups?.['token'];
-
-      if (token === undefined) {
+      if (request.bearer === null) {
         recordRefusal('malformed');
 
         return { kind: 'refused', message: 'the authorization header holds no bearer token' };
       }
 
-      const access = await oauth.server.verify(token);
+      const access = await oauth.server.verify(request.bearer);
 
       if (access === null) {
         recordRefusal('invalid_token');
@@ -61,5 +50,5 @@ export function createOAuthWayIn(oauth: Pick<ImpdMcpAuth, 'server' | 'readCaller
         ? { kind: 'refused', message: 'the grant or its approving token is gone' }
         : { kind: 'principal', principal };
     },
-  });
+  };
 }

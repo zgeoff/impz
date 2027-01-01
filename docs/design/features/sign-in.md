@@ -113,29 +113,17 @@ const dashboard: WayIn = {
           kind: 'dashboard',
           expiresAtMs: session.expiresAtMs,
           endedBy: [...token.endedBy, session.id],
+
+          // access reads the token's rights again itself, in the transaction of a write
+          ownCredential: {
+            id: session.id,
+            readLive: async () => !endedSessions.has(session.id),
+          },
         };
       }
     }
 
     return null;
-  },
-
-  // the token's rights as they are in this transaction, for as long as the session lasts
-  readLive: async (trx, principal) => {
-    if (principal.endedBy.some((id) => endedSessions.has(id))) {
-      return buildRefused('UNAUTHORIZED', 'this session was ended');
-    }
-
-    const token = await deps.tokens.readLive(trx, principal.credentialID);
-
-    return isRefused(token)
-      ? token
-      : {
-          ...token,
-          kind: principal.kind,
-          expiresAtMs: principal.expiresAtMs,
-          endedBy: principal.endedBy,
-        };
   },
 };
 ```
@@ -209,28 +197,19 @@ pages as routes on that listener, and `server.answer` serves them.
 
 ### A grant that ends while a call waits
 
-Access asks `readLive` in the transaction of a write. For an OAuth grant it reads the library's row
-there:
+Access asks the `readLive` of the caller's `ownCredential` in the transaction of a write. For an
+OAuth grant it reads the library's row there:
 
 ```ts
-// a grant's credentialID is the grant ID, and its endedBy names it too
-const readGrantLive: WayIn['readLive'] = async (trx, principal) => {
-  const grant = await deps.library.readGrant(trx, principal.credentialID);
+const buildOwnCredential = (grantID: string): Principal['ownCredential'] => ({
+  id: grantID, // the principal's endedBy names it too
+  readLive: async (trx) => {
+    const grant = await deps.library.readGrant(trx, grantID);
 
-  if (grant === null) {
-    return buildRefused('UNAUTHORIZED', 'this sign-in was ended; sign in again');
-  }
-
-  const approver = readApprover(grant); // the token's ID, for an older grant
-
-  if (approver === null) {
-    return principal;
-  }
-
-  const token = await deps.tokens.readLive(trx, approver);
-
-  return isRefused(token) ? token : limitTo(principal, token);
-};
+    // an older grant also needs the token that approved it, with the grant's scope and imps
+    return grant !== null && isStillCovered(grant, findApprover(grant));
+  },
+});
 
 deps.library.onRevoked(deps.endCredential); // closes what the grant has open
 ```
@@ -239,8 +218,7 @@ deps.library.onRevoked(deps.endCredential); // closes what the grant has open
   doesn't report that the grant ended.
 - `readGrant` is the one read of the library that runs in impd's transaction. The adapter reads the
   row itself, because the library's own reads wait for the transaction to end, and would hang it.
-- A service client's rights come from the operator's file. Its `readLive` answers with the
-  principal.
+- A service client's rights come from the operator's file, so its principal has no `ownCredential`.
 - An admin call checks `call.by` in a transaction of its own, right before the library's write. The
   write can't be in that transaction, so a caller whose token is removed between the two still gets
   that one change. Its next call is refused.

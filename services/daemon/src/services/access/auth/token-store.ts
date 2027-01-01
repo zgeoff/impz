@@ -500,7 +500,58 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
   };
 }
 
+function toToken(record: Readonly<TokenRecord>): Omit<Token, 'sshKeys'> {
+  return {
+    name: record.name,
+    scope: record.scope,
+    imps: record.imps,
+    ...(record.grants !== null && { grants: record.grants }),
+    grantable: record.grantable.map((secret) => secret.name),
+    imageRefPrefix: record.imageRefPrefix,
+    createdAt: record.createdAt,
+  };
+}
+
+function toSshKey(entry: Readonly<KeyEntry>): SshKey {
+  return {
+    fingerprint: entry.record.fingerprint,
+    type: entry.key.type,
+    comment: entry.record.comment,
+  };
+}
+
 type ReadGeneration = (secret: string) => Promise<string | undefined>;
+
+async function readStaleGrantable(
+  readGeneration: ReadGeneration,
+  grantable: readonly GrantableSecret[],
+): Promise<string[]> {
+  const stale: string[] = [];
+
+  for (const entry of grantable) {
+    if ((await readGeneration(entry.name)) !== entry.generation) {
+      stale.push(entry.name);
+    }
+  }
+
+  return stale;
+}
+
+function buildKeyEntries(lines: readonly string[], build: (line: string) => KeyEntry): KeyEntry[] {
+  const entries = lines.map((line) => build(line));
+
+  const seen = new Set<string>();
+
+  for (const entry of entries) {
+    if (seen.has(entry.record.fingerprint)) {
+      throw buildConflictError('ssh-key', entry.record.fingerprint, 'the same key is given twice');
+    }
+
+    seen.add(entry.record.fingerprint);
+  }
+
+  return entries;
+}
 
 async function readGrantable(
   readGeneration: ReadGeneration,
@@ -532,19 +583,17 @@ async function readGrantable(
   return grantable;
 }
 
-async function readStaleGrantable(
-  readGeneration: ReadGeneration,
-  grantable: readonly GrantableSecret[],
-): Promise<string[]> {
-  const stale: string[] = [];
-
-  for (const entry of grantable) {
-    if ((await readGeneration(entry.name)) !== entry.generation) {
-      stale.push(entry.name);
-    }
+function requireImageScope(imageRefPrefix: string | null, grants: readonly AccessGrant[]): void {
+  if (imageRefPrefix !== null && !isScopedManager(grants)) {
+    throw new ImpdError('BAD_REQUEST', {
+      message: 'a token that may add images needs a manage grant and none on all imps',
+    });
   }
+}
 
-  return stale;
+// a token from before grants holds the one grant that its scope and imps make
+function pickRecordGrants(record: Readonly<TokenRecord>): readonly AccessGrant[] {
+  return record.grants ?? toLegacyGrants(record);
 }
 
 async function checkGenerations(
@@ -560,57 +609,4 @@ async function checkGenerations(
       );
     }
   }
-}
-
-function requireImageScope(imageRefPrefix: string | null, grants: readonly AccessGrant[]): void {
-  if (imageRefPrefix !== null && !isScopedManager(grants)) {
-    throw new ImpdError('BAD_REQUEST', {
-      message: 'a token that may add images needs a manage grant and none on all imps',
-    });
-  }
-}
-
-function buildKeyEntries(lines: readonly string[], build: (line: string) => KeyEntry): KeyEntry[] {
-  const entries = lines.map((line) => build(line));
-
-  const seen = new Set<string>();
-
-  for (const entry of entries) {
-    if (seen.has(entry.record.fingerprint)) {
-      throw buildConflictError('ssh-key', entry.record.fingerprint, 'the same key is given twice');
-    }
-
-    seen.add(entry.record.fingerprint);
-  }
-
-  return entries;
-}
-
-export function findBearer(header: string | null): string | null {
-  return header !== null && header.startsWith('Bearer ') ? header.slice('Bearer '.length) : null;
-}
-
-// a token from before grants holds the one grant that its scope and imps make
-function pickRecordGrants(record: Readonly<TokenRecord>): readonly AccessGrant[] {
-  return record.grants ?? toLegacyGrants(record);
-}
-
-function toToken(record: Readonly<TokenRecord>): Omit<Token, 'sshKeys'> {
-  return {
-    name: record.name,
-    scope: record.scope,
-    imps: record.imps,
-    ...(record.grants !== null && { grants: record.grants }),
-    grantable: record.grantable.map((secret) => secret.name),
-    imageRefPrefix: record.imageRefPrefix,
-    createdAt: record.createdAt,
-  };
-}
-
-function toSshKey(entry: Readonly<KeyEntry>): SshKey {
-  return {
-    fingerprint: entry.record.fingerprint,
-    type: entry.key.type,
-    comment: entry.record.comment,
-  };
 }

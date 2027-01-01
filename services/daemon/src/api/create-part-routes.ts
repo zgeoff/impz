@@ -10,8 +10,6 @@ import { readBufferedAmount } from './read-buffered-amount';
 import { readRequestFacts } from './read-request-facts';
 import type { ApiPart, Caller, HttpRoute, RequestFacts, Route, SocketRoute } from './types';
 
-type CallerFacts = Pick<RequestFacts, 'listener' | 'peerAddress' | 'takesCookies'>;
-
 // what the public listener needs to serve a part's answer
 export interface PublicAnswer {
   readonly response: Response;
@@ -28,7 +26,7 @@ interface PublicCall {
 }
 
 interface LegacyDispatch {
-  readonly readCaller: (request: Request, from: Readonly<CallerFacts>) => Promise<Caller | null>;
+  readonly readCaller: (from: RequestFacts) => Promise<Caller | null>;
   readonly sendRpc: (request: Request, caller: Caller) => Promise<Response>;
   readonly readPeer: (request: Request, address: string | null) => string | null;
 }
@@ -83,7 +81,7 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
           return route.handle(context.request, facts);
         }
 
-        const caller = await legacy.readCaller(context.request, facts);
+        const caller = await legacy.readCaller(facts);
 
         return caller === null
           ? Response.json({ error: 'unauthorized' }, { status: 401 })
@@ -93,9 +91,7 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
       const plugin = new Elysia().use(websocket()).derive(async (context) => {
         const facts = source(context.request, route, context.server, 'api');
 
-        const open = await route.upgrade(context.request, facts, () =>
-          legacy.readCaller(context.request, facts),
-        );
+        const open = await route.upgrade(context.request, facts, () => legacy.readCaller(facts));
 
         return open === null ? status(401, { error: 'unauthorized' }) : { open };
       });
@@ -146,7 +142,7 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
           return { handshake, facts };
         }
 
-        const authenticated = await legacy.readCaller(handshake, facts);
+        const authenticated = await legacy.readCaller(facts);
 
         if (authenticated === null) {
           return status(401, { error: 'unauthorized' });
@@ -234,8 +230,8 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
     },
 
     // for a handler that finds its own caller
-    findCaller: async (request: Request, from: Readonly<CallerFacts>): Promise<Caller | null> => {
-      const caller = await legacy.readCaller(request, from);
+    findCaller: async (request: Request, from: RequestFacts): Promise<Caller | null> => {
+      const caller = await legacy.readCaller(from);
 
       if (caller !== null && from.listener === 'public') {
         publicCalls.get(request)?.admit();
@@ -281,7 +277,7 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
         workEnd: route.readWorkEnd?.(response) ?? null,
         probeCaller: call.isAdmitted
           ? async () => {
-              const caller = await legacy.readCaller(request, facts);
+              const caller = await legacy.readCaller(facts);
 
               return caller !== null;
             }

@@ -65,7 +65,7 @@ contract:
 | `checkImage`                                      | the decision for an image that is added or pinned, on the name and the ref that the caller asked for        | [`call.by`](../../../services/daemon/src/services/access/build-checked-call.ts), for a procedure                                                                                                                                                                                           |
 | `readGrantable`                                   | which secrets a copy may bring: all for a caller with full rights, none for anyone else                     | [`canGiveSecret`](../../../services/daemon/src/services/access/principal/can-give-secret.ts)                                                                                                                                                                                               |
 | `canSee`, `canSeeRow`, `couldReach`               | lists, events, and errors that name other imps                                                              | [`isImpVisible`](../../../services/daemon/src/services/access/principal/is-imp-visible.ts), [`readAuditFilter`](../../../services/daemon/src/services/access/audit/read-audit-filter.ts), [`buildNamedAttributes`](../../../services/daemon/src/services/access/build-named-attributes.ts) |
-| `addWayIn`                                        | the features that own other credentials                                                                     | [the caller lookup](../../../services/daemon/src/services/access/create-caller-lookup.ts), one for each listener                                                                                                                                                                           |
+| `addWayIn`                                        | the features that own other credentials                                                                     | [the list in the composition root](../../../services/daemon/src/impd/create-impd-app.ts)                                                                                                                                                                                                   |
 | `endCredential`                                   | the end of what a credential opened                                                                         | [revocations](../../../services/daemon/src/services/access/auth/revocations.ts)                                                                                                                                                                                                            |
 | `tokens`                                          | a token's principal, for sign-in                                                                            | [the token store](../../../services/daemon/src/services/access/auth/token-store.ts)                                                                                                                                                                                                        |
 | `hostPart`                                        | the hashes and rights of tokens, for a [backup of the whole host](../features/backups.md)                   | [the host part](../../../services/daemon/src/services/access/create-access-host-part.ts)                                                                                                                                                                                                   |
@@ -129,6 +129,11 @@ that its callers still have.
 - A failed lookup of a tailnet address gives no identity.
 - A way in is asked only for a request on a listener that it names. The public listener takes the
   tokens of OAuth clients and of service clients, and no credential that this service has itself.
+- A way in reads the `RequestFacts`, never the request, so one place parses each header.
+- In the transaction of a write,
+  [one function](../../../services/daemon/src/services/access/auth/require-live-credential.ts) reads
+  the rows of tokens and SSH keys. For a session or an OAuth grant it asks the `readLive` that
+  sign-in put on the principal, because a check knows the principal and no way in.
 
 ## Ending what a credential opened
 
@@ -225,14 +230,8 @@ commit that stored it.
 
 ## Remaining work
 
-- Have each way in read the `RequestFacts`, with its own `readLive`. Now a way in reads the raw
-  request, and
-  [one function](../../../services/daemon/src/services/access/auth/require-live-credential.ts) reads
-  the rows of tokens and SSH keys, and asks sign-in's `readLive` for a session or an OAuth grant.
 - Give each operation that still takes a principal a `Check` in its place, and give a create its
   `checkCreate`. Then images, checkpoints and the imps code stop importing this service's decision.
-- Judge the source of a fork again after its capture. A source that was relabelled in between
-  answers `CONFLICT`.
 - Give the `Access` object the calls of the contract, as each feature moves from a principal to a
   `Caller` and a `Check`. Tunnels and guest services still get single functions of this service from
   the composition root. The peer routes of a move call

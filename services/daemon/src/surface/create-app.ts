@@ -7,6 +7,7 @@ import { websocket } from 'elysia/websocket';
 import { buildHealth } from '../api/build-health';
 import { createOpenCallHandler } from '../api/create-open-call-handler';
 import { createPartRoutes } from '../api/create-part-routes';
+import { readRequestFacts } from '../api/read-request-facts';
 import type { Principal } from '../api/types';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { redeemPeerAddress } from '../services/wake-proxy/forwarded-peers';
@@ -98,14 +99,8 @@ export function createApp(deps: AppDeps) {
   };
 
   const routes = createPartRoutes(deps.apiParts.parts, {
-    readCaller: async (request, from) => {
-      const peer = from.peerAddress === '' ? null : from.peerAddress;
-
-      const principal = await deps.access.findCaller(request, {
-        listener: from.listener,
-        peer,
-        cookie: from.takesCookies,
-      });
+    readCaller: async (from) => {
+      const principal = await deps.access.findCaller(from);
 
       if (principal === null) {
         return null;
@@ -150,11 +145,13 @@ export function createApp(deps: AppDeps) {
         return answered;
       }
 
-      const principal = await deps.access.findCaller(context.request, {
-        listener: 'api',
-        peer,
-        cookie: true,
-      });
+      const principal = await deps.access.findCaller(
+        readRequestFacts(context.request, {
+          listener: 'api',
+          peerAddress: peer,
+          takesCookies: true,
+        }),
+      );
 
       if (principal === null) {
         return Response.json({ error: 'unauthorized' }, { status: 401 });

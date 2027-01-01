@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'bun:test';
 import invariant from 'tiny-invariant';
+import { readRequestFacts } from '../../../api/read-request-facts';
 import type { Principal } from '../../../api/types';
 import { generateEd25519Key } from '../../../platform/ssh/generate-ed25519-key';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
@@ -10,13 +11,25 @@ import { authenticate } from './authenticate';
 import { createTailnetIdentities, runWhois } from './create-tailnet-identities';
 import { createKnownHosts } from './is-allowed-ambient-request';
 import { loadTokenStore } from './token-store';
+import type { CallerSources } from './types';
 
 async function setupTest() {
   const database = await createTestDatabase();
 
   return {
-    readCaller: async (...args: Parameters<typeof authenticate>): Promise<Principal | null> => {
-      const answer = await authenticate(...args);
+    readCaller: async (
+      request: Request,
+      sources: CallerSources,
+      from: Readonly<{ listener: 'api' | 'public'; peer: string | null; cookie: boolean }>,
+    ): Promise<Principal | null> => {
+      const answer = await authenticate(
+        readRequestFacts(request, {
+          listener: from.listener,
+          peerAddress: from.peer,
+          takesCookies: from.cookie,
+        }),
+        sources,
+      );
 
       return answer.kind === 'principal' ? answer.principal : null;
     },
@@ -188,30 +201,53 @@ test('#authenticate makes a new token under a removed token’s name another pri
   expect(caller.id.sub).not.toBe(`token:${firstId}`);
 });
 
-test('#authenticate gives an added way in the request, and whether its cookies count', async () => {
+test('#authenticate takes a token under the scheme in any case', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
 
-  const request = new Request('http://imp:7070/rpc/imps/list', { method: 'POST' });
+  const caller = await ctx.readCaller(
+    new Request('http://imp:7070/rpc/imps/list', {
+      method: 'POST',
+      headers: { host: 'imp:7070', authorization: 'bearer root-secret' },
+    }),
+    { tokens, waysIn: [], now: Date.now, tailnet: null },
+    { listener: 'api', peer: null, cookie: true },
+  );
+
+  expect(caller?.credentialId).toBe(ROOT_TOKEN_ID);
+});
+
+test('#authenticate gives an added way in the facts of the request, with no cookie that does not count', async () => {
+  const ctx = await setupTest();
+  const tokens = await ctx.loadTokens('root-secret');
 
   const answer = mock(() => Promise.resolve({ kind: 'absent' } as const));
-  const buildWayIn = mock(() => ({ on: ['api'], authenticate: answer }) as const);
 
   const caller = await ctx.readCaller(
-    request,
-    { tokens, waysIn: [buildWayIn], now: Date.now, tailnet: null },
+    new Request('http://imp:7070/rpc/imps/list', {
+      method: 'POST',
+      headers: { host: 'imp:7070', cookie: 'imp_session=planted' },
+    }),
+    { tokens, waysIn: [{ on: ['api'], authenticate: answer }], now: Date.now, tailnet: null },
     { listener: 'api', peer: null, cookie: false },
   );
 
   expect(caller).toBeNull();
 
-  expect(buildWayIn).toHaveBeenCalledExactlyOnceWith({
+  expect(answer).toHaveBeenCalledExactlyOnceWith({
     listener: 'api',
-    peer: null,
-    cookie: false,
+    path: '/rpc/imps/list',
+    host: 'imp',
+    hasAuthorization: false,
+    bearer: null,
+    sessionCookies: [],
+    takesCookies: false,
+    isSameOrigin: false,
+    isAmbientOrigin: true,
+    isSecure: false,
+    peerAddress: '',
+    inProcess: null,
   });
-
-  expect(answer).toHaveBeenCalledExactlyOnceWith(request);
 });
 
 test('#authenticate takes the caller that an added way in finds, before the tailnet peer', async () => {
@@ -232,10 +268,10 @@ test('#authenticate takes the caller that an added way in finds, before the tail
     {
       tokens,
       waysIn: [
-        () => ({
+        {
           on: ['api'],
           authenticate: () => Promise.resolve({ kind: 'principal', principal }),
-        }),
+        },
       ],
       now: Date.now,
       tailnet: {
@@ -267,11 +303,11 @@ test('#authenticate refuses a wrong bearer token, though an added way in would t
     {
       tokens,
       waysIn: [
-        () => ({
+        {
           on: ['api'],
           authenticate: () =>
             Promise.resolve({ kind: 'principal', principal: buildMockPrincipal() }),
-        }),
+        },
       ],
       now: Date.now,
       tailnet: null,
@@ -609,23 +645,25 @@ test('#authenticate refuses a removed token’s bearer and does not fall through
   await tokens.remove('ci');
 
   const answer = await authenticate(
-    new Request('http://imp:7070/rpc/imps/list', {
-      method: 'POST',
-      headers: { host: 'imp:7070', authorization: `Bearer ${made.secret}` },
-    }),
+    readRequestFacts(
+      new Request('http://imp:7070/rpc/imps/list', {
+        method: 'POST',
+        headers: { host: 'imp:7070', authorization: `Bearer ${made.secret}` },
+      }),
+      { listener: 'api', peerAddress: null, takesCookies: true },
+    ),
     {
       tokens,
       waysIn: [
-        () => ({
+        {
           on: ['api'],
           authenticate: () =>
             Promise.resolve({ kind: 'principal', principal: buildMockPrincipal() }),
-        }),
+        },
       ],
       now: Date.now,
       tailnet: null,
     },
-    { listener: 'api', peer: null, cookie: true },
   );
 
   expect(answer).toStrictEqual({ kind: 'refused', message: expect.toBeString() });
@@ -636,9 +674,14 @@ test('#authenticate answers absent when no way in is tried', async () => {
   const tokens = await ctx.loadTokens('root-secret');
 
   const answer = await authenticate(
-    new Request('http://imp:7070/rpc/imps/list', { method: 'POST', headers: { host: 'imp:7070' } }),
+    readRequestFacts(
+      new Request('http://imp:7070/rpc/imps/list', {
+        method: 'POST',
+        headers: { host: 'imp:7070' },
+      }),
+      { listener: 'api', peerAddress: null, takesCookies: true },
+    ),
     { tokens, waysIn: [], now: Date.now, tailnet: null },
-    { listener: 'api', peer: null, cookie: true },
   );
 
   expect(answer).toStrictEqual({ kind: 'absent' });
@@ -656,12 +699,14 @@ test('#authenticate gives a bearer token a principal with its ID, grants and rev
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
 
   const answer = await authenticate(
-    new Request('http://imp:7070/rpc/imps/list', {
-      method: 'POST',
-      headers: { host: 'imp:7070', authorization: `Bearer ${made.secret}` },
-    }),
+    readRequestFacts(
+      new Request('http://imp:7070/rpc/imps/list', {
+        method: 'POST',
+        headers: { host: 'imp:7070', authorization: `Bearer ${made.secret}` },
+      }),
+      { listener: 'api', peerAddress: null, takesCookies: true },
+    ),
     { tokens, waysIn: [], now: Date.now, tailnet: null },
-    { listener: 'api', peer: null, cookie: true },
   );
 
   invariant(answer.kind === 'principal');

@@ -1,6 +1,4 @@
 import { createHash } from 'node:crypto';
-import { isAllowedOrigin } from '../../../platform/http/is-allowed-origin';
-import { readSessionCookies } from '../../../platform/http/session-cookie';
 import type { Revocations } from '../../../services/access/auth/revocations';
 import type { TokenStore } from '../../../services/access/auth/token-store';
 import type { AuthAnswer, WayIn } from '../../../services/access/auth/types';
@@ -42,14 +40,14 @@ export function createDashboardSessions(deps: Readonly<SessionDeps>): DashboardS
   return {
     // imps serve pages on other ports of this host, which SameSite counts as the
     // same site, so only a same-origin request may use the cookie
-    wayIn: (options) => ({
+    wayIn: {
       on: ['api'],
       authenticate: (request) => {
-        if (!options.cookie || !isAllowedOrigin(request, { kind: 'same-origin' })) {
+        if (!request.takesCookies || !request.isSameOrigin) {
           return Promise.resolve(ABSENT);
         }
 
-        const signed = readSigned(readSessionCookies(request.headers.get('cookie')));
+        const signed = readSigned(request.sessionCookies);
 
         // an imp's page can plant its own imp_session on a longer path, which the
         // browser sends first, so every session value is tried
@@ -73,7 +71,7 @@ export function createDashboardSessions(deps: Readonly<SessionDeps>): DashboardS
 
         return Promise.resolve(ABSENT);
       },
-    }),
+    },
     buildSession: (tokenId) =>
       buildSessionValue(deps.rootToken, {
         tokenId,

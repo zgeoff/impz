@@ -19,6 +19,7 @@ import type {
   LiveGuard,
   PartCaller,
   Principal,
+  RequestFacts,
 } from '../../api/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
@@ -134,15 +135,8 @@ interface CheckedCallRequest extends Omit<DeclaredCall, 'onClaimedImp'> {
   readonly recordDetail: ImageCall['recordDetail'];
 }
 
-export interface CallerOptions {
-  readonly listener: 'api' | 'public';
-  readonly peer: string | null;
-
-  readonly cookie: boolean;
-}
-
 export interface Access {
-  readonly findCaller: (request: Request, options: CallerOptions) => Promise<Principal | null>;
+  readonly findCaller: (request: RequestFacts) => Promise<Principal | null>;
 
   // aborts once a credential behind the principal goes; null when nothing can end it
   readonly readEnd: (principal: Readonly<Principal>) => AbortSignal | null;

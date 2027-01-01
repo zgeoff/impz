@@ -21,7 +21,7 @@ import {
   writeTokenRecord,
 } from '../storage/list-token-records';
 import { requireLiveCredential } from './require-live-credential';
-import { findBearer, loadTokenStore } from './token-store';
+import { loadTokenStore } from './token-store';
 
 async function setupTest() {
   const database = await createTestDatabase();
@@ -390,15 +390,6 @@ test('#create refuses the name root', async () => {
     code: 'CONFLICT',
     message: 'token root already exists',
   });
-});
-
-test.each([
-  ['Bearer abc', 'abc'],
-  ['Basic abc', null],
-  ['bearer abc', null],
-  [null, null],
-])('#readBearer reads %p as %p', (header, secret) => {
-  expect(findBearer(header)).toBe(secret);
 });
 
 test('#addKey binds a key to a token and gives the key as the API shows it', async () => {
