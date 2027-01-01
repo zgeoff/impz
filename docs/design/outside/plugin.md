@@ -205,7 +205,8 @@ with the other calls that plugins share. No row needs a hook inside impd.
 
 ## Done when
 
-v9 builds no plugin system, so these lines stay open until the owner has one built.
+v9 builds no plugin system, so for v9 only the first line counts: the sketch that type-checks. The
+others stay open until the owner has one built.
 
 - [ ] The code of this page type-checks against the published client, with no import from impd.
 - [ ] "it makes one imp for each branch and removes it with the branch" passes on a test daemon.

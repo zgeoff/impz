@@ -255,9 +255,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 
 - ~~"it opens a running imp with no transaction" counts the statements of one request.~~ Struck,
   because each opening [writes when the imp was last used](../core/holding-an-imp.md), at its start
-  and at its end. No request waits for either write, as
+  and at its end. A request goes on when that write fails:
   `it serves a response even when the request activity write fails` in
-  `services/wake-proxy/create-wake-proxy.test.ts` shows.
+  `services/wake-proxy/create-wake-proxy.test.ts`
 - [x] The proxy itself adds no statement to that request:
       `it runs no statement of its own for a request to a running imp it knows` in
       `services/wake-proxy/create-wake-proxy.test.ts`
@@ -274,7 +274,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] `it keeps an imp’s port open while its lease is replaced` passes in
       `services/wake-proxy/create-wake-proxy.test.ts`. In `imps/imps/imp-commands.test.ts`,
       `it lets the egress rules and connections go when it releases a lease, and keeps the port and the certificate of the imp`
-      passes too, and there the imp wakes with a lease in place of the old one.
+      passes too.
 - [x] `it names a taken port in host info` passes, and the 30-second loop opens the port once it is
       free, in `services/wake-proxy/create-wake-proxy.test.ts`
 - [x] The proxy's closing ends every connection:

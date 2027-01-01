@@ -217,7 +217,8 @@ others.
 
 ## Done when
 
-v9 builds no controller, so these lines stay open until the owner has one built.
+v9 builds no controller, so for v9 only the first line counts: the sketch that type-checks. The
+others stay open until the owner has one built.
 
 - [ ] The code of this page type-checks against the published client, with no import from impd.
 - [ ] "it reports an old placement whose name is gone, and sends nothing" passes.

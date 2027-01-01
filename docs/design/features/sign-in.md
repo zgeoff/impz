@@ -88,7 +88,7 @@ const tables = core.openLibraryTables({
   leaves nothing here.
 - impd keeps these tables in a backup's copy of the database, so clients stay signed in on a host
   that starts on that copy. `backups.restore` reads no table of the library, so on a new host each
-  client signs in again.
+  client that signed in through the browser does so again, while an API token works as before.
 
 ## A dashboard session
 
@@ -327,7 +327,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] `it keeps a client signed in when impd starts on a backup's copy of the database` in
       `features/sign-in/oauth/create-auth-procedures.test.ts`
 - ~~`it keeps a client signed in after a backup is restored`~~ Struck, because `backups.restore`
-  brings back tokens, secrets and templates alone: no other part has a `hostPart`. On the host that
-  made the backup, a restore leaves the sign-ins as they are. On a new host each client signs in
-  again, which its user sees at once. The line above holds the case that keeps them, a host that
-  starts on the backup's copy
+  brings back only what a part saves through its `hostPart`, and sign-in has none. On the host that
+  made the backup, a restore leaves the sign-ins as they are. On a new host each client that signed
+  in through the browser does so again, which its user sees at once. The line above holds the case
+  that keeps them, a host that starts on the backup's copy

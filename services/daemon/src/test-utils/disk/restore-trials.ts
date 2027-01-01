@@ -82,7 +82,11 @@ const trials: readonly RestoreTrial[] = [
     state: 'running',
   }),
   { cut: 'commit 23', variant: 'sleep', state: 'stopped', terminal: true },
-  ...cases(edges('swapDisk'), { variant: 'stop', state: 'stopped', child: 'none' }),
+  ...cases(edges('swapDisk', 'dropStage', 'clearMemory'), {
+    variant: 'stop',
+    state: 'stopped',
+    child: 'none',
+  }),
   ...cases([...edges('clearMemoryMark', 'dropStage'), ...commits(9, 11)], {
     variant: 'lost',
     state: 'sleeping',
