@@ -26,11 +26,6 @@ import { createSsh } from '../features/ssh/create-ssh';
 import { createTemplates } from '../features/templates/create-templates';
 import type { ImpQueries } from '../platform/db/open-database';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
-import {
-  readDatabaseBytes,
-  removePartialCopy,
-  writeScrubbedCopy,
-} from '../platform/db/write-database-copy';
 import { ImpdError } from '../platform/errors/impd-error';
 import { SECURE_SESSION_COOKIE, SESSION_COOKIE } from '../platform/http/session-cookie';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
@@ -52,7 +47,6 @@ import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 import { buildUploadsDir } from '../vm/storage/build-imp-paths';
 import { buildBackupImps } from './build-backup-imps';
 import { buildBackupPorts } from './build-backup-ports';
-import { buildBackupStore } from './build-backup-store';
 import { buildCheckpointDeps } from './build-checkpoint-deps';
 import { buildCheckpointStore, buildCopiedCheckpointStore } from './build-checkpoint-store';
 import { buildForkDeps } from './build-fork-deps';
@@ -73,7 +67,6 @@ import { createTailnetAccess } from './create-tailnet-access';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { ImpdDeps } from './impd-deps';
 import { addBrokerSetUp } from './programs/add-broker-set-up';
-import { readRestoredImage } from './read-restored-image';
 import { requireRegisteredParts } from './require-registered-parts';
 import type { Part, PartCore, PartSources, Registered } from './types';
 import { wireEventAndOperationDeps } from './wire-event-and-operation-deps';
@@ -306,12 +299,6 @@ export function createParts(
       accessTables: tables.accessTables,
       tokens: access.tokens,
     }),
-    store: buildBackupStore({ db, transactions: tables.transactions }),
-    database: {
-      readBytes: () => readDatabaseBytes(db),
-      writeCopy: (path: string) => writeScrubbedCopy(db, path, now),
-      removePartialCopy,
-    },
     imps: buildBackupImps({
       ...copyWork,
       db,
@@ -320,8 +307,6 @@ export function createParts(
       policies: firewall.policies,
       readLeft: tables.exposures.readLeft,
     }),
-    readImage: (image: Readonly<{ digest: string; name: string }>) =>
-      readRestoredImage(db, image, now()),
     files: saved.files,
     transact: tables.transactions.transact,
     runHold: saved.runHold,
