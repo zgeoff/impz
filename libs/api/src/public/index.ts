@@ -46,6 +46,7 @@ export { ImageAddInputSchema } from '../schemas/image-add-input-schema';
 export { ImageBuildRunSchema } from '../schemas/image-build-run-schema';
 export { ImageOpEventSchema } from '../schemas/image-op-event-schema';
 export { ImageSchema } from '../schemas/image-schema';
+export { ImpAddressSchema } from '../schemas/imp-address-schema';
 export { ImpCreateInputSchema } from '../schemas/imp-create-input-schema';
 export { ImpIDSchema } from '../schemas/imp-id-schema';
 export { ImpRefSchema } from '../schemas/imp-ref-schema';

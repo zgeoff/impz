@@ -1,5 +1,6 @@
 import type {
   AccessGrant,
+  ImpAddress,
   ImpAttributes,
   Imp as ImpView,
   PrincipalId,
@@ -341,6 +342,11 @@ export interface ApiPart {
   readonly flags?: Readonly<Record<string, boolean>>;
   readonly listWarnings?: () => readonly { readonly code: string; readonly message: string }[];
   readonly isReady?: () => boolean;
+
+  // the URLs of the imp that the part serves or publishes now
+  readonly listAddresses?: (
+    imp: Pick<Imp, 'id' | 'name' | 'project' | 'slot' | 'servicePorts'>,
+  ) => Promise<readonly ImpAddress[]>;
 
   // why a running imp doesn't sleep
   readonly explainAwake?: (

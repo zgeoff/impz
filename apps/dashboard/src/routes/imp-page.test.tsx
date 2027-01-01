@@ -451,5 +451,8 @@ test('it links the URL of each service that has a port', async () => {
   const link = await rendered.findByRole('link', { name: /api--web/u });
   const urls = await ctx.client.imps.url({ name: 'web' });
 
-  expect(link).toHaveAttribute('href', urls.services?.[0]?.local);
+  expect(link).toHaveAttribute(
+    'href',
+    urls.addresses.find((address) => address.service === 'api')?.url,
+  );
 });

@@ -918,20 +918,11 @@ test('it reports only the local URL when impd has no domain', async () => {
   const urls = await ctx.client.imps.url({ name: 'box' });
 
   expect(urls).toStrictEqual({
-    local: 'http://box.imp.localhost:7080',
-    https: null,
-    public: null,
-    service: null,
-    tailnet: null,
-    services: [],
+    addresses: [{ kind: 'local', url: 'http://box.imp.localhost:7080', service: null }],
   });
 });
 
-test('it reports the URLs of an imp in a project on its host label', async () => {
-  updateEnv('IMP_DOMAIN', 'imp.example.com');
-  updateEnv('IMP_DNS_PROVIDER', 'cloudflare');
-  updateEnv('IMP_DNS_API_TOKEN', 'unused');
-
+test('it reports the URL of an imp in a project on its host label', async () => {
   const ctx = await setupTest({
     cgroups: buildStubCpuCgroups().cgroups,
   });
@@ -940,15 +931,8 @@ test('it reports the URLs of an imp in a project on its host label', async () =>
   const urls = await ctx.client.imps.url({ name: seeded.id });
   const shown = await ctx.client.imps.get({ name: seeded.id });
 
-  expect([urls, shown.url]).toStrictEqual([
-    {
-      local: 'http://pr-142--shop.imp.localhost:7080',
-      https: 'https://pr-142--shop.imp.example.com',
-      public: null,
-      service: null,
-      tailnet: null,
-      services: [],
-    },
+  expect([urls.addresses, shown.url]).toStrictEqual([
+    [{ kind: 'local', url: 'http://pr-142--shop.imp.localhost:7080', service: null }],
     'http://pr-142--shop.imp.localhost:7080',
   ]);
 });
@@ -976,7 +960,7 @@ test('it refuses an imp named like the API host’s first label', async () => {
   });
 });
 
-test('it reports the API host in system.info and keeps imp URLs on the domain', async () => {
+test('it reports the API host in system.info', async () => {
   updateEnv('IMP_DOMAIN', 'imp.example.com');
   updateEnv('IMP_API_HOST', 'dash.imp.example.com');
   updateEnv('IMP_DNS_PROVIDER', 'cloudflare');
@@ -996,10 +980,7 @@ test('it reports the API host in system.info and keeps imp URLs on the domain', 
 
   await createReadyImp(ctx.client, { name: 'box' });
 
-  const urls = await ctx.client.imps.url({ name: 'box' });
   const info = await ctx.client.system.info();
-
-  expect(urls.https).toBe('https://box.imp.example.com');
 
   expect(info.https).toStrictEqual({
     domain: 'imp.example.com',
@@ -1152,7 +1133,10 @@ test('it gives an exposed imp its public URL', async () => {
 
   const urls = await ctx.client.imps.url({ name: 'web' });
 
-  expect(urls.public).toBe('https://web.imp.example.com');
+  expect(urls.addresses).toStrictEqual([
+    { kind: 'local', url: 'http://web.imp.localhost:7080', service: null },
+    { kind: 'public', url: 'https://web.imp.example.com', service: null },
+  ]);
 });
 
 test('it counts exposed imps in system.info, with no token check for a token from the env', async () => {
@@ -1265,7 +1249,7 @@ test('it ends an exposure on unexpose', async () => {
   const urls = await ctx.client.imps.url({ name: 'web' });
 
   expect(unexposed.public).toBeUndefined();
-  expect(urls.public).toBeNull();
+  expect(urls.addresses.map((each) => each.kind)).toStrictEqual(['local']);
 });
 
 test('it refuses an expose when impd has no public mode', async () => {

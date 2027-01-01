@@ -2,7 +2,6 @@ import type { ApiPart, Call, Handlers } from '../../api/types';
 import { isRefused } from '../../core/tables/refused';
 import { createImpViews } from './create-imp-views';
 import { readExplanation } from './read-explanation';
-import { readUrls } from './read-urls';
 import type { ImpAsk, ImpsAPIDeps, SeenImp } from './types';
 
 export function createImpsAPI(deps: ImpsAPIDeps) {
@@ -80,9 +79,20 @@ export function createImpsAPI(deps: ImpsAPIDeps) {
         showAfter(call, input.name, (ask) => commands.resizeDisk(ask, input.diskMib)),
 
       url: async (input, call) => {
-        const imp = await commands.readStoredImp({ call, reference: input.name });
+        const sight = { caller: call.caller, nowMs: deps.clock.now() };
 
-        return readUrls(deps.urls, imp);
+        const imp = await views.readVisibleImp(sight, call.imp.id, input.name);
+
+        if (isRefused(imp)) {
+          return imp;
+        }
+
+        const read = await deps.readAddresses(imp);
+
+        return {
+          addresses: read.addresses,
+          ...(read.missing.length > 0 && { missing: read.missing }),
+        };
       },
 
       update: async (input, call) => {

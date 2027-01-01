@@ -114,8 +114,7 @@ export const ImpSchema = z
 export type Imp = z.infer<typeof ImpSchema>;
 
 export const UpdateResultSchema = ImpSchema.extend({
-  // Set when impd could not apply saved CPU settings to the running VM or write the new public
-  // DNS record.
+  // set when impd could not apply saved CPU settings to the running VM
   warning: z.string().optional(),
 });
 

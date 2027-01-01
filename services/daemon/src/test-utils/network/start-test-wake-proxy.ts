@@ -9,7 +9,10 @@ type Assembly = Parameters<typeof buildWakeProxyAssembly>;
 
 type WakeProxyDeps = Parameters<typeof createWakeProxy>[0];
 
-interface TestWakeProxyOptions extends Omit<WakeProxyDeps, 'settings' | 'imps'> {
+interface TestWakeProxyOptions extends Omit<
+  WakeProxyDeps,
+  'settings' | 'imps' | 'readTailnetHost'
+> {
   readonly config: Assembly[0];
   readonly db: ImpDatabase;
   readonly imps: Pick<Assembly[1], 'openGuest'>;
@@ -26,6 +29,7 @@ export function startTestWakeProxy(options: TestWakeProxyOptions) {
 
   const { openGuest, ...assembly } = buildWakeProxyAssembly(config, {
     peers,
+    readTailnetHost: null,
     openGuest: imps.openGuest,
     ...(ports !== undefined && { proxyPorts: ports }),
   });

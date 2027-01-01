@@ -286,7 +286,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `services/wake-proxy/create-imp-sender.test.ts`
 - [x] `it gives the API the address of the socket, whatever the client’s headers say` passes in
       `services/wake-proxy/create-wake-proxy.test.ts`
-- [ ] "it gives the URLs of each service that has a port"
+- [x] "it gives the URLs of each service that has a port":
+      `it gives a service with a port a URL of its own, and leaves the imp’s as it was` in
+      `features/guest-services/create-service-api.test.ts`
 - [ ] This part gives the imp's own port and its plain URL through `impFields`.
 - [x] On real Firecracker, an open WebSocket relays a message after a requested sleep and a wake, or
       was closed before the sleep. It never hangs:

@@ -98,6 +98,7 @@ export async function createImpdTables(
   const { openGuest, ...proxyDeps } = options?.wakeProxy ?? {
     settings: { mainPort: 0, shownPort: 0, apiPort: 0, portOfSlot: requireGuestRuntime },
     peers: { register: requireGuestRuntime, take: requireGuestRuntime },
+    readTailnetHost: null,
     openGuest: requireGuestRuntime,
   };
 
@@ -212,11 +213,6 @@ export async function createImpdTables(
     },
     readCredential,
     fieldPresenters: collectImpFieldPresenters(publicParts, registered.earlyParts),
-    urlReaders: {
-      readPublicURL: registered.publicExposure?.readUrl ?? (() => Promise.resolve(null)),
-      readServiceURL: registered.tailnetNames?.readUrl ?? (() => null),
-      formatHTTPSURL: registered.https?.formatUrl ?? (() => null),
-    },
     audit: registered.audit,
     revocations: registered.revocations,
     earlyParts: registered.earlyParts,

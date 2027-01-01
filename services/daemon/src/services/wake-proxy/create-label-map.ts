@@ -1,4 +1,4 @@
-import { formatHostLabel, formatServiceLabel } from '@impz/api';
+import { collectHostLabels } from '@impz/api';
 import type { Imp } from '../../core/write-imp/imp';
 
 interface LabelHolder {
@@ -32,17 +32,13 @@ export function createLabelMap() {
       return;
     }
 
-    const labels = new Map<string, LabelHolder>([[formatHostLabel(imp), { id, service: null }]]);
+    const labels = collectHostLabels(imp);
 
-    for (const service of Object.keys(imp.servicePorts)) {
-      labels.set(formatServiceLabel(imp, service), { id, service });
+    for (const each of labels) {
+      holders.set(each.label, [...(holders.get(each.label) ?? []), { id, service: each.service }]);
     }
 
-    for (const [label, holder] of labels) {
-      holders.set(label, [...(holders.get(label) ?? []), holder]);
-    }
-
-    imps.set(id, { imp, labels: [...labels.keys()] });
+    imps.set(id, { imp, labels: labels.map((each) => each.label) });
   };
 
   return {
