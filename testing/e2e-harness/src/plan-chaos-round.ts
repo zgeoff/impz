@@ -445,7 +445,14 @@ export async function readLostCheckpoints(
       const probe = `${name}-probe`;
 
       try {
-        await client.imps.fork({ source: name, name: probe, checkpoint: checkpoint.id });
+        const forked = await client.imps.fork({
+          source: name,
+          name: probe,
+          checkpoint: checkpoint.id,
+          waitSeconds: 25,
+        });
+
+        await waitForChangeEnd(client, forked);
       } catch {
         lost.push(`${name} ${checkpoint.id}`);
         continue;

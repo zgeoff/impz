@@ -1,5 +1,4 @@
 import type { Changed, Operation } from '@impz/api';
-import { ORPCError } from '@orpc/client';
 import type { CallOptions } from '../types';
 import { waitForOperation } from './wait-for-operation';
 
@@ -11,8 +10,8 @@ export interface ChangeWaitOptions {
 }
 
 // Waits for the end of a change that impd answered. Returns the operation that it followed, or null
-// for a change that was done when impd answered. Throws an ORPCError or an OperationError, with the
-// code and the message, when the change failed.
+// for a change that was done when impd answered. Throws an OperationError when the change failed,
+// also for one that had failed when impd answered.
 export async function waitForChangeEnd(
   client: Parameters<typeof waitForOperation>[0],
   changed: Changed<unknown>,
@@ -22,10 +21,8 @@ export async function waitForChangeEnd(
     return null;
   }
 
-  if (changed.state !== 'running' || changed.operationID === null) {
-    throw new ORPCError(changed.error?.code ?? changed.state, {
-      message: changed.error?.message ?? `the change ended ${changed.state}`,
-    });
+  if (changed.operationID === null) {
+    throw new Error(`impd named no operation for a change that is ${changed.state}`);
   }
 
   const callOptions: CallOptions = options.signal === undefined ? {} : { signal: options.signal };

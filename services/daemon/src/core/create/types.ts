@@ -64,6 +64,9 @@ export interface RunCreateRequest<TInput> extends Omit<CreateRequest<TInput>, 'r
 
   // cancels the create when it aborts, unless the create's last step has started
   readonly signal?: AbortSignal;
+
+  // takes the operation once its transaction has committed
+  readonly onStored?: (operationID: string) => void;
 }
 
 export interface StartedCreate {

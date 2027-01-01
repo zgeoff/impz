@@ -12,11 +12,11 @@ type ReadResult<T> = (impID: string, signal: AbortSignal, ended: Operation) => P
 // Returns what a change made, through `readResult` when it ended after the answer to its call, and
 // null when it has not ended 50 s after the call began. Once impd has answered, a cancel and the
 // server's stop end the wait too. Throws when the change failed.
-export async function waitInTime<T>(
+export async function waitInTime<T, R>(
   context: WaitContext,
   answer: Promise<Changed<T>>,
-  readResult: ReadResult<T>,
-): Promise<T | null> {
+  readResult: ReadResult<R>,
+): Promise<T | R | null> {
   const timeout = new AbortController();
 
   const over = Promise.withResolvers<null>();
@@ -40,11 +40,11 @@ interface EndedWork<T> {
   readonly ends: AbortSignal;
 }
 
-async function followChange<T>(
+async function followChange<T, R>(
   context: WaitContext,
   answer: Promise<Changed<T>>,
-  work: EndedWork<T>,
-): Promise<T | null> {
+  work: EndedWork<R>,
+): Promise<T | R | null> {
   const changed = await answer;
 
   if (changed.result !== null) {

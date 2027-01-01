@@ -4,7 +4,6 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import type { ApiAudit } from './audit/api-audit';
 import { readAuditedImp } from './audit/read-audited-imp';
-import { toMadeImp } from './audit/to-made-imp';
 import {
   findDeclaredAccess,
   isAuditedAccess,
@@ -25,7 +24,7 @@ interface AccessCallDeps extends CallAccessReaders {
   readonly requireLive: Access['requireLive'];
 }
 
-export async function runAccessCall<T extends { readonly output: unknown }>(
+export async function runAccessCall<T>(
   deps: AccessCallDeps,
   declared: DeclaredCall & LiveCredential,
   run: (admitted: AdmittedCall) => Promise<T>,
@@ -47,12 +46,12 @@ export async function runAccessCall<T extends { readonly output: unknown }>(
       ? await readAuditedImp(call, readers.readImp)
       : { imp: null, failure: null };
 
-  const record = (failure: unknown, imp = named.imp) => {
+  const record = (failure: unknown) => {
     deps.audit.record(
       {
         procedure: call.procedure,
         actor: principal,
-        imp: auditDetail.imp ?? imp,
+        imp: auditDetail.imp ?? named.imp,
         startedAt: declared.nowMs,
         detail: auditDetail.value,
       },
@@ -77,7 +76,7 @@ export async function runAccessCall<T extends { readonly output: unknown }>(
       const admitted = await admit();
       const result = await run(admitted);
 
-      record(null, toMadeImp(call.procedure, named.imp, result.output));
+      record(null);
 
       return result;
     } catch (error) {

@@ -234,6 +234,9 @@ export interface Call extends AnyCall {
   readonly impID: ImpID;
   readonly imp: Pick<Imp, 'id' | 'name' | 'project'>;
   readonly by: Check;
+
+  // names another imp in the call's audit row, such as one that the call made
+  readonly recordImp: (imp: Pick<ImpAttributes, 'id' | 'name' | 'project'>) => void;
 }
 
 export interface SecretRef {

@@ -1,8 +1,8 @@
-import type { GrantNotCopied } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toTagged } from '@zgeoff/std';
 import type { SecretRef } from '../api/types';
 import { ImpClaimError } from '../core/claims/imp-claim-error';
+import type { Left } from '../core/definition/types';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
@@ -14,24 +14,11 @@ import type { ClaimToken } from '../platform/db/types';
 import { withImpSavepoint } from '../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import type {
-  CopiedGrants,
-  ForkGrantsReport,
-  Grants,
-} from '../services/secrets-and-grants/grants/types';
+import type { CopiedGrants, Grants } from '../services/secrets-and-grants/grants/types';
 
 type GrantCopyCore = Pick<Awaited<ReturnType<typeof openTableCore>>, 'transact'> & {
   readonly imps: Pick<ImpWriter, 'writeImp'>;
 };
-
-const SKIP_CAUSES: Readonly<Record<GrantNotCopied['reason'], string>> = {
-  'not-grantable': 'the caller may not grant it',
-  clash: 'it has another credential for that host',
-  'no-secret': 'the secret is gone',
-};
-
-const COPY_FAILED =
-  "the source's grants could not be copied, so the fork has none; impd's log has the cause";
 
 // Runs the grants service's part of each copy inside the transaction that its caller has open.
 export function createGrantCopies(core: GrantCopyCore, grants: Grants) {
@@ -66,32 +53,34 @@ export function createGrantCopies(core: GrantCopyCore, grants: Grants) {
       source: Readonly<Pick<ImpRecord, 'id' | 'name'>>,
       fork: Readonly<Pick<ImpRecord, 'id' | 'name'>>,
       mayGrant: (secret: SecretRef) => boolean,
-    ): Promise<ForkGrantsReport> => {
+    ): Promise<readonly Left[]> => {
       const log = getImpdLogger('imps').with({ imp: fork.name });
 
       try {
-        const notCopied = await joinWrite(connection, (trx) =>
+        const left = await joinWrite(connection, (trx) =>
           withWritable(trx, fork.id, undefined, (imp) =>
             grants.copyGrants(trx, toTagged<ImpID>(source.id), imp, mayGrant),
           ),
         );
 
-        for (const skipped of notCopied) {
-          log.info('forked without grant {secret} of {name}: {cause}', {
-            secret: skipped.secret,
+        for (const each of left) {
+          log.info('forked without {what} of {name}: {why}', {
+            what: each.what,
             name: source.name,
-            cause: SKIP_CAUSES[skipped.reason],
+            why: each.why,
           });
         }
 
-        return { notCopied, error: null };
+        return left;
       } catch (error) {
         log.warning('forked without the grants of {name}: {error}', {
           name: source.name,
           error: getErrorMessage(error),
         });
 
-        return { notCopied: [], error: COPY_FAILED };
+        return [
+          { what: 'every grant', why: 'impd could not copy the grants, and its log has the cause' },
+        ];
       }
     },
 

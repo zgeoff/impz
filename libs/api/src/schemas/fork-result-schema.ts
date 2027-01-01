@@ -1,22 +1,9 @@
 import * as z from 'zod';
 import { ImpSchema } from './imp-schema';
-import { SecretNameSchema } from './secret-schema';
 
-/* @internal */
-export const GrantNotCopiedReasonSchema = z.enum(['not-grantable', 'clash', 'no-secret']);
+// something that the fork didn't get from its source, such as a grant
+const LeftSchema = z.object({ what: z.string(), why: z.string() });
 
-/* @internal */
-export const GrantNotCopiedSchema = z.object({
-  secret: SecretNameSchema,
-  reason: GrantNotCopiedReasonSchema,
-});
-
-export type GrantNotCopied = z.infer<typeof GrantNotCopiedSchema>;
-
-export const ForkResultSchema = ImpSchema.extend({
-  grantsNotCopied: z.array(GrantNotCopiedSchema).readonly().optional(),
-
-  grantsError: z.string().optional(),
-});
+export const ForkResultSchema = ImpSchema.extend({ left: z.array(LeftSchema).readonly() });
 
 export type ForkResult = z.infer<typeof ForkResultSchema>;

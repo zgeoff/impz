@@ -1,5 +1,5 @@
-import type { GrantNotCopied } from '@impz/api';
 import type { SecretRef } from '../../../api/types';
+import type { Left } from '../../../core/definition/types';
 import type { ImpID, Trx } from '../../../core/tables/types';
 import type { WritableImp } from '../../../core/write-imp/imp';
 import { listLiveGrants } from '../storage/list-live-grants';
@@ -21,15 +21,15 @@ export async function copyGrants(
   storage: SecretTables,
   trx: Trx,
   copy: GrantCopy,
-): Promise<GrantNotCopied[]> {
-  const notCopied: GrantNotCopied[] = [];
+): Promise<Left[]> {
+  const left: Left[] = [];
 
   for (const entry of await listLiveGrants(storage, copy.from, trx)) {
     const grant = entry.grant;
     const secret = { name: entry.secret.name, generation: entry.secret.generation };
 
     if (!copy.mayGrant(secret)) {
-      notCopied.push({ secret: secret.name, reason: 'not-grantable' });
+      left.push({ what: `secret ${secret.name}`, why: 'not yours to give' });
       continue;
     }
 
@@ -39,7 +39,11 @@ export async function copyGrants(
     });
 
     if (clash !== undefined) {
-      notCopied.push({ secret: secret.name, reason: 'clash' });
+      left.push({
+        what: `secret ${secret.name}`,
+        why: 'the fork has another credential for its host',
+      });
+
       continue;
     }
 
@@ -51,5 +55,5 @@ export async function copyGrants(
     });
   }
 
-  return notCopied;
+  return left;
 }

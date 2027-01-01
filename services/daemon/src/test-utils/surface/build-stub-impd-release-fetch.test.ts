@@ -79,15 +79,15 @@ test('it takes the named fields out of an object answer and keeps the rest', asy
     () =>
       Promise.resolve(
         Response.json({
-          json: { name: 'dev-b', grantsNotCopied: [], grantsError: 'the copy failed' },
+          json: { name: 'dev-b', awake: 12, held: ['web'] },
           meta: [[1, 'createdAt']],
         }),
       ),
-    { withoutFields: { 'imps/fork': ['grantsNotCopied', 'grantsError'] } },
+    { withoutFields: { 'imps/get': ['awake', 'held'] } },
   );
 
   const response = await older.fetch(
-    new Request('http://impd.test/rpc/imps/fork', { method: 'POST' }),
+    new Request('http://impd.test/rpc/imps/get', { method: 'POST' }),
   );
 
   const body: unknown = await response.json();
@@ -140,7 +140,7 @@ test('it passes the answer of another procedure as it came', async () => {
   const older = buildStubImpdReleaseFetch(() => Promise.resolve(answer), {
     withoutFeatures: ['sessionLog'],
     withoutProcedures: ['moves/status'],
-    withoutFields: { 'imps/fork': ['grantsNotCopied'] },
+    withoutFields: { 'imps/url': ['missing'] },
     withFields: { 'imps/get': { host: 'peer' } },
   });
 

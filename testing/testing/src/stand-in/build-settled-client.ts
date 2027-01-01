@@ -1,10 +1,18 @@
 import { pickMadeCheckpoint } from '@impz/api';
-import type { Changed, Checkpoint, Imp, ImpContract, Operation, UpdateResult } from '@impz/api';
+import type {
+  Changed,
+  Checkpoint,
+  ForkResult,
+  Imp,
+  ImpContract,
+  Operation,
+  UpdateResult,
+} from '@impz/api';
 import { ORPCError, OperationError, waitForOperation } from '@impz/client';
 import type { RouterContractClient } from '@orpc/contract';
 import invariant from 'tiny-invariant';
 
-const IMP_CHANGES = ['start', 'stop', 'sleep', 'wake', 'update', 'remove'] as const;
+const IMP_CHANGES = ['start', 'stop', 'sleep', 'wake', 'update', 'fork', 'remove'] as const;
 const CHECKPOINT_CHANGES = ['create', 'restore'] as const;
 
 type Client = RouterContractClient<ImpContract>;
@@ -34,6 +42,7 @@ type SettledImpChanges = {
   readonly [Name in 'start' | 'stop' | 'sleep' | 'wake']: SettledImpCall<Name, Imp>;
 } & {
   readonly update: SettledImpCall<'update', UpdateResult>;
+  readonly fork: SettledImpCall<'fork', ForkResult>;
 
   // the answer that impd gives at the end, since a removal leaves no imp to return
   readonly remove: SettledImpCall<'remove', Changed<null>>;
@@ -120,6 +129,12 @@ export function buildSettledClient(client: Client): SettledClient {
     sleep: (input, options) => settle(imps.sleep({ ...WAITS, ...input }, options), readImp),
     wake: (input, options) => settle(imps.wake({ ...WAITS, ...input }, options), readImp),
     update: (input, options) => settle(imps.update({ ...WAITS, ...input }, options), readImp),
+    fork: (input, options) =>
+      settle(imps.fork({ ...WAITS, ...input }, options), () =>
+        Promise.reject(
+          new Error('only the answer of a fork says what it left: read it from buildRawClient'),
+        ),
+      ),
     remove: async (input, options) => {
       const removed = await imps.remove({ ...WAITS, ...input }, options);
 

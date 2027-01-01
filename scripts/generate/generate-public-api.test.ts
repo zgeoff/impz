@@ -752,13 +752,7 @@ test.each([
   [
     'fork field',
     'procedures:',
-    'impFields:{grantsError:z.string().optional()},procedures:',
-    /Duplicate imp field/u,
-  ],
-  [
-    'fork grant list',
-    'procedures:',
-    'impFields:{grantsNotCopied:z.string().optional()},procedures:',
+    'impFields:{left:z.string().optional()},procedures:',
     /Duplicate imp field/u,
   ],
   ['lenient input', 'z.strictObject({})', 'z.object({})', /Lenient input/u],

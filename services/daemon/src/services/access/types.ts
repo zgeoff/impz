@@ -146,7 +146,7 @@ export interface Access {
   ) => Promise<LiveCredential>;
 
   // checks the call, runs it when it may, and leaves its audit row
-  readonly runCall: <T extends { readonly output: unknown }>(
+  readonly runCall: <T>(
     call: DeclaredCall & LiveCredential,
     run: (admitted: AdmittedCall) => Promise<T>,
   ) => Promise<T>;

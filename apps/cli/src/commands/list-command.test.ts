@@ -60,29 +60,79 @@ async function setupTest() {
   return { home: { HOME: directory, XDG_CONFIG_HOME: directory }, stack, startMemoryForkHost };
 }
 
-test('#listForkWarnings names each grant the fork did not get', () => {
-  const fork = {
-    name: 'dev-b',
-    grantsNotCopied: [
-      { secret: 'gh', reason: 'not-grantable' as const },
-      { secret: 'npm', reason: 'clash' as const },
-    ],
-  };
+test('#listForkWarnings names each thing the fork did not get', () => {
+  const warnings = listForkWarnings({ source: 'dev-a', fork: 'dev-b' }, [
+    { what: 'secret gh', why: 'not yours to give' },
+    { what: 'exposure', why: 'a fork starts private' },
+  ]);
 
-  expect(listForkWarnings('dev-a', fork)).toStrictEqual([
-    'dev-b: grant gh of dev-a not copied: not-grantable',
-    'dev-b: grant npm of dev-a not copied: clash',
+  expect(warnings).toStrictEqual([
+    'dev-b did not get secret gh of dev-a: not yours to give',
+    'dev-b did not get exposure of dev-a: a fork starts private',
   ]);
 });
 
-test('#listForkWarnings names a copy of the grants that failed as a whole', () => {
-  const fork = { name: 'dev-b', grantsNotCopied: [], grantsError: 'the copy failed' };
-
-  expect(listForkWarnings('dev-a', fork)).toStrictEqual(['dev-b: the copy failed']);
+test('#listForkWarnings warns of nothing for a fork that got everything', () => {
+  expect(listForkWarnings({ source: 'dev-a', fork: 'dev-b' }, [])).toBeEmpty();
 });
 
-test('#listForkWarnings warns of nothing for a fork from an impd that predates the report', () => {
-  expect(listForkWarnings('dev-a', { name: 'dev-b' })).toBeEmpty();
+test('#fork waits for a fork that outlasts its call, and says to compare the grants', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('base');
+
+  await createReadyImp(box.client, { name: 'dev', project: 'shop' });
+
+  const held = box.fake.hold('boot');
+
+  const forking = runCLIInProcess({
+    args: ['fork', 'shop/dev', 'dev-b'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  await held.reached;
+
+  box.advance(25_000);
+  held.release();
+
+  const result = await forking;
+
+  const printed: unknown = JSON.parse(result.stdout);
+
+  expect({ ...result, stdout: printed }).toStrictEqual({
+    stdout: expect.objectContaining({ name: 'dev-b', project: 'shop', state: 'running' }),
+    stderr:
+      'impz: shop/dev-b took too long for impd to say what it did not get from shop/dev; compare impz grants list shop/dev-b with impz grants list shop/dev\n',
+    code: 0,
+  });
+});
+
+test('#fork exits 1 when the host has no RAM for the fork', async () => {
+  const ctx = await setupTest();
+
+  const box = await startImpdHost(ctx.stack, {
+    env: {
+      IMP_RAM_BUDGET_MIB: '16384',
+      IMP_PRIORITY_RAM_MIB: '15872',
+      IMP_PRIORITY_IMPS: 'ci-*',
+    },
+  });
+
+  await box.createTestImage('base');
+
+  await createReadyImp(box.client, { name: 'ci-dev' });
+
+  const result = await runCLIInProcess({
+    args: ['fork', 'ci-dev', 'dev-b', '--human'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr: expect.stringMatching(/^impz: RAM_BUDGET_EXCEEDED: not enough RAM: /v),
+    code: 1,
+  });
 });
 
 test('#console refuses a detach key that is not ctrl-<key>', async () => {

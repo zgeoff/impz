@@ -1,8 +1,8 @@
-import { pickServiceAddresses } from '@impz/api';
+import { formatImpRef, pickServiceAddresses } from '@impz/api';
 import type { ForkResult } from '@impz/api';
 import { CONSOLE_SHELL, EXEC_REQUIREMENTS, requireFeatures } from '@impz/client';
 import type { ExecRequirement } from '@impz/client';
-import { waitForChangeEnd } from '@impz/client/internal';
+import { waitForChangeEnd, waitForImpChange } from '@impz/client/internal';
 import { detachKeyArg, nameArg, operandsArg, requireSessionName } from '../args/name-arg';
 import { labelArg, projectArg, readPlacementArgs } from '../args/read-placement-args';
 import { requirePlacementFeature } from '../args/require-placement-feature';
@@ -218,18 +218,23 @@ export const policyCommand = defineCommand({
     }),
 });
 
-/* @internal */
-export function listForkWarnings(
-  source: string,
-  fork: Readonly<Pick<ForkResult, 'name' | 'grantsNotCopied' | 'grantsError'>>,
-): string[] {
-  const skipped = (fork.grantsNotCopied ?? []).map(
-    (each) => `${fork.name}: grant ${each.secret} of ${source} not copied: ${each.reason}`,
-  );
+interface ForkNames {
+  readonly source: string;
+  readonly fork: string;
+}
 
-  return fork.grantsError === undefined
-    ? skipped
-    : [...skipped, `${fork.name}: ${fork.grantsError}`];
+// `left` is null when impd answered before the fork was made, so it never said what stayed behind.
+/* @internal */
+export function listForkWarnings(names: ForkNames, left: ForkResult['left'] | null): string[] {
+  if (left === null) {
+    return [
+      `${names.fork} took too long for impd to say what it did not get from ${names.source}; compare impz grants list ${names.fork} with impz grants list ${names.source}`,
+    ];
+  }
+
+  return left.map(
+    (each) => `${names.fork} did not get ${each.what} of ${names.source}: ${each.why}`,
+  );
 }
 
 export const forkCommand = defineCommand({
@@ -270,20 +275,31 @@ export const forkCommand = defineCommand({
         await requireFeatures(client, { memoryForks: 'not be asked to make a memory fork' });
       }
 
-      const imp = await client.imps.fork({
-        source: ctx.values.source,
+      const impz = ctx.extensions.impz;
+      const source = ctx.values.source;
+
+      const forked = await client.imps.fork({
+        source,
         name: ctx.values.name,
         ...placement,
         ...(ctx.values.from !== undefined && { checkpoint: ctx.values.from }),
         ...(ctx.values.memory === true && { memory: true }),
+        waitSeconds: WAIT_SECONDS,
       });
 
+      const imp = await waitForImpChange(client, forked, {
+        waitFor: (id) => waitWithProgress(client, impz.io, { id, host: impz.host }),
+      });
+
+      // a fork takes its source's project, which its name alone doesn't show
+      const names = { source, fork: formatImpRef(imp) };
+
       // the fork exists either way, so these warn and the exit stays 0
-      for (const warning of listForkWarnings(ctx.values.source, imp)) {
-        ctx.extensions.impz.io.printError(`impz: ${warning}`);
+      for (const warning of listForkWarnings(names, forked.result?.left ?? null)) {
+        impz.io.printError(`impz: ${warning}`);
       }
 
-      ctx.extensions.impz.print(imp, formatImp);
+      impz.print(imp, formatImp);
     }),
 });
 

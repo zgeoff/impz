@@ -556,7 +556,7 @@ test('#imps.fork makes the caller the owner of the fork', async () => {
   );
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-  await ctx.client.imps.fork({ source: 'dev', name: 'copy' });
+  await ctx.client.imps.fork({ source: 'dev', name: 'copy', waitSeconds: 25 });
 
   const imp = await readImpByName(ctx.db, 'copy');
 

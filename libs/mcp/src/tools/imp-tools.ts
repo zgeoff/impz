@@ -16,6 +16,7 @@ import type { Tool, ToolContext } from './define-tool';
 import { PageInput, formatPage } from './format-page';
 import { runSleep } from './run-sleep';
 import { waitForCreate } from './wait-for-create';
+import { waitInTime } from './wait-in-time';
 
 export const ImpNameInput = ImpRefSchema.describe(
   'The reference from imp_list, such as orchard or tools/build.',
@@ -280,7 +281,7 @@ export const IMP_TOOLS: readonly Tool[] = [
     scope: 'manage',
     cancellable: false,
     description:
-      'Copies an imp and returns the new reference, state, URL and any grants you did not receive. Use it to try changes independently. For a fresh computer use imp_create. A memory fork interrupts open command connections on the source. Check the original command before retrying because it may still be running. Cancelling the call does not stop the fork.',
+      'Copies an imp and returns the new reference, state, URL and what the copy did not get, such as a grant. Use it to try changes independently. For a fresh computer use imp_create. A memory fork interrupts open command connections on the source. Check the original command before retrying because it may still be running. Cancelling the call does not stop the fork. A fork that takes over 50 seconds returns pending and goes on, so check it with imp_inspect.',
     input: z.strictObject({
       source: ImpRefSchema.describe('The reference to copy from imp_list, such as tools/build.'),
       name: NameSchema.optional().describe(
@@ -341,27 +342,37 @@ export const IMP_TOOLS: readonly Tool[] = [
 
       context.guard.require(formatImpRef({ project, name }));
 
-      const { grantsNotCopied, grantsError, ...imp } = await context.client.imps.fork({
+      const answer = context.client.imps.fork({
         source: input.source,
         name,
         project,
         ...(input.labels !== undefined && { labels: input.labels }),
         ...(input.checkpoint !== undefined && { checkpoint: input.checkpoint }),
         ...(input.mode === 'memory' && { memory: true }),
+        waitSeconds: CALL_WAIT_SECONDS,
       });
 
-      const rows = [`Forked ${input.source} to ${formatImpRef(imp)} (${imp.state}).`, imp.url];
+      // only the answer to the call says what the fork did not get
+      const fork = await waitInTime(context, answer, async (impID, signal) => {
+        const imp = await context.client.imps.get({ name: impID }, { signal });
 
-      if (grantsError !== undefined) {
-        rows.push(grantsError);
+        return { ...imp, left: null };
+      });
+
+      if (fork === null) {
+        return {
+          text: `pending: impd is still making ${formatImpRef({ project, name })}. Call imp_inspect to see its state. The fork may not get every grant of ${input.source}.`,
+        };
       }
 
-      if (grantsNotCopied === undefined) {
-        rows.push('The host did not report which grants it copied.');
-      } else if (grantsNotCopied.length > 0) {
-        rows.push(
-          `Grants not copied: ${grantsNotCopied.map((grant) => `${grant.secret} (${grant.reason})`).join(', ')}`,
-        );
+      const rows = [`Forked ${input.source} to ${formatImpRef(fork)} (${fork.state}).`, fork.url];
+
+      if (fork.left === null) {
+        rows.push('The fork took too long for impd to say what it did not get, such as a grant.');
+      } else if (fork.left.length > 0) {
+        const named = fork.left.map((each) => `${each.what} (${each.why})`);
+
+        rows.push(`The fork did not get: ${named.join(', ')}`);
       }
 
       return { text: rows.join('\n') };

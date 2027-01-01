@@ -68,7 +68,7 @@ export function createExposureStore(deps: ExposureStoreDeps) {
         ? [
             {
               what: exposureCopyPart.name,
-              why: path === 'twin' ? 'A fork starts private.' : 'A restored imp starts private.',
+              why: path === 'twin' ? 'a fork starts private' : 'A restored imp starts private.',
             },
           ]
         : [];
