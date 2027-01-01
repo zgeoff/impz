@@ -4,33 +4,9 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { publicParts } from '../generated/public-parts';
 import { collectLenientInputs } from '../test-utils/collect-lenient-inputs';
-import { callerContract } from './caller-contract';
 import { findOnlySchema } from './find-only-schema';
 import { impContract } from './imp-contract';
 import { LEGACY_ERRORS } from './imp-errors';
-
-test('it preserves the full imp error map on unmigrated procedures', () => {
-  const procedures: { procedure: string; missingErrors: string[] }[] = [];
-  const pending: [string, unknown][] = Object.entries(callerContract);
-
-  for (const [path, node] of pending) {
-    if (node instanceof ProcedureContract) {
-      procedures.push({
-        procedure: path,
-        missingErrors: Object.keys(LEGACY_ERRORS).filter(
-          (code) => !(code in node['~orpc'].errorMap),
-        ),
-      });
-    } else if (typeof node === 'object' && node !== null) {
-      pending.push(
-        ...Object.entries(node).map(([key, child]): [string, unknown] => [`${path}.${key}`, child]),
-      );
-    }
-  }
-
-  expect(procedures).not.toBeEmpty();
-  expect(procedures.filter((entry) => entry.missingErrors.length > 0)).toStrictEqual([]);
-});
 
 test('it exposes the published error types on the Commands procedures', () => {
   interface Procedure {
@@ -79,6 +55,17 @@ test.each([
   ['auth.login', impContract.auth.login],
   ['auth.logout', impContract.auth.logout],
   ['auth.passkey.enroll', impContract.auth.passkey.enroll],
+  ['imps.create', impContract.imps.create],
+  ['imps.get', impContract.imps.get],
+  ['imps.list', impContract.imps.list],
+  ['imps.remove', impContract.imps.remove],
+  ['imps.resizeDisk', impContract.imps.resizeDisk],
+  ['imps.sleep', impContract.imps.sleep],
+  ['imps.start', impContract.imps.start],
+  ['imps.stop', impContract.imps.stop],
+  ['imps.update', impContract.imps.update],
+  ['imps.url', impContract.imps.url],
+  ['imps.wake', impContract.imps.wake],
   ['tokens.addKey', impContract.tokens.addKey],
   ['tokens.create', impContract.tokens.create],
   ['tokens.list', impContract.tokens.list],

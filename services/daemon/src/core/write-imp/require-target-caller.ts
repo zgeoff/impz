@@ -30,9 +30,5 @@ export async function requireTargetCaller(
     return undefined;
   }
 
-  const live = await context.requireLiveCredential(context.db, target.caller, context.now());
-
-  target.checkHeld?.(live, imp);
-
-  return live;
+  return context.requireLiveCredential(context.db, target.caller, context.now());
 }

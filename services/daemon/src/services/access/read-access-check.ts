@@ -33,9 +33,11 @@ export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessR
 
     for (const imp of named) {
       const claim = imp.record?.claim;
-      const isMissing = imp.record === undefined && call.isInputParsed !== false;
 
-      if (isMissing || (claim?.isHidden === true && !isMoveNamed(claim, access.scope))) {
+      if (
+        imp.record === undefined ||
+        (claim?.isHidden === true && !isMoveNamed(claim, access.scope))
+      ) {
         return buildNotFoundError('imp', imp.text);
       }
 
@@ -51,17 +53,15 @@ export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessR
       }
     }
 
-    const unseen = named.find(
-      (imp) => imp.record === undefined || imp.record.claim?.isHidden === true,
-    );
+    const hidden = named.find((imp) => imp.record?.claim?.isHidden === true);
 
     for (const target of read.targets) {
       const decision = decide({ principal, scope: access.scope, target, now });
 
       if (!decision.allowed) {
-        return unseen === undefined
+        return hidden === undefined
           ? buildForbiddenError(decision.message, decision.reason, decision.closest)
-          : buildNotFoundError('imp', unseen.text);
+          : buildNotFoundError('imp', hidden.text);
       }
     }
 

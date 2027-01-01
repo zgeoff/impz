@@ -12,6 +12,7 @@
     "./public/backup-status-schema": "./src/schemas/backup-status-schema.ts",
     "./public/fork-result-schema": "./src/schemas/fork-result-schema.ts",
     "./public/imp-event-schema": "./src/schemas/imp-event-schema.ts",
+    "./public/imp-schema": "./src/schemas/imp-schema.ts",
     "./public/system-info-schema": "./src/schemas/system-info-schema.ts",
     "./test-utils/*": "./src/test-utils/*.ts"
   },

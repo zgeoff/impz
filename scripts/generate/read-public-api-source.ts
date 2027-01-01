@@ -16,8 +16,6 @@ import { readPublicParts } from './read-public-parts';
 const names = z.array(z.string());
 
 const InventorySchema = z.strictObject({
-  groups: names,
-  paths: names,
   fields: names,
   flags: names,
   errors: names,
@@ -33,9 +31,8 @@ const TargetSchemasSchema = z.object({
   NameSchema: z.instanceof(z.ZodType),
 });
 
-// The old contracts and a part's declaration can both hold the joined imp and error schemas. Read
-// them with no migrated parts, even when the previous generated tree is missing or imports retired
-// files.
+// A part's declaration can hold the joined imp schema. Read it with no part's fields, even when the
+// previous generated tree is missing or imports retired files.
 export async function readPublicApiSource(partsSource: string) {
   const entry = fileURLToPath(import.meta.resolve('@impz/api/legacy'));
   const source = dirname(dirname(entry));
@@ -53,11 +50,7 @@ export async function readPublicApiSource(partsSource: string) {
     copyFileSync(join(source, '../package.json'), join(root, 'package.json'));
     symlinkSync(join(source, '../node_modules'), join(root, 'node_modules'));
     mkdirSync(join(root, 'src/generated'));
-
-    writeFileSync(
-      join(root, 'src/generated/public-parts.ts'),
-      'export const partErrors = {}; export const partClaimErrors = {}; export const partStopErrors = {};',
-    );
+    writeFileSync(join(root, 'src/generated/public-parts.ts'), 'export const partErrors = {};');
 
     writeFileSync(
       join(root, 'src/generated/part-flag-schemas.ts'),

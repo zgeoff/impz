@@ -1,56 +1,28 @@
-import { callerContract, legacyCallerContract, procedureOwners, publicParts } from '@impz/api';
-import type { OperationRunner } from '@impz/durable';
-import { implement } from '@orpc/server';
+import { callerContract, procedureOwners, publicParts } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
 import { createProcedureRegistry } from '../api/create-procedure-registry';
-import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { PartAccess } from '../api/types';
-import type { ImageService } from '../impd/create-image-service';
-import type { ImpCreates } from '../imps/imps/create-imp-creates';
-import type { ImpService } from '../imps/imps/imp-service';
-import type { ImpDatabase } from '../platform/db/open-database';
-import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import type { Access } from '../services/access/types';
-import type { NetworkService } from '../services/network-policy/network-service';
-import type { StorageBackend } from '../vm/storage/storage-backend';
-import { buildCallerImps } from './build-caller-imps';
-import { createImpRoutes } from './create-imp-routes';
-import { bindProcedures, createImplementer } from './create-implementer';
-import type { RpcContext } from './create-implementer';
+import { createImplementer } from './create-implementer';
 
 export interface RouterDeps {
   readonly apiParts: PartAccess;
   readonly access: Access;
-  readonly db: ImpDatabase;
-  readonly imps: ImpService;
-  readonly creates: Pick<ImpCreates, 'startCreate'>;
-  readonly operations: Pick<OperationRunner<ImpTransaction>, 'readParked'>;
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
-  readonly images: ImageService;
-  readonly networks: Pick<NetworkService, 'requireNetworks'>;
-  readonly storage: Pick<StorageBackend, 'readWarnings'>;
   readonly now: () => number;
-  readonly hostId: string;
 }
 
 export function createRouter(deps: RouterDeps) {
+  const parts = deps.apiParts.parts;
+
   const registry = createProcedureRegistry(
     publicParts,
-    deps.apiParts.parts,
+    parts,
     procedureOwners,
     deps.apiParts.selection,
   );
 
-  const os = createImplementer(deps, registry);
-  const readFields = makeImpFieldReader(publicParts, deps.apiParts.parts, deps.clock);
-  const views = buildCallerImps(deps, deps.apiParts.readViewImps, readFields);
+  const viewer = parts.find((part) => part.showImp !== undefined);
 
-  // the middleware is on each procedure already, and a router of `os` would add it again
-  const legacy = implement(legacyCallerContract)
-    .$context<RpcContext>()
-    .router({
-      imps: createImpRoutes(os, deps, views),
-    });
-
-  return bindProcedures(legacy, registry, callerContract, { deps, readView: views.readCallerImp });
+  return createImplementer(registry, callerContract, { deps, showImp: viewer?.showImp });
 }

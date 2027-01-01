@@ -18,8 +18,6 @@ import { isImpVisible } from './principal/is-imp-visible';
 import { isOperationVisible } from './principal/is-operation-visible';
 import { requireAllowed } from './principal/require-allowed';
 import { requireCallAccess } from './require-call-access';
-import { requireNetworkScope } from './require-network-scope';
-import { requireTemplateSource } from './require-template-source';
 import { runAccessCall } from './run-access-call';
 import { toCallerError } from './to-caller-error';
 import type { Access, CallAccessReaders } from './types';
@@ -82,8 +80,6 @@ export function createAccess(deps: AccessDeps): Access {
     isImpVisible,
     isOperationVisible,
     requireAllowed,
-    requireNetworkScope,
-    requireTemplateSource,
     canGiveSecret,
   };
 }

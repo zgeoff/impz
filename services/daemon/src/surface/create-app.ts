@@ -11,6 +11,7 @@ import type { Principal } from '../platform/caller/types';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { redeemPeerAddress } from '../services/wake-proxy/forwarded-peers';
 import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
+import type { StorageBackend } from '../vm/storage/storage-backend';
 import { createRouter } from './create-router';
 import type { RouterDeps } from './create-router';
 import { isLongRpcPath } from './is-long-rpc-path';
@@ -24,6 +25,8 @@ const EXEC_SOCKET_OPTIONS = { idleTimeout: 30, sendPings: true } as const;
 const EVENT_KEEPALIVE_MS = 5000;
 
 export interface AppDeps extends RouterDeps {
+  readonly imps: { readonly readRebootReason: () => string | null };
+  readonly storage: Pick<StorageBackend, 'readWarnings'>;
   readonly peers: ForwardedPeers;
   readonly isReady: () => boolean;
   readonly logRpcFailure?: (failure: unknown) => void;

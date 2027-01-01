@@ -27,12 +27,10 @@ API's.
 
 Access resolves a named target once for the initial and refreshed credential checks. A caller sees
 the same refusal for a hidden or out-of-scope imp as for a missing one. Access binds a write check
-to the resolved imp ID and evaluates the live credential and current imp inside the transaction. For
-a legacy route it binds the same decision to the [write target](./build-write-target.ts), and the
-service that writes runs it after its wait.
+to the resolved imp ID and evaluates the live credential and current imp inside the transaction.
 
 Access also owns the host-wide manage requirement for creating an imp on a private network and the
-source-imp permission for creating from a template. The create route checks both again inside the
+source-imp permission for creating from a template. The create call checks both again inside the
 write transaction.
 
 A claimed imp refuses a call whose procedure says so, in the words of the claim. An imp that a claim

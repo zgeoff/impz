@@ -52,6 +52,7 @@ export async function readPublicParts(
 const WHOLE_IMP_ENTRIES = new Set([
   '@impz/api/public/fork-result-schema',
   '@impz/api/public/imp-event-schema',
+  '@impz/api/public/imp-schema',
 ]);
 
 function findWholeImpImport(texts: readonly string[]): string | undefined {

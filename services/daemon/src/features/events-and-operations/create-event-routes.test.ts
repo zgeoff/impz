@@ -1841,7 +1841,7 @@ test('it preserves the original inner status when a caller receives a view after
 
   await ctx.impd.idle.runCheck();
 
-  const current = await ctx.impd.apiParts.readViewImps([imp.id]);
+  const current = await ctx.impd.tableCore.readViewImps([imp.id]);
 
   const read = makeImpFieldReader(publicParts, ctx.impd.parts, ctx.clock);
 

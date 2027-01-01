@@ -641,7 +641,7 @@
             "services/daemon/src/vm/sleep/cpu-identity.ts"
           ],
           "daemon-imp-operation-kinds": ["services/daemon/src/core/events/constants.ts"],
-          "daemon-legacy-rpc-router": ["services/daemon/src/surface/create-router.ts"],
+          "daemon-rpc-router": ["services/daemon/src/surface/create-router.ts"],
           "daemon-event-and-operation-contracts": [
             "services/daemon/src/api/{to-api-checkpoint,to-api-operation,to-create-answer,types}.ts",
             "services/daemon/src/core/create/to-visible-create.ts",
@@ -757,7 +757,7 @@
           "daemon-access-contract": ["services/daemon/src/services/access/types.ts"],
           "daemon-access-audit-types": ["services/daemon/src/services/access/audit/types.ts"],
           "daemon-access-internals": [
-            "services/daemon/src/services/access/{build-caller-access,build-checked-call,build-write-target,find-declared-access,read-access-check,require-call-access,require-network-scope,require-template-source,run-access-call}.ts",
+            "services/daemon/src/services/access/{build-caller-access,build-checked-call,find-declared-access,read-access-check,require-call-access,require-network-scope,require-template-source,run-access-call}.ts",
             "services/daemon/src/services/access/audit/{read-audit-filter,read-audited-imp,require-audit-imp,to-made-imp}.ts",
             "services/daemon/src/services/access/auth/authenticate.ts",
             "services/daemon/src/services/access/principal/{describe-expired,has-all-grant,pick-credential-verdict,pick-fresh-principal,read-imp-sight}.ts"
@@ -1582,7 +1582,7 @@
             "ignore": [
               // a migration's test runs the whole list of migrations against a database
               "services/daemon/src/{features,services}/*/migrations/migration-*.test.ts",
-              "services/daemon/src/features/{commands,leases,mcp}/*.test.ts",
+              "services/daemon/src/features/{commands,imps-api,leases,mcp}/*.test.ts",
               "services/daemon/src/features/{sessions,ssh}/**/{*.test,test-utils/*}.ts",
               "services/daemon/src/features/https/**/*.test.ts",
               "services/daemon/src/services/access/**",
@@ -1974,16 +1974,11 @@
             "reason": "The generated registry imports only migration modules from parts."
           },
           {
-            "name": "daemon-legacy-rpc-router-imports",
-            "from": ["daemon-legacy-rpc-router"],
+            "name": "daemon-rpc-router-imports",
+            "from": ["daemon-rpc-router"],
             "to": ["daemon-parts"],
-            "allow": [
-              "daemon-access-contract",
-              "daemon-access-surface-entries",
-              "daemon-network-policy-entries",
-              "daemon-secret-types"
-            ],
-            "reason": "The router uses Access and network policy until each answers its own calls."
+            "allow": ["daemon-access-contract"],
+            "reason": "The router takes each part's procedures as data. Pass what a part needs through create-parts.ts."
           },
           {
             "name": "daemon-feature-config-imports",

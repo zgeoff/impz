@@ -1,0 +1,25 @@
+# The imps API
+
+The feature serves `imps.create`, `list`, `get`, `start`, `wake`, `stop`, `sleep`, `update`,
+`resizeDisk`, `url` and `remove`. Another feature serves each other call of the `imps` group, such
+as `imps.fork`.
+
+It also builds the view of an imp that a caller gets. A view joins the imp's own fields with the
+fields that other parts add, such as its open sessions. It says whether the caller may run commands
+in the imp. An imp that the caller can't see is left out of a list, and any other answer about it is
+`NOT_FOUND`. Another feature whose answer has an imp asks for the same view through `call.showImp`.
+
+Because the view needs the fields of every part, impd builds this feature from the list of the other
+parts. A part that is late or fails is named in the view's `missing`, and the rest of the view
+stays.
+
+The composition root supplies the commands on an imp. Each one takes the call's own check, and
+decides on the imp again once it has the imp's turn. A caller whose access ended during the wait
+changes nothing.
+
+A create answers once the imp is recorded, and impd goes on with its disk and its boot. A retry with
+the same key finds the first create. The caller's access is read again for a retry, since the imp
+may have moved out of the caller's sight.
+
+The [imps API design](../../../../../docs/design/features/imps-api.md) defines the calls and their
+answers, and lists what is still open.

@@ -18,6 +18,7 @@ import { buildStubForkDeps } from '../test-utils/imps/build-stub-fork-deps';
 import { buildStubHostUpkeep } from '../test-utils/imps/build-stub-host-upkeep';
 import { buildStubImageBuildDeps } from '../test-utils/imps/build-stub-image-build-deps';
 import { buildStubImageCalls } from '../test-utils/imps/build-stub-image-calls';
+import { buildStubImpsAPIWiring } from '../test-utils/imps/build-stub-imps-api-wiring';
 import { buildStubPolicyCalls } from '../test-utils/network/build-stub-policy-calls';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { createTestBackground } from '../test-utils/platform/create-test-background';
@@ -57,7 +58,10 @@ test('it opens with the upgrade receipts beside the legacy tables', async () => 
 
   expect(core.earlyParts.map((part) => part.name).toSorted()).toStrictEqual<string[]>(
     Object.keys(folders)
-      .filter((name) => !['ssh', 'access', 'events-and-operations', 'host-upkeep'].includes(name))
+      .filter(
+        (name) =>
+          !['ssh', 'access', 'events-and-operations', 'host-upkeep', 'imps-api'].includes(name),
+      )
       .toSorted(),
   );
 });
@@ -205,14 +209,19 @@ test('it opens SSH with its original settings after assembling another part list
     isFileKey: wiring.access.authorizedKeys.probeListed,
   });
 
+  const { creates, imps, ...sources } = buildStubImpsAPIWiring();
+
   const runtimeWiring = {
     ...wiring,
+    ...sources,
     access: { ...wiring.access, ...buildStubSignInAccess(), tokens: tokenStore },
     governed: {
+      creates,
       operations: createTestVmOperations().createRunner([]),
       templateOperation: { definition: { kind: 'template.make' } },
     },
     imps: {
+      ...imps,
       ...wiring.imps,
       events: ctx.db.log,
       listImps: () => Promise.resolve([]),

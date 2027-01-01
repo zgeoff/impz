@@ -59,3 +59,7 @@ export const ProcedureAccessSchema = z.discriminatedUnion('on', [
 export type ProcedureAccess = z.infer<typeof ProcedureAccessSchema>;
 
 export type CallerAccess = Exclude<ProcedureAccess, { readonly on: 'none' }>;
+
+export interface ProcedureMeta {
+  readonly access?: ProcedureAccess;
+}

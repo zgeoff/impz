@@ -1,18 +1,18 @@
 import { PUBLIC as part8 } from './guest-activity/public';
-import { PUBLIC as part15 } from './leases/public';
-import { PUBLIC as part17 } from './moves/public';
-import { PUBLIC as part20 } from './public-exposure/public';
-import { PUBLIC as part22 } from './sessions/public';
-import { PUBLIC as part26 } from './telemetry/public';
-import { PUBLIC as part29 } from './watchdog/public';
+import { PUBLIC as part16 } from './leases/public';
+import { PUBLIC as part18 } from './moves/public';
+import { PUBLIC as part21 } from './public-exposure/public';
+import { PUBLIC as part23 } from './sessions/public';
+import { PUBLIC as part27 } from './telemetry/public';
+import { PUBLIC as part30 } from './watchdog/public';
 
 export const partFields = {
   inner: part8.impFields.inner,
-  leases: part15.impFields.leases,
-  move: part17.impFields.move,
-  public: part20.impFields.public,
-  sessions: part22.impFields.sessions,
-  resources: part26.impFields.resources,
-  agentSilentSince: part29.impFields.agentSilentSince,
-  keptMemory: part29.impFields.keptMemory,
+  leases: part16.impFields.leases,
+  move: part18.impFields.move,
+  public: part21.impFields.public,
+  sessions: part23.impFields.sessions,
+  resources: part27.impFields.resources,
+  agentSilentSince: part30.impFields.agentSilentSince,
+  keptMemory: part30.impFields.keptMemory,
 };

@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
+import { oc } from '@orpc/contract';
 import * as z from 'zod';
-import { ACCESS } from './access';
+import { procedure } from '../public/procedure';
+import { bindProcedure } from './bind-procedure';
 import { collectProcedureAccess } from './collect-procedure-access';
-import { contractBase } from './contract-base';
 import { impContract } from './imp-contract';
 
 test('it finds an access rule on every procedure of the contract', () => {
@@ -12,10 +13,21 @@ test('it finds an access rule on every procedure of the contract', () => {
 });
 
 test('it reports a procedure with no access metadata as having no rule', () => {
+  const list = procedure({
+    access: { scope: 'read', on: 'any' },
+    refusals: [],
+    answersWithin: null,
+    whenCallerLeaves: 'goes on',
+    canRepeat: true,
+    onClaimedImp: 'names no imp',
+  })
+    .input(z.strictObject({}))
+    .output(z.array(z.string()));
+
   const contract = {
     notes: {
-      list: contractBase.meta(ACCESS.readAny).output(z.array(z.string())),
-      archive: contractBase.input(z.object({ name: z.string() })).output(z.string()),
+      list: bindProcedure(list, list.output, {}),
+      archive: oc.input(z.object({ name: z.string() })).output(z.string()),
     },
   };
 

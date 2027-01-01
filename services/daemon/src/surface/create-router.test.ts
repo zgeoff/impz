@@ -129,9 +129,21 @@ async function setupTest() {
       'hosts.untrust': { name: 'cobalt' },
     };
 
+    const impInputs = {
+      'imps.create': { name: 'plot-8', image: 'base', project: 'shop', labels: { tier: 'web' } },
+      'imps.remove': { name: 'plot-7' },
+      'imps.start': { name: 'plot-7' },
+      'imps.stop': { name: 'plot-7' },
+      'imps.sleep': { name: 'plot-7' },
+      'imps.wake': { name: 'plot-7' },
+      'imps.resizeDisk': { name: 'plot-7', diskMib: 4096 },
+      'imps.update': { name: 'plot-7', cpuWeight: 200, project: 'shop', labels: { tier: 'web' } },
+    };
+
     const paths = Object.keys(procedureOwners).filter(
       (path) =>
         declared.get(path)?.scope !== 'read' &&
+        !Object.hasOwn(impInputs, path) &&
         !Object.hasOwn(backupInputs, path) &&
         !Object.hasOwn(serviceInputs, path) &&
         !Object.hasOwn(tokenInputs, path) &&
@@ -161,17 +173,10 @@ async function setupTest() {
     );
 
     return {
-      'imps.create': { name: 'plot-8', image: 'base', project: 'shop', labels: { tier: 'web' } },
-      'imps.remove': { name: 'plot-7' },
-      'imps.start': { name: 'plot-7' },
-      'imps.stop': { name: 'plot-7' },
-      'imps.sleep': { name: 'plot-7' },
-      'imps.wake': { name: 'plot-7' },
+      ...impInputs,
       ...partInputs,
-      'imps.resizeDisk': { name: 'plot-7', diskMib: 4096 },
       'imps.unexpose': { name: 'plot-7' },
       'imps.fork': { source: 'plot-7', name: 'plot-9', project: 'shop', labels: { tier: 'web' } },
-      'imps.update': { name: 'plot-7', cpuWeight: 200, project: 'shop', labels: { tier: 'web' } },
       'checkpoints.create': { name: 'plot-7', label: 'before' },
       'sessions.kill': { name: 'plot-7', session: 'main' },
       'sessions.readLog': {

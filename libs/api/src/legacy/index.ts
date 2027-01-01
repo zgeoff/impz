@@ -1,7 +1,6 @@
 import { buildLegacyInventory } from './build-legacy-inventory';
 
 export { bindProcedure } from '../contract/bind-procedure';
-export { callerContract as legacyCallerContract } from '../contract/caller-contract';
 
 export {
   CAPTURE_ERRORS,

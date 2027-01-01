@@ -1,6 +1,4 @@
 import { COMMON_ERROR_STATUSES } from '@orpc/client';
-import { callerContract } from '../contract/caller-contract';
-import { collectProcedureAccess } from '../contract/collect-procedure-access';
 import {
   CAPTURE_ERRORS,
   COMMON_ERRORS,
@@ -13,8 +11,6 @@ import { SYSTEM_FEATURES } from '../schemas/system-info-schema';
 
 export function buildLegacyInventory() {
   return {
-    groups: Object.keys(callerContract),
-    paths: collectProcedureAccess(callerContract).map((entry) => entry.path),
     flags: Object.keys(SYSTEM_FEATURES),
     fields: Object.keys({ ...ForkResultSchema.shape, ...UpdateResultSchema.shape }),
     errors: [

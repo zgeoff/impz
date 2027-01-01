@@ -104,7 +104,14 @@ export function createProcedureRegistry(
     );
   }
 
-  const tailored = new Set(Object.values(declarations).flatMap((part) => listTailoredCodes(part)));
+  // nothing refuses with the codes of a hook that an absent part would run
+  const tailored = new Set(
+    Object.entries(declarations).flatMap(([name, part]) => {
+      const hooks = names.has(name) ? [] : Object.values(part.hookCodes ?? {}).flat();
+
+      return listTailoredCodes(part).filter((code) => !hooks.includes(code));
+    }),
+  );
 
   return { procedures, refusals, tailored };
 }

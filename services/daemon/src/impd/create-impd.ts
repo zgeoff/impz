@@ -425,7 +425,9 @@ async function startImpdParts(
     hostId: self.id,
     audit: services.audit,
     fitChecks,
+    networks,
     images: stored.imagesPart,
+    storedImages: stored.images,
     imageCalls: createImageCalls(deps, {
       images: stored.images,
       templates: services.templates,
@@ -462,14 +464,11 @@ async function startImpdParts(
     storage: stored,
     access,
     services,
-    imps: { ...imps, ...deps.agent },
-    governed,
+    imps,
     secretTables: core.secretTables,
-    networks,
     peers,
     tailnet: createTailnetAccess(config, deps, readTailscale, self.id),
     isReady: () => lifecycle.isReady(state.ready),
-    hostId: self.id,
   });
 
   mcp.connect(api.routes);

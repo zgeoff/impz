@@ -313,7 +313,7 @@ interface Explained {
 
 ## Today's behaviour
 
-The tests are in `create-imp-routes.test.ts`, but for the ones that the builder writes.
+The tests are in `create-imps-api.test.ts`, but for the ones that the builder writes.
 
 | Behaviour                                                         | Here                                                         | Held by                                                                                                         |
 | ----------------------------------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |

@@ -13,21 +13,22 @@ import { PUBLIC as part11 } from './https/public';
 import { PUBLIC as part12 } from './idle-sleep/public';
 import { PUBLIC as part13 } from './image-builds/public';
 import { PUBLIC as part14 } from './images/public';
-import { PUBLIC as part15 } from './leases/public';
-import { PUBLIC as part16 } from './mcp/public';
-import { PUBLIC as part17 } from './moves/public';
-import { PUBLIC as part18 } from './network-policy/public';
-import { PUBLIC as part19 } from './programs/public';
-import { PUBLIC as part20 } from './public-exposure/public';
-import { PUBLIC as part21 } from './secrets-and-grants/public';
-import { PUBLIC as part22 } from './sessions/public';
-import { PUBLIC as part23 } from './sign-in/public';
-import { PUBLIC as part24 } from './ssh/public';
-import { PUBLIC as part25 } from './tailnet-names/public';
-import { PUBLIC as part26 } from './telemetry/public';
-import { PUBLIC as part27 } from './tunnels/public';
-import { PUBLIC as part28 } from './wake-proxy/public';
-import { PUBLIC as part29 } from './watchdog/public';
+import { PUBLIC as part15 } from './imps-api/public';
+import { PUBLIC as part16 } from './leases/public';
+import { PUBLIC as part17 } from './mcp/public';
+import { PUBLIC as part18 } from './moves/public';
+import { PUBLIC as part19 } from './network-policy/public';
+import { PUBLIC as part20 } from './programs/public';
+import { PUBLIC as part21 } from './public-exposure/public';
+import { PUBLIC as part22 } from './secrets-and-grants/public';
+import { PUBLIC as part23 } from './sessions/public';
+import { PUBLIC as part24 } from './sign-in/public';
+import { PUBLIC as part25 } from './ssh/public';
+import { PUBLIC as part26 } from './tailnet-names/public';
+import { PUBLIC as part27 } from './telemetry/public';
+import { PUBLIC as part28 } from './tunnels/public';
+import { PUBLIC as part29 } from './wake-proxy/public';
+import { PUBLIC as part30 } from './watchdog/public';
 
 export const publicParts = {
   access: part0,
@@ -45,21 +46,22 @@ export const publicParts = {
   'idle-sleep': part12,
   'image-builds': part13,
   images: part14,
-  leases: part15,
-  mcp: part16,
-  moves: part17,
-  'network-policy': part18,
-  programs: part19,
-  'public-exposure': part20,
-  'secrets-and-grants': part21,
-  sessions: part22,
-  'sign-in': part23,
-  ssh: part24,
-  'tailnet-names': part25,
-  telemetry: part26,
-  tunnels: part27,
-  'wake-proxy': part28,
-  watchdog: part29,
+  'imps-api': part15,
+  leases: part16,
+  mcp: part17,
+  moves: part18,
+  'network-policy': part19,
+  programs: part20,
+  'public-exposure': part21,
+  'secrets-and-grants': part22,
+  sessions: part23,
+  'sign-in': part24,
+  ssh: part25,
+  'tailnet-names': part26,
+  telemetry: part27,
+  tunnels: part28,
+  'wake-proxy': part29,
+  watchdog: part30,
 } as const;
 
 export const partFlagGaps = {
@@ -94,14 +96,6 @@ export const partErrors = {
   HOOK_SILENT: { message: 'HOOK_SILENT' },
   IN_USE: { message: 'IN_USE' },
 };
-
-export const partClaimErrors = {
-  MOVING: partErrors.MOVING,
-  MOVED: partErrors.MOVED,
-  ARRIVING: partErrors.ARRIVING,
-};
-
-export const partStopErrors = { LEASED: partErrors.LEASED };
 
 export const partStatuses = {
   BROKER_NOT_READY: publicParts['credential-broker'].errors.BROKER_NOT_READY.status,
@@ -186,6 +180,17 @@ export const procedureOwners = {
   'images.unpin': 'images',
   'images.alias': 'images',
   'images.unalias': 'images',
+  'imps.create': 'imps-api',
+  'imps.list': 'imps-api',
+  'imps.get': 'imps-api',
+  'imps.remove': 'imps-api',
+  'imps.start': 'imps-api',
+  'imps.stop': 'imps-api',
+  'imps.sleep': 'imps-api',
+  'imps.wake': 'imps-api',
+  'imps.resizeDisk': 'imps-api',
+  'imps.url': 'imps-api',
+  'imps.update': 'imps-api',
   'leases.acquire': 'leases',
   'leases.renew': 'leases',
   'leases.release': 'leases',

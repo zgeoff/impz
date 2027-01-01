@@ -2128,15 +2128,19 @@ test('it lets a silent call answer late for every hour limit', async () => {
   const backups: unknown = Reflect.get(router, 'backups');
   const images: unknown = Reflect.get(router, 'images');
   const moves: unknown = Reflect.get(router, 'moves');
+  const imps: unknown = Reflect.get(router, 'imps');
 
   invariant(isRecord(system));
   invariant(isRecord(backups));
   invariant(isRecord(images));
   invariant(isRecord(moves));
+  invariant(isRecord(imps));
 
   const sendMove = moves['send'];
+  const listImps = imps['list'];
 
   invariant(sendMove instanceof Procedure);
+  invariant(listImps instanceof Procedure);
 
   const cleanUp = system['gc'];
   const addImage = images['add'];
@@ -2161,7 +2165,7 @@ test('it lets a silent call answer late for every hour limit', async () => {
     ['images.build', build, { contextDir: '/tmp/field', name: 'test-build' }],
     ['system.gc', cleanUp, {}],
     ['moves.send', sendMove, { name: 'field', to: 'orchard' }],
-    ['imps.list', router.imps.list, {}],
+    ['imps.list', listImps, {}],
   ] as const;
 
   const lifted = new Set<string>();
