@@ -7,7 +7,9 @@ import { requireTemplateSource } from './require-template-source';
 import type { CopiedImage } from './types';
 
 interface CreateAccess {
-  readonly input: Readonly<Pick<FitInput, 'name' | 'project' | 'labels' | 'networks'>>;
+  readonly input: Readonly<Pick<FitInput, 'name' | 'labels' | 'networks'>> & {
+    readonly project?: string | null | undefined;
+  };
 
   // null when the host has no such image, so there is no source imp to check
   readonly image: CopiedImage | null;

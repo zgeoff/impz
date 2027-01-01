@@ -2,6 +2,7 @@ import type { EgressPolicy, PrincipalId } from '@impz/api';
 import { buildImpClashError } from '../../core/create/build-imp-clash-error';
 import { createImpInFreeSlot } from '../../core/create/create-imp-in-free-slot';
 import { resolveCpuSettings } from '../../core/create/resolve-cpu-settings';
+import type { CheckCreate } from '../../core/create/types';
 import { countSlots } from '../../core/drivers/network/derive-slot-address';
 import type { GuestLink } from '../../core/drivers/network/slot-lease';
 import { buildImpDiskHolder } from '../../core/files/artifacts/build-imp-disk-holder';
@@ -11,21 +12,15 @@ import { writeGuestLink } from '../../core/life/leases/write-guest-link';
 import type { Claim } from '../../core/write-imp/claim';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpQueries } from '../../platform/db/open-database';
-import type { TargetCaller } from '../../platform/db/read-imp-by-target';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { requireAllowed } from '../../services/access/principal/require-allowed';
 import { readImageByName, updateImageUse } from '../../services/images/storage/create-image';
 import type { ImageRecord } from '../../services/images/storage/create-image';
 import type { AbsentImage } from '../../services/images/storage/image-record';
 import type { ImpClock, ImpDisk, ImpHost, ImpNetwork, ImpVms } from './imp-context';
 import { resolveImpName } from './resolve-imp-name';
-
-// the caller as its credential's rows hold it now, which is what access decides a write on
-export type LiveCredential = NonNullable<Parameters<typeof requireAllowed>[0]>;
 
 const CREATE_TRIES = 3;
 const OPEN_POLICY: EgressPolicy = { mode: 'open', allow: [] };
@@ -60,41 +55,13 @@ interface NewImpInput {
   readonly labels?: Readonly<Record<string, string>> | undefined;
   readonly servicePorts?: ServicePorts | undefined;
 
-  // The principal behind the create. The transaction that writes the row checks its credential
-  // first and decides the create again on the principal as its token's row holds it.
-  readonly caller?: TargetCaller<LiveCredential> | undefined;
-
   // runs first in the transaction that writes the row, for an imp made from another one
   readonly checkCopySource?: ((trx: ImpTransaction) => Promise<void>) | undefined;
 
-  readonly checkSources?:
-    | ((queries: ImpQueries, live: LiveCredential) => Promise<void>)
-    | undefined;
+  // runs next in that transaction, for an imp that a caller makes
+  readonly checkCreate?: CheckCreate | undefined;
 
   readonly onInserted?: ((trx: ImpTransaction, imp: ImpRecord) => Promise<void>) | undefined;
-}
-
-// Whether the caller, as its credential's rows hold it now, may make this imp from its sources
-export async function requireCreateCaller(
-  context: Pick<ImpClock, 'now'>,
-  queries: ImpQueries,
-  input: Readonly<Pick<NewImpInput, 'caller' | 'name' | 'project' | 'labels' | 'checkSources'>>,
-): Promise<void> {
-  const live = await input.caller?.requireLive(queries, context.now());
-
-  // the target of the access check: a create that names no imp is the empty name
-  requireAllowed(live, 'manage', {
-    on: 'create',
-    creates: {
-      name: input.name ?? '',
-      project: input.project ?? null,
-      labels: input.labels ?? {},
-    },
-  });
-
-  if (live !== undefined) {
-    await input.checkSources?.(queries, live);
-  }
 }
 
 export async function createImpRecord(
@@ -145,8 +112,7 @@ export async function createImpRecord(
         findIp: (slot) => context.findAddress(slot).guestIp,
         check: async (trx) => {
           await input.checkCopySource?.(trx);
-
-          await requireCreateCaller(context, trx, input);
+          await input.checkCreate?.(trx);
         },
 
         // The hold and the image's use commit with the row, after the caller's check, so the

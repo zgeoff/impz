@@ -5,22 +5,20 @@ import { buildImpClashError } from '../../core/create/build-imp-clash-error';
 import { requireFreeName } from '../../core/create/require-free-name';
 import { requireProjectImpName } from '../../core/create/require-project-imp-name';
 import { resolveDiskBytes } from '../../core/create/resolve-disk-bytes';
+import type { CheckCreate } from '../../core/create/types';
 import type { GuestLink } from '../../core/drivers/network/slot-lease';
 import { resolveMaxMemoryMib } from '../../core/host-memory/elastic/resolve-max-memory-mib';
 import type { Claim } from '../../core/write-imp/claim';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpQueries } from '../../platform/db/open-database';
-import type { TargetCaller } from '../../platform/db/read-imp-by-target';
 import { requireFreeHostLabel } from '../../platform/db/require-free-host-label';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImageRecord } from '../../services/images/storage/create-image';
 import type { AbsentImage } from '../../services/images/storage/image-record';
-import { createImpRecord, requireCreateCaller } from './create-imp-record';
-import type { LiveCredential } from './create-imp-record';
+import { createImpRecord } from './create-imp-record';
 import type { ImpContext } from './imp-context';
 
 export interface CreateImpInput {
@@ -70,10 +68,6 @@ export interface CreateImpInput {
 
   readonly owner?: PrincipalId | null;
 
-  // the principal behind a call that makes the imp; the transaction that writes the imp's row
-  // checks its credential first
-  readonly caller?: TargetCaller<LiveCredential>;
-
   // checks whether the source of a copied imp is still what the copy was made of, and whether the
   // caller can still copy it, first in the transaction that writes the imp's row
   readonly checkCopySource?: (trx: ImpTransaction) => Promise<void>;
@@ -83,8 +77,9 @@ export interface CreateImpInput {
   // the ports of the services that a copied disk brings, each with an address of its own
   readonly servicePorts?: ServicePorts | undefined;
 
-  // decides again, in that transaction, whether the caller may use what the imp is made from
-  readonly checkSources?: (queries: ImpQueries, live: LiveCredential) => Promise<void>;
+  // runs before the create starts and in the transaction that writes the imp's row; left out for an
+  // imp that impd makes for itself
+  readonly checkCreate?: CheckCreate;
 
   // runs last in the transaction that writes the imp's row, so what it writes commits with the row
   readonly onInserted?: (trx: ImpTransaction, imp: ImpRecord) => Promise<void>;
@@ -162,7 +157,7 @@ export async function requireCreatable(
 ): Promise<void> {
   requireValidInput(context, input);
 
-  await requireCreateCaller(context, context.db, input);
+  await input.checkCreate?.(context.db);
 
   const project = input.project ?? null;
   const claim = { project, name: input.name, servicePorts: input.servicePorts ?? {} };

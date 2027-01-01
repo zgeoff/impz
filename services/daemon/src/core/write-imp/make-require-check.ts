@@ -1,3 +1,4 @@
+import { withImpSavepoint } from '../../platform/db/with-imp-transaction';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { Transactions } from '../tables/create-transactions';
@@ -12,8 +13,8 @@ interface CheckCore {
 }
 
 export function makeRequireCheck(core: CheckCore): RequireCheck {
-  return async (id, by, reference) => {
-    const refused = await core.transact(async (trx) => {
+  return async (id, by, reference, within) => {
+    const check = async (trx: Trx) => {
       const imp = await core.readImp(id, trx);
 
       if (imp === null) {
@@ -24,7 +25,11 @@ export function makeRequireCheck(core: CheckCore): RequireCheck {
       }
 
       return by(trx, imp);
-    });
+    };
+
+    const refused = await (within === undefined
+      ? core.transact(check)
+      : withImpSavepoint(within, (joined) => core.transact(check, joined)));
 
     if (refused !== null) {
       throw new ImpdError(refused.code, { message: refused.message, data: refused.data });

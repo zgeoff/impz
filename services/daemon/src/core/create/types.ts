@@ -7,11 +7,15 @@ import type {
   UndoContext,
 } from '@impz/durable';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { HeldRecord } from '../turns/types';
 
 export type CreateParams = Record<string, JsonValue>;
+
+// Throws when the caller, as its credential's rows hold it now, may not make this imp from its
+// sources.
+export type CheckCreate = (queries: ImpQueries) => Promise<void>;
 
 export interface CreateSteps {
   readonly setUpDisk: (ctx: Readonly<StepContext<CreateParams>>) => Promise<undefined>;

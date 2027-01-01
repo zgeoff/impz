@@ -1,10 +1,9 @@
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import type { LiveCredential } from '../api/types';
 import type { createPausedCapture } from '../core/capture/create-paused-capture';
 import type { createSyncedDiskCapture } from '../core/capture/create-synced-disk-capture';
 import { ImpClaimError } from '../core/claims/imp-claim-error';
-import type { RunCreateRequest } from '../core/create/types';
+import type { CheckCreate, RunCreateRequest } from '../core/create/types';
 import { exportTwin } from '../core/definition/export-twin';
 import type { Left } from '../core/definition/types';
 import { isRefused } from '../core/tables/refused';
@@ -16,14 +15,13 @@ import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
-import type { TargetCaller } from '../platform/db/read-imp-by-target';
 import type { ServicePorts } from '../platform/db/service-ports-schema';
 import { withImpSavepoint } from '../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
-import { buildTargetCaller } from '../services/access/build-target-caller';
 import { canGiveSecret } from '../services/access/principal/can-give-secret';
 import { toImpOwner } from '../services/access/principal/to-imp-owner';
+import { requireCreateAccess } from '../services/access/require-create-access';
 import { readImageArtifact } from '../services/images/storage/create-image';
 import type { PolicyStore } from '../services/network-policy/types';
 import type { ForkGrantsReport } from '../services/secrets-and-grants/grants/types';
@@ -32,8 +30,10 @@ import type { CheckpointCore } from './build-checkpoint-deps';
 import type { createGrantCopies } from './create-grant-copies';
 import type { ForkDeps } from './create-parts';
 
-interface ForkInput extends Omit<Parameters<ForkDeps['requireCreatable']>[0], 'caller'> {
-  readonly caller: TargetCaller<LiveCredential>;
+type AskedFork = Parameters<ForkDeps['requireCreatable']>[0];
+
+interface ForkInput extends Omit<AskedFork, 'caller'> {
+  readonly checkCreate: CheckCreate;
 }
 
 type FilledForkInput = Parameters<ForkDeps['createImp']>[0]['input'];
@@ -41,7 +41,7 @@ type FilledForkInput = Parameters<ForkDeps['createImp']>[0]['input'];
 type FoundCheckpoint = Awaited<ReturnType<ForkDeps['readCheckpoint']>>;
 
 interface ForkCreateInput extends Omit<FilledForkInput, 'caller'> {
-  readonly caller: TargetCaller<LiveCredential>;
+  readonly checkCreate: CheckCreate;
   readonly checkCopySource: (trx: ImpTransaction) => Promise<void>;
   readonly onInserted: (trx: ImpTransaction, fork: ImpRecord) => Promise<void>;
 }
@@ -80,14 +80,30 @@ export function buildForkDeps(
   core: CheckpointCore,
   host: ForkHost,
 ): ForkDeps {
+  const toCheckedInput = <Input extends AskedFork>(input: Input) => {
+    const { caller, ...fork } = input;
+
+    return {
+      ...fork,
+      checkCreate: async (queries: ImpQueries) => {
+        const live = await requireLiveCredential(queries, caller, host.now());
+
+        await requireCreateAccess(queries, {
+          input: { name: fork.name, project: fork.project, labels: fork.labels },
+          image: null,
+          live,
+        });
+      },
+    };
+  };
+
   const createImp: ForkDeps['createImp'] = async (request) => {
     const answer: { refused?: Refused; grants?: ForkGrantsReport } = {};
     const principal = request.principal;
     const source = request.source;
 
     const input: ForkCreateInput = {
-      ...request.input,
-      caller: buildTargetCaller(principal),
+      ...toCheckedInput(request.input),
       checkCopySource: async (connection) => {
         const refused = await joinCheck(core, connection, request.checkSource);
 
@@ -200,8 +216,7 @@ export function buildForkDeps(
     readDiskState: (storageKey) => host.storage.readPartState(storageKey, 'disk'),
     files: host.files,
     hold: host.hold,
-    requireCreatable: (input) =>
-      host.requireCreatable({ ...input, caller: buildTargetCaller(input.caller) }),
+    requireCreatable: (input) => host.requireCreatable(toCheckedInput(input)),
     createImp,
     hasMemoryForks,
   };

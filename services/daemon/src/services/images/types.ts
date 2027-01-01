@@ -170,6 +170,12 @@ export interface BuilderTestRegistry {
   readonly readCA: () => Promise<string>;
 }
 
+// refuses a caller who may not add the image that it asked for under that name
+export type RequireImageAdd = (
+  live: LiveCredential,
+  image: Readonly<{ name: string; ref: string }>,
+) => void;
+
 // refuses a caller who may not pin the image, and returns the ref prefix that limits the rest
 export type RequireImagePin = (
   live: LiveCredential,

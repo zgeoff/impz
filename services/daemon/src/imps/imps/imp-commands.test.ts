@@ -10,6 +10,7 @@ import invariant from 'tiny-invariant';
 import { buildImpOverBudgetError } from '../../core/host-memory/ram-budget-error';
 import { listSlotLeases } from '../../core/life/leases/list-slot-leases';
 import { buildRefused } from '../../core/tables/refused';
+import type { Check } from '../../core/write-imp/ask';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { readImpByName } from '../../platform/db/list-imps';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
@@ -420,6 +421,67 @@ test.each([
     });
   },
 );
+
+test('#updateImp refuses a caller whose rights end after the turn checked them, and changes nothing', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+
+  const before = await readImpByName(ctx.db, 'dev');
+
+  const refused = buildRefused('FORBIDDEN', 'this caller may not manage the imp');
+  const answers = [null, refused];
+
+  const check: Check = () => {
+    const [answer = null] = answers.splice(0, 1);
+
+    return Promise.resolve(answer);
+  };
+
+  const updating = ctx.imps.updateImp(
+    { kind: 'name', name: 'dev', by: check },
+    { project: 'shop' },
+  );
+
+  await expect(updating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+  const after = await readImpByName(ctx.db, 'dev');
+
+  expect([after, answers]).toStrictEqual([before, []]);
+});
+
+test('#updateImp runs its second check in the transaction that writes the settings', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'pr-142--shop' });
+  await ctx.imps.createImp({ name: 'pr-142' });
+
+  const before = await readImpByName(ctx.db, 'pr-142');
+
+  const ports = [before?.httpPort, 9999];
+
+  // what the second check writes goes with the settings, which the other imp's host label refuses
+  const check: Check = async (trx, imp) => {
+    const queries = ctx.impd.tableCore.readLegacyQueries(trx);
+
+    await runSql(queries, 'UPDATE imps SET http_port = ? WHERE id = ?', [ports.shift(), imp.id]);
+
+    return null;
+  };
+
+  const updating = ctx.imps.updateImp(
+    { kind: 'name', name: 'pr-142', by: check },
+    { project: 'shop' },
+  );
+
+  await expect(updating).rejects.toMatchObject({ code: 'CONFLICT' });
+
+  const after = await readImpByName(ctx.db, 'pr-142');
+
+  expect([after, ports]).toStrictEqual([before, []]);
+});
 
 test('#createImp keeps one name in two projects at two host labels', async () => {
   const ctx = await setupTest();
