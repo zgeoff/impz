@@ -35,6 +35,16 @@ import { wireHttpsDeps } from './wire-https-deps';
 import { wireTicketHost } from './wire-ticket-host';
 import { wireWatchdogDeps } from './wire-watchdog-deps';
 
+export type CommandDeps = Parameters<typeof createCommands>[0];
+
+export type GuestServiceDeps = Parameters<typeof createGuestServices>[0];
+
+export type LeaseDeps = Parameters<typeof createLeases>[0];
+
+export type TunnelDeps = Parameters<typeof createTunnels>[0];
+
+export type WatchdogDeps = Parameters<typeof createWatchdog>[0];
+
 interface SharedParts extends Pick<
   Parameters<typeof wireTicketHost>[2],
   'checkpoints' | 'grantCopies' | 'movePorts'

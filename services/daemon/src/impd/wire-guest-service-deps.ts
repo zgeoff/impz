@@ -33,7 +33,7 @@ import {
 } from '../vm/agent-client/send-services-list';
 import type { ServiceLogRequest } from '../vm/agent-client/send-services-list';
 import { requireFeature } from '../vm/sleep/require-feature';
-import type { GuestServiceDeps } from './create-parts';
+import type { GuestServiceDeps } from './create-guest-parts';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { makeDeclaredRefusal } from './make-declared-refusal';
 import { makeGuestOpener } from './make-guest-opener';

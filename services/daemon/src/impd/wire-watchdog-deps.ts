@@ -1,7 +1,7 @@
 import type { Config } from '../config';
 import type { openTableCore } from '../core/tables/open-table-core';
 import type { buildWatchdogDrivers } from './build-watchdog-drivers';
-import type { WatchdogDeps } from './create-parts';
+import type { WatchdogDeps } from './create-guest-parts';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 
 interface WatchdogCore extends Pick<

@@ -10,25 +10,20 @@ import { removeRestoreFiles } from '../features/backups/remove-restore-files';
 import { checkpointCopies } from '../features/checkpoints/checkpoint-copies';
 import { createCheckpointRemoval } from '../features/checkpoints/create-checkpoint-removal';
 import { createCheckpoints } from '../features/checkpoints/create-checkpoints';
-import type { createCommands } from '../features/commands/create-commands';
 import { createCredentialBrokerPart } from '../features/credential-broker/create-credential-broker-part';
 import { createDashboard } from '../features/dashboard/create-dashboard';
 import { readDashboardFile } from '../features/dashboard/read-dashboard-file';
 import { createEventsAndOperations } from '../features/events-and-operations/create-events-and-operations';
 import { createForks } from '../features/forks/create-forks';
-import type { createGuestServices } from '../features/guest-services/create-guest-services';
 import { createHostUpkeep } from '../features/host-upkeep/create-host-upkeep';
 import { createImageBuilds } from '../features/image-builds/create-image-builds';
 import { emptyUploadFolder } from '../features/image-builds/empty-upload-folder';
 import { createImpsAPI } from '../features/imps-api/create-imps-api';
-import type { createLeases } from '../features/leases/create-leases';
 import { createMcp } from '../features/mcp/create-mcp';
 import { createSignIn } from '../features/sign-in/create-sign-in';
 import type { createImpdMcpAuth } from '../features/sign-in/oauth/create-impd-mcp-auth';
 import { createSsh } from '../features/ssh/create-ssh';
 import { createTemplates } from '../features/templates/create-templates';
-import type { createTunnels } from '../features/tunnels/create-tunnels';
-import type { createWatchdog } from '../features/watchdog/create-watchdog';
 import type { ImpQueries } from '../platform/db/open-database';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import {
@@ -111,13 +106,9 @@ export type BackupServiceDeps = NonNullable<BackupsDeps['service']>;
 
 export type CheckpointDeps = Omit<Parameters<typeof createCheckpoints>[0], 'pins'>;
 
-export type CommandDeps = Parameters<typeof createCommands>[0];
-
 export type EventAndOperationDeps = Parameters<typeof createEventsAndOperations>[0];
 
 export type ForkDeps = Parameters<typeof createForks>[0];
-
-export type GuestServiceDeps = Parameters<typeof createGuestServices>[0];
 
 export type HostUpkeepDeps = Parameters<typeof createHostUpkeep>[0];
 
@@ -127,15 +118,9 @@ export type ImageCalls = Omit<ImagesPartDeps, 'requireLive'>;
 
 export type ImpsAPIDeps = Parameters<typeof createImpsAPI>[0];
 
-export type LeaseDeps = Parameters<typeof createLeases>[0];
-
 export type McpDeps = Parameters<typeof createMcp>[0];
 
 export type OAuthDeps = Parameters<typeof createImpdMcpAuth>[0];
-
-export type TunnelDeps = Parameters<typeof createTunnels>[0];
-
-export type WatchdogDeps = Parameters<typeof createWatchdog>[0];
 
 const COPIED_CHECKPOINTS = {
   readCopied: (path: 'same' | 'kept', queries: ImpQueries, impID: string) =>
@@ -486,18 +471,13 @@ export function createParts(
       others,
     );
 
-    const events = wireEventAndOperationDeps(
-      partCore,
-      deps.clock,
-      { governed: core, imps, views },
-      others,
-    );
-
     const every = [
       ...others,
       createImpsPart(others),
       createHostUpkeep(upkeep),
-      createEventsAndOperations(events),
+      createEventsAndOperations(
+        wireEventAndOperationDeps(partCore, deps.clock, { governed: core, imps, views }, others),
+      ),
     ];
 
     requireRegisteredParts(folders, every);
