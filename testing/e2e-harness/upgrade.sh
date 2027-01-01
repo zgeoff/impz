@@ -1,5 +1,7 @@
 #!/bin/bash
-# A disposable GitHub runner mounts a separate XFS filesystem for each release host.
+# A disposable GitHub runner gives each release host storage of its own: an XFS filesystem, or with
+# IMP_STORAGE_BACKEND=zfs the datasets that IMP_ZFS_ROOT and IMP_ZFS_RECEIVER_ROOT name, each on its
+# own pool.
 set -Eeuo pipefail
 trap 'echo "Upgrade rehearsal failed at line $LINENO" >&2' ERR
 
@@ -33,9 +35,8 @@ cleanup() {
 trap cleanup EXIT
 
 docker network create --subnet 10.100.0.0/24 "$network"
-for host in "$sender" "$receiver"; do
-  make_xfs "$host"
-done
+make_storage "$sender" "${IMP_ZFS_ROOT:-}"
+make_storage "$receiver" "${IMP_ZFS_RECEIVER_ROOT:-}"
 
 # Keep the boot step open until we cut power. The trigger lives in the old container alone.
 cat > "$root/jailer" << 'EOF'
@@ -146,12 +147,16 @@ check_records() {
     "$root/$sender" "$active" "$checkpoint" "$@"
 }
 
-# Lists every row and every imp file of the sender. Its database keeps the WAL that the cut left.
+# Lists every row and every imp file of the sender, and on ZFS each dataset and snapshot. The
+# database keeps the WAL that the cut left.
 list_data() {
   docker run --rm --network none -v "$root/$sender:/var/lib/imp" "$candidate" \
     sqlite3 -batch -bail -init /dev/null -cmd '.output /dev/null' \
     -cmd '.dbconfig no_ckpt_on_close on' -cmd '.output stdout' /var/lib/imp/db/imp.sqlite .dump
   sudo find "$root/$sender/imps" -printf '%P %y %s %T@ %i\n' | sort
+  if [ "$storage" = zfs ]; then
+    sudo zfs list -H -r -t filesystem,snapshot -o name,guid "${datasets[$sender]}"
+  fi
 }
 
 wait_for() {
@@ -337,9 +342,13 @@ impz exec resting -- sh -c 'echo retained > /var/lib/candidate-write && sync'
 echo "Restore the release image and database before allowing any move"
 stop_sender
 # Run the restore offline in a container with only the disposable data and no service manager.
-docker run --rm --network none -v "$root/$sender:/var/lib/imp" \
+# On ZFS the script mounts the dataset itself, which needs the privileges of a host.
+offline=(--rm --network none)
+if [ "$storage" = zfs ]; then offline+=(--privileged); fi
+docker run "${offline[@]}" -v "$root/$sender:/var/lib/imp" \
+  -e STORAGE="$storage" -e DATASET="${datasets[$sender]:-}" \
   "$candidate" bash -ec '
-    echo IMP_STORAGE_BACKEND=xfs > /tmp/host.env
+    printf "IMP_STORAGE_BACKEND=%s\nIMP_ZFS_ROOT=%s\n" "$STORAGE" "$DATASET" > /tmp/host.env
     export IMP_HOST_ENV_FILE=/tmp/host.env
     systemctl() { [ "$*" = "stop imp-host" ] || [ "$*" = "start imp-host" ]; }
     source /usr/local/share/imp/deploy/restore-db.sh /var/lib/imp/db-copies/rehearsal.sqlite

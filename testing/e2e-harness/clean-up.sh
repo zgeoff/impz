@@ -9,7 +9,6 @@ source "${BASH_SOURCE[0]%/*}/release-host.sh"
 require_runner
 pull_images
 
-storage=${IMP_STORAGE_BACKEND:-xfs}
 root=$(mktemp -d "/var/tmp/clean-up-$storage.XXXXXXXX")
 host=$(basename "$root")
 
@@ -24,16 +23,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-backend=(-e "IMP_STORAGE_BACKEND=$storage")
-if [ "$storage" = zfs ]; then
-  mkdir "$root/$host"
-  backend+=(-e "IMP_ZFS_ROOT=$IMP_ZFS_ROOT" -e IMP_ZFS_ALLOW_UIOMOVE_BUG=1)
-else
-  make_xfs "$host"
-fi
+make_storage "$host" "${IMP_ZFS_ROOT:-}"
 
 start_host() {
-  run_impd "$host" "$1" "${backend[@]}"
+  run_impd "$host" "$1"
   wait_for_image "$host"
 }
 

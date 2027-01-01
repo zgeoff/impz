@@ -47,7 +47,9 @@ function setupTest() {
   });
 
   createStubBin(stubDirectory, 'mountpoint', { answers: [{ args: ['-q'], exitCode: 1 }] });
-  createStubBin(stubDirectory, 'sudo');
+
+  const sudo = createStubBin(stubDirectory, 'sudo');
+
   createStubBin(stubDirectory, 'truncate');
   createStubBin(stubDirectory, 'sha256sum');
   createStubBin(stubDirectory, 'rm');
@@ -101,6 +103,8 @@ esac
 
   return {
     docker,
+    sudo,
+    trial: join(tempDirectory, 'tmp', 'trial'),
     run: (fault: Readonly<Record<string, string>>) =>
       runBashScript({
         script: join(import.meta.dir, 'upgrade.sh'),
@@ -189,4 +193,30 @@ test('it refuses a candidate that the container engine killed during shutdown', 
     stdout: expect.stringContaining('Restore the release image'),
     stderr: expect.stringContaining('exit status 137'),
   });
+});
+
+test('it keeps each host in the dataset that the run names for it', async () => {
+  const ctx = setupTest();
+
+  await ctx.run({
+    IMP_STORAGE_BACKEND: 'zfs',
+    IMP_ZFS_ROOT: 'first/imp',
+    IMP_ZFS_RECEIVER_ROOT: 'second/imp',
+    DISK_STATE: 'sleeping',
+  });
+
+  const mounts = ctx.sudo.readCalls().filter((call) => call.argv[0] === 'mount');
+  const starts = ctx.docker.readCalls().filter((call) => call.argv.includes('-d'));
+
+  expect(mounts.map((call) => call.argv.join(' '))).toStrictEqual([
+    `mount -t zfs first/imp ${join(ctx.trial, 'trial-a')}`,
+    `mount -t zfs second/imp ${join(ctx.trial, 'trial-b')}`,
+  ]);
+
+  expect(
+    starts.map((call) => call.argv.filter((argument) => /^IMP_(?:STORAGE|ZFS)_/v.test(argument))),
+  ).toStrictEqual([
+    ['IMP_STORAGE_BACKEND=zfs', 'IMP_ZFS_ROOT=first/imp', 'IMP_ZFS_ALLOW_UIOMOVE_BUG=1'],
+    ['IMP_STORAGE_BACKEND=zfs', 'IMP_ZFS_ROOT=first/imp', 'IMP_ZFS_ALLOW_UIOMOVE_BUG=1'],
+  ]);
 });
