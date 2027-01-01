@@ -358,10 +358,12 @@ Each line is a test of this feature, on the test daemon unless it says more.
       `features/events-and-operations/create-operation-routes.test.ts`, and
       `it allows nothing for an imp that somebody claims` in
       `features/imps-api/create-imp-views.test.ts`
-- [x] No listed action is refused for the imp's state. Each state with each listed action runs
-      against the real calls, and the VM of each imp but the running one is gone:
-      `it lists for a %s imp the action %s, which impd then takes` in
+- [x] No listed action but a move is refused for the imp's state. Each state with each listed action
+      runs against the real calls, with a fork for `copy`, and the VM of each imp but the running
+      one is gone: `it lists for a %s imp the action %s, which impd then takes` in
       `features/imps-api/create-imp-views.test.ts`
+- [ ] No move is refused for the state of an imp that lists `copy`. An imp in `error` lists it, and
+      a move refuses that imp with `INVALID_STATE`.
 - [x] A disk smaller than its image's is refused, and a larger one is filled:
       `it refuses a disk smaller than its image filesystem` and
       `it grows the filesystem of a new disk on the host before the first boot` in
