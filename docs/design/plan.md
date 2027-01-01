@@ -169,7 +169,7 @@ Build from [the-imp](./core/the-imp.md), [life](./core/life.md).
 | 7.2a Followers        | After each commit, deliver the before and after states in order, outside the turn that made the change.    | `core/state`, `platform/db` (event log), `core/events`                                                                                      | 7.1, 6.2, 5.1 | medium | Followers see both states in order and hear nothing on rollback.                                |
 | 7.2b The last writers | Move the remaining state changes into the core. Record a host kernel fault in the commit that ends the VM. | `core/state`, `imps/imps` (wake, sleep, boot, reconcile, liveness), `imp-ops/checkpoints`, `imp-ops/moves` (warm moves), `core/life/remove` | 7.2a, 4.5e    | medium | One file updates the state. The wake comparison passes.                                         |
 | 7.3a Disk             | Wrap XFS and ZFS behind `DiskDriver`                                                                       | `core/drivers/disk`, `drivers/disk`, `vm/storage`                                                                                           | 7.2b          | medium | `captureDisk` finishes during a long removal.                                                   |
-| 7.4a Network          | Wrap Linux devices behind `NetworkDriver`                                                                  | `core/drivers/network`, `drivers/network`, `host-net/leases`, `imps/imps/imp-context.ts` and `imps/imps/imp-service.ts` (network wiring)    | 7.2b          | medium | A shut namespace blocks traffic. A host tap refuses a claim that requires isolation.            |
+| 7.4a Network          | Wrap Linux devices behind `NetworkDriver`                                                                  | `core/drivers/network`, `drivers/network`, `core/life/leases`, `imps/imps/imp-context.ts` and `imps/imps/imp-service.ts` (network wiring)   | 7.2b          | medium | A shut namespace blocks traffic. A host tap refuses a claim that requires isolation.            |
 | 7.3b VM               | Wrap Firecracker behind `VmDriver`                                                                         | `core/drivers/vm`, `drivers/vm`, `vm/runtime`, `vm/backends/firecracker` (VM processes)                                                     | 7.3a, 7.4a    | medium | `listVMs` finds a VM whose launch was interrupted. Nothing boots on a surviving VM's disk.      |
 | 7.4b Host             | Wrap Linux readings and limits behind `HostDriver`                                                         | `core/drivers/host`, `drivers/host`, `vm/host`, `vm/backends/firecracker` (cgroups and readings), `imps/imps` (sampling and kernel faults)  | 7.4a, 5.2     | medium | The driver returns no reading for a reused process ID and reports any failure to apply a limit. |
 
@@ -297,7 +297,7 @@ Keep the stored inputs readable by `v9.0.0-rc.16`. Preserve its step order and f
 | 9.1a Stops and forced lease releases | Store `imp.stop`. For forced stops and sleeps, commit [required hook writes](./core/life.md#the-hooks-around-a-change) with the state and step completion. | `core/life/stop`, `features/leases`, `imps/imps`, `imp-ops/moves` (halt), `vm/runtime` (sleep), `impd` (recovery), `libs/durable` (recovery) | 8.2c, 5.2 | medium | Pass the kill tests for stops and forced sleeps. Retry a missing or failed required write even after the VM is gone. Park after three failed attempts. On recovery, release blocking leases once and keep holds. |
 | 9.1b Watchdog restarts               | Store `imp.restart` before the watchdog stops the VM or takes a snapshot. Capture itself can stop the VM.                                                  | `core/life/restart`, `core/life/stop`, `imps/imps`, `imp-ops/watchdog`, `vm/runtime` (capture and boot), `impd` (recovery)                   | 9.1a      | medium | Pass the restart kill test through capture, stop and child boot. If the old VM survives, record the failure and never launch a second VM.                                                                        |
 | 9.2 Growth, and disks that match     | Store [disk growth](./core/life.md#disk-growth). At startup, compare each settled imp's disk with its row.                                                 | `core/life/grow`, `core/state`, `imps/imps` (resize, wake and recovery), `impd` (recovery), `vm/storage`                                     | 9.1b      | medium | Pass the growth kill test. Correct stale sizes in both directions. Preserve sleeping memory, defer unsafe fits and skip imps with open work or staged moves.                                                     |
-| 9.3 Removals                         | Resume interrupted removals under their turns.                                                                                                             | `core/life/remove`, `core/life/stop`, `features/leases`, `imps/imps`, `impd`, `vm/runtime` (held VMs), `host-net/leases` (repair)            | 9.2       | medium | Kill at each step. Check that successful hook writes commit once with deletion. Test slot reuse and a parked restore's child VM.                                                                                 |
+| 9.3 Removals                         | Resume interrupted removals under their turns.                                                                                                             | `core/life/remove`, `core/life/stop`, `features/leases`, `imps/imps`, `impd`, `vm/runtime` (held VMs), `core/life/leases` (repair)           | 9.2       | medium | Kill at each step. Check that successful hook writes commit once with deletion. Test slot reuse and a parked restore's child VM.                                                                                 |
 
 Give each migration its [own change](./route.md#stored-state). Test each piece from the preceding
 build. Interrupt each migration and compare the result with a direct upgrade from the preceding
@@ -577,17 +577,12 @@ Before assigning a piece, check its place in
 
 ## Done when
 
-- [ ] Every piece is merged with its test, and a run of `main` with it is green.
-- [ ] The list of old paths is empty and deleted. `imps`, `imp-ops`, `network`, `identity` and
-      `surface` are gone, `vm` holds only driver code, and `platform` no rule about imps.
-- [ ] Each "Done when" line of these pages and of each `DESIGN.md` is ticked and names its test, or
-      is struck with its reason. Prove the rollback of a
-      [handed-over imp](./features/host-upkeep.md#done-when), and never strike it. Of the controller
-      and plugin pages, only the sketches that type-check count, because building either is
-      [out of scope](./target.md#out-of-scope).
-- [ ] Killing impd at each point of a restore never loses an imp.
-- [ ] In one comparison on real Firecracker, the median wake is at most 10% slower than on
-      `v9.0.0-rc.16`.
-- [ ] On disposable ZFS hosts, a rehearsed upgrade from `v9.0.0-rc.16`, and the way back, keeps a
-      running, a sleeping and a stopped imp, with their checkpoints.
-- [ ] `docs/design/contract/` is gone, since each of its types is in the code.
+The [tracking issue](https://github.com/zgeoff/impz/issues/1576) says what is left, and when the
+rebuild is done.
+
+- [x] Killing impd at each point of a restore never loses an imp: the tests in the
+      [list for an imp's life](./core/life.md#done-when), such as
+      `it recovers an XFS restore after SIGKILL ($description)` in
+      `services/daemon/src/vm/storage/create-xfs-disk-stages.small-fs.test.ts` and
+      `it recovers a ZFS restore after SIGKILL ($description)` in
+      `services/daemon/src/vm/storage/zfs/create-zfs-disk-stages.test.ts`

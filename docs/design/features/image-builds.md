@@ -235,8 +235,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `impd/create-image-helpers.test.ts`
 - [x] `it refuses a fifth upload before it reads the body, and says when to try again` in
       `features/image-builds/create-build-uploads.test.ts`
-- [x] An upload goes to its own caller, once:
-      `it refuses another caller's upload with not found, and keeps it for its owner` in
+- [x] An upload goes to its own caller, once: `it refuses another caller's upload with not found`,
+      `it keeps an upload for its owner after it refused another caller's take` in
       `features/image-builds/create-build-uploads.test.ts`, and
       `it refuses an upload that a build already took with not found` in
       `impd/create-image-build-deps.test.ts`

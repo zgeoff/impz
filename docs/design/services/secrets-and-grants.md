@@ -202,16 +202,6 @@ only in impd's memory.
 - A kill between a provider's answer and the file loses that sign-in. The secret says `needs_login`,
   and an operator signs in again. This risk is accepted.
 
-## Build steps
-
-1. Move secrets, their files, token refresh and grants into `services/secrets-and-grants`, changing
-   nothing.
-2. Put `readCredential` between the service and the broker, and turn the broker's cleaning into a
-   follower.
-3. Open the tables through `openTables`, with `grants` as a right.
-4. Turn the move and backup lists into the part. Move the fork's copy into `also`, and delete the
-   copy after the fork.
-
 ## Done when
 
 A ticked line names the test that proves it. The others stay open. Each path starts in

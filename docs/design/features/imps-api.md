@@ -237,7 +237,7 @@ come from these:
 | `nextBootReason`                 | the first of `readColdReasons`, for a sleeping imp                                                                                                                               |
 | `ip`                             | `findLease(imp.id)`                                                                                                                                                              |
 | `inner`                          | the [guest activity](../services/guest-activity.md) service, as a share                                                                                                          |
-| `port`, `url`                    | the [wake proxy](../services/wake-proxy.md), as a share                                                                                                                          |
+| `port`, `url`                    | the ports of the [wake proxy](../services/wake-proxy.md)                                                                                                                         |
 | `move`                           | [moves](./moves.md), as a share                                                                                                                                                  |
 | `diskUsage`                      | `readDiskUse().imps`, measured in the background                                                                                                                                 |
 

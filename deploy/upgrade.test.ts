@@ -2218,6 +2218,11 @@ test('it upgrades with no database copy when IMP_SKIP_DB_COPY is 1', () => {
 test('it refuses, before any imp sleeps, a host with open work that the image cannot finish', () => {
   const ctx = setupTest();
 
+  const droppedWork = readFileSync(
+    new URL('../services/daemon/src/impd/dropped-work.json', import.meta.url),
+    'utf8',
+  );
+
   createStubBin(ctx.directoryPath, 'podman', {
     script: buildStubHostPodman({
       image: 'ghcr.io/zgeoff/imp-host:next',
@@ -2227,6 +2232,7 @@ test('it refuses, before any imp sleeps, a host with open work that the image ca
         { id: 'i_web', name: 'web', state: 'running' },
         { id: 'i_oak', name: 'oak', state: 'creating' },
         { id: 'i_elm', name: 'elm', state: 'creating' },
+        { id: 'i_fir', name: 'fir', state: 'creating' },
       ]),
       operationList: JSON.stringify([
         {
@@ -2235,6 +2241,13 @@ test('it refuses, before any imp sleeps, a host with open work that the image ca
           impId: 'i_oak',
           endedAt: null,
           steps: [{ name: 'network' }, { name: 'disk' }, { name: 'boot' }],
+        },
+        {
+          id: 'op_fir',
+          kind: 'vm.fork-memory',
+          impId: 'i_fir',
+          endedAt: null,
+          steps: [{ name: 'pause' }, { name: 'copy' }],
         },
         {
           id: 'op_elm',
@@ -2251,9 +2264,7 @@ test('it refuses, before any imp sleeps, a host with open work that the image ca
           steps: [{ name: 'network' }, { name: 'disk' }, { name: 'boot' }],
         },
       ]),
-      droppedWork: JSON.stringify([
-        { kind: 'imp.create', step: 'network', settle: 'let it finish' },
-      ]),
+      droppedWork,
     }),
   });
 
@@ -2284,7 +2295,8 @@ test('it refuses, before any imp sleeps, a host with open work that the image ca
     code: 1,
     stderr:
       'upgrade: this host has work that ghcr.io/zgeoff/imp-host:next cannot finish. Settle each of these and run again. Nothing changed, the host still runs old.\n' +
-      'imp oak (i_oak) has the open imp.create op_oak: let it finish\n',
+      'imp oak (i_oak) has the open imp.create op_oak: let it finish, or remove the imp when it is parked\n' +
+      'imp fir (i_fir) has the open vm.fork-memory op_fir: let it finish, or remove the imp when it is parked\n',
     changes: [],
     unit: 'ExecStart=/usr/bin/podman run --cap-drop ALL imp-host\n',
   });
@@ -2313,9 +2325,16 @@ test('it refuses an upgrade while a move is open, names the move and changes not
      VALUES ('t_oak', 'hash', 'i_oak', 'oak', 'host:b', 'move/oak', 'open', 1, 2)`,
   );
 
+  await runSql(
+    db,
+    `INSERT INTO move_tickets (id, secret_sha256, name, bytes, issued_at, stream_by, stream_used_at, kind)
+     VALUES ('t_fir', 'hash', 'fir', 1, 1, 2, 1, 'set')`,
+  );
+
   const before = {
     imps: await runSql(db, 'SELECT * FROM imps'),
-    tickets: await runSql(db, 'SELECT * FROM move_send_tickets'),
+    sent: await runSql(db, 'SELECT * FROM move_send_tickets'),
+    received: await runSql(db, 'SELECT * FROM move_tickets'),
   };
 
   createStubBin(ctx.directoryPath, 'podman', {
@@ -2354,7 +2373,8 @@ test('it refuses an upgrade while a move is open, names the move and changes not
 
   const after = {
     imps: await runSql(db, 'SELECT * FROM imps'),
-    tickets: await runSql(db, 'SELECT * FROM move_send_tickets'),
+    sent: await runSql(db, 'SELECT * FROM move_send_tickets'),
+    received: await runSql(db, 'SELECT * FROM move_tickets'),
   };
 
   expect({
@@ -2371,7 +2391,8 @@ test('it refuses an upgrade while a move is open, names the move and changes not
     stderr:
       'upgrade: this host has work that ghcr.io/zgeoff/imp-host:next cannot finish. Settle each of these and run again. Nothing changed, the host still runs old.\n' +
       'imp shop/web (i_web) is moving to another host: wait until it has moved, or run impz move shop/web <host> --abort\n' +
-      'ticket t_oak still offers imp oak (i_oak) to another host: wait up to a day for the offer to end\n',
+      'ticket t_oak still offers imp oak (i_oak) to another host: wait up to a day for the offer to end\n' +
+      'ticket t_fir waits for imp fir from another host: wait until it arrives or the ticket ends\n',
     changes: [],
     unit: 'ExecStart=/usr/bin/podman run --cap-drop ALL imp-host\n',
     otherFiles: [],

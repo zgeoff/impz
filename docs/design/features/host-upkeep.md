@@ -299,8 +299,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `deploy/upgrade.test.ts`. The tests for the start are
       `it refuses $move, names it and leaves the released database as it was`, in
       `platform/db/migrations/migration-090-claim-image-builders.test.ts`, and
-      `it refuses a released database with %s and an open imp.create, names its imp and leaves the files as they were`,
-      in `platform/db/require-compatible-database.test.ts`
+      `it refuses a released database with $journal and an open $kind, names its imp and leaves the files as they were`,
+      in `impd/require-no-dropped-work.test.ts`
 - [x] Automatic rollback refuses incomplete history and an unreadable current database:
       `it keeps the host stopped on $fault` and
       `it refuses an unreadable current database without replacing it` in

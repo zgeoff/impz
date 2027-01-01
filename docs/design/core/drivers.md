@@ -255,16 +255,6 @@ which owns them, and each driver implements one. Only impd's composition root im
   one on a production host. Until then, impd boots with none, and compares `cpuTemplate` when it
   checks saved memory.
 
-## Build steps
-
-1. Move the writes of an imp's state out of the VM layer, and its callbacks with them.
-2. Declare the interfaces in the core, and wrap what exists, changing nothing. Both belong to
-   [step 7 of the route](../route.md#7-one-writer-of-an-imps-state).
-3. Name stages for their work in both disk drivers, and answer `Swap`. Drop the old stage name in
-   the [last step](../route.md#18-clear-out).
-4. Move the steps of a start, a wake and a sleep from `vm/runtime` to the core.
-5. Put the templates behind `VmDriver.templates`. `vm` then holds only the code of these drivers.
-
 ## Done when
 
 Look beside each tick for the check and beside each struck item for the reason. Test paths start in

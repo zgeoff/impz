@@ -115,9 +115,9 @@ tools live in `libs/mcp`, so the CLI serves the same ones.
 - A command goes on after its tool has answered. Its output is kept for 10 minutes after it ends:
   the first and last 512 KiB, for 64 commands of a caller and 96 in all.
 - A command belongs to the caller that started it and to the ID of its imp. To read or stop it, the
-  caller must still have `exec` on that imp. From step 4, ask `imps.get` by the original ID and
-  require `canExec` on that same ID. Check before each output read and before cancellation, then
-  again after waiting for the command to end. Refuse when the ID or permission is missing.
+  caller must still have `exec` on that imp. The tools ask `imps.get` by the original ID and require
+  `canExec` on that same ID. They check before each output read and before cancellation, then again
+  after waiting for the command to end. They refuse when the ID or permission is missing.
 - An ID that names no command of this caller answers `COMMAND_LOST`: "impd has no such command. It
   may have restarted; look in the imp before you run it again". Another caller's command answers the
   same.
