@@ -28,9 +28,7 @@ export function exportImp<P extends CopyPath, Parts extends CopyParts>(
   const saved = structuredClone({ version: 1, path, definition, parts, left });
 
   const files =
-    saved.parts.checkpoints?.list.flatMap((checkpoint) =>
-      checkpoint.files === null ? [] : [toTagged<FilesID>(checkpoint.files)],
-    ) ?? [];
+    saved.parts.checkpoints?.list.map((checkpoint) => toTagged<FilesID>(checkpoint.files)) ?? [];
 
   return {
     [impCopy]: true,

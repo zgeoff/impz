@@ -1,12 +1,13 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { copyFile, readdir } from 'node:fs/promises';
+import { copyFile, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import * as z from 'zod';
 import {
   STUB_SOURCE_PEER,
   STUB_SOURCE_URL,
@@ -14,9 +15,12 @@ import {
   createStubMoveSource,
 } from '../test-utils/imp-ops/create-stub-move-source';
 import type { StubMoveSource } from '../test-utils/imp-ops/create-stub-move-source';
+import { NOTHING_LEFT, readMoveLeftovers } from '../test-utils/imp-ops/read-move-leftovers';
 import { runSql } from '../test-utils/platform/run-sql';
 import { seedImp } from '../test-utils/platform/seed-imp';
 import { listGrants } from '../test-utils/secrets/list-grants';
+import { runArtifactRetention } from '../test-utils/vm/run-artifact-retention';
+import { buildSystemDrivePath, buildSystemDrivesDir } from '../vm/storage/build-imp-paths';
 
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
@@ -446,6 +450,91 @@ test('it gives an imp up when the source sends other bytes than its index names'
   expect({ why, calls: source.state.calls }).toStrictEqual({
     why: [{ code: 'FILES_DIFFER' }],
     calls: ['/move/drop'],
+  });
+});
+
+test('it refuses a copy with a field that it does not know, and writes nothing', async () => {
+  const ctx = await setupTest();
+  const source = await ctx.createSource();
+
+  const sent = z
+    .looseObject({ definition: z.looseObject({ name: z.string() }) })
+    .parse(source.index.copy);
+
+  source.index.copy = z
+    .json()
+    .parse({ ...sent, definition: { ...sent.definition, orchard: 'plum' } });
+
+  await ctx.trust(source);
+  await ctx.send(source.buildOpen());
+  await ctx.waitForPhase('dropped');
+
+  // a pass frees the files that nothing holds, and then those that they are based on
+  await waitFor(async () => {
+    await runArtifactRetention(ctx.target);
+
+    const artifacts = await runSql(ctx.target.db, 'SELECT id FROM artifacts');
+
+    expect(artifacts).toStrictEqual([]);
+  });
+
+  const why = await runSql(ctx.target.db, "SELECT why ->> 'code' AS code FROM receive_tickets");
+  const imps = await runSql(ctx.target.db, 'SELECT id FROM imps');
+  const left = await readMoveLeftovers(ctx.target);
+
+  expect({ why, calls: source.state.calls, imps, left }).toStrictEqual({
+    why: [{ code: 'UNREADABLE_COPY' }],
+    calls: ['/move/drop'],
+    imps: [],
+    left: NOTHING_LEFT,
+  });
+});
+
+test('it takes the system drive that it lacks, and keeps it where this host keeps its drives', async () => {
+  const ctx = await setupTest();
+
+  const { systemDrivePath: _path, ...identity } = ctx.target.readIdentity();
+
+  const systemDrive = new Bun.CryptoHasher('sha256').update('a system drive').digest('hex');
+
+  const source = await ctx.createSource({ memory: { ...identity, systemDrive } });
+
+  await ctx.trust(source);
+  await ctx.send(source.buildOpen());
+  await ctx.waitForPhase('done');
+
+  const imp = await ctx.target.client.imps.get({ name: 'dev' });
+  const drive = await readFile(buildSystemDrivePath(ctx.target.dataDir, systemDrive), 'utf8');
+
+  expect({ state: imp.state, drive }).toStrictEqual({ state: 'sleeping', drive: 'a system drive' });
+});
+
+test('it refuses a system drive with other bytes, and keeps none of it', async () => {
+  const ctx = await setupTest();
+
+  const { systemDrivePath: _path, ...identity } = ctx.target.readIdentity();
+
+  const systemDrive = new Bun.CryptoHasher('sha256').update('a system drive').digest('hex');
+
+  const source = await ctx.createSource({ memory: { ...identity, systemDrive } });
+
+  // as long as the real one, so only the bytes differ
+  source.blobs.set(`sha256:${systemDrive}`, new TextEncoder().encode('a planted disk'));
+
+  const before = await readdir(buildSystemDrivesDir(ctx.target.dataDir));
+
+  await ctx.trust(source);
+  await ctx.send(source.buildOpen());
+  await ctx.waitForPhase('dropped');
+
+  const why = await runSql(ctx.target.db, "SELECT why ->> 'code' AS code FROM receive_tickets");
+  const imps = await runSql(ctx.target.db, 'SELECT id FROM imps');
+  const drives = await readdir(buildSystemDrivesDir(ctx.target.dataDir));
+
+  expect({ why, imps, drives }).toStrictEqual({
+    why: [{ code: 'FILES_DIFFER' }],
+    imps: [],
+    drives: before,
   });
 });
 

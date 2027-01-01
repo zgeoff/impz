@@ -4,7 +4,7 @@ import { ScopedGrantFieldsSchema } from '../../platform/secrets/scoped-grant-sch
 import { HasNoProtoKey } from './has-no-proto-key';
 
 const CheckpointSchema = z.strictObject({
-  files: z.string().nullable(),
+  files: z.string(),
   label: z.string().nullable(),
 });
 

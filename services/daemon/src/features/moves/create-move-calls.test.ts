@@ -11,6 +11,7 @@ import { buildRemovedAfterAccessPrincipal } from '../../test-utils/identity/buil
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
 import { NOTHING_LEFT, readMoveLeftovers } from '../../test-utils/imp-ops/read-move-leftovers';
+import { seedServicePort } from '../../test-utils/platform/seed-service-port';
 
 // two hosts, with the running imp `dev` on the source
 async function setupTest(options: MoveHostsOptions = {}) {
@@ -115,6 +116,34 @@ test.each([
     const ctx = await setupTest(row.options);
 
     await expect(ctx.runMove('dev', true)).rejects.toMatchObject({ code: row.code });
+
+    const left = await ctx.readSource();
+
+    expect(left).toStrictEqual({ state: 'running', moves: [], kept: NOTHING_LEFT });
+  },
+);
+
+test.each(['dev', 'api--dev'])(
+  'it keeps an imp on its host when the target serves its API at the label %s',
+  async (label) => {
+    const ctx = await setupTest({
+      target: {
+        env: {
+          IMP_DOMAIN: 'imp.test',
+          IMP_API_HOST: `${label}.imp.test`,
+          IMP_DNS_PROVIDER: 'challtestsrv',
+          IMP_DNS_API_URL: 'http://127.0.0.1:1',
+          IMP_ACME_DIRECTORY: 'http://127.0.0.1:1/directory',
+          IMP_E2E: '1',
+        },
+      },
+    });
+
+    await seedServicePort(ctx.source.db, ctx.id, { service: 'api', port: 8080 });
+
+    await expect(ctx.runMove('dev', true)).rejects.toMatchObject({
+      message: expect.stringContaining(`${label}.imp.test serves impd's API`),
+    });
 
     const left = await ctx.readSource();
 

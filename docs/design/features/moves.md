@@ -445,8 +445,12 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] "it ends with one usable imp" passes with each host killed before and after each commit and
       each call, once and twice, in `features/moves/tickets/create-sender.test.ts` and
       `features/moves/tickets/create-receiver.test.ts`
-- [ ] Losing the SQLite worker before and after each hand-over and activation commit leaves one
-      usable imp, even when the worker exits before it reports a successful commit.
+- [x] Losing the SQLite worker before and after each hand-over and activation commit leaves one
+      usable imp, even when the worker exits before it reports a successful commit:
+      `it exits before a caller hears of a commit when the worker dies just $moment it` in
+      `impd/open-host-database.test.ts`, and
+      `it ends with one usable imp when the $victim loses its database worker just $moment the $commit commit`
+      in `features/moves/tickets/create-move-tickets.test.ts`
 - [x] With and without `--stop`, a full target leaves the source unclaimed, with its leases and
       sleeping memory or running VM intact:
       `it keeps the lease of an imp when the target of its move has no room` in

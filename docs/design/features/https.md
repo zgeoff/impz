@@ -241,8 +241,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `impd/start-impd-listeners.test.ts`,
       `#restoreBackup refuses the API label %s before restoring any imp` in
       `features/backups/create-backup-service.test.ts`, and
-      `it keeps a move on its sender when the receiver reserves the API label %s` in
-      `imp-ops/moves/create-set-move-receive.test.ts`
+      `it keeps an imp on its host when the target serves its API at the label %s` in
+      `features/moves/create-move-calls.test.ts`
 - [x] A second set of listeners gets the new certificate:
       `it gives a second set of listeners the new certificate` in
       `features/https/https-service.test.ts`

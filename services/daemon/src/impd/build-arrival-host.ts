@@ -9,6 +9,7 @@ import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { ImpID } from '../core/tables/types';
 import type { HeldRecord } from '../core/turns/types';
+import { writeMovedBootRows } from '../platform/db/list-cold-boots';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
@@ -80,9 +81,9 @@ export function buildArrivalHost(
     copy: ImpCopy<'same'>,
     arrived: ArrivedImp,
   ): Promise<void> => {
-    for (const checkpoint of copy.parts.checkpoints?.list ?? []) {
-      invariant(checkpoint.files !== null, 'a move carries the files of each checkpoint');
+    await writeMovedBootRows(connection, created.id, copy.definition.coldBoots, parts.now());
 
+    for (const checkpoint of copy.parts.checkpoints?.list ?? []) {
       const saved = { id: checkpoint.files, label: checkpoint.label };
 
       await parts.checkpoints.writeCopied(connection, created.id, saved, parts.now());

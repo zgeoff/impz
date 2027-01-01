@@ -360,12 +360,22 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] An imp whose image has gone is forked, and keeps its main port:
       `it forks an imp whose image has gone, and keeps its main port` in
       `features/forks/create-forks.test.ts`
-- [ ] "it carries every carried field through a move and a backup" passes on an imp whose every
-      field differs from its default.
+- [x] "it carries every carried field through a move and a backup" passes on an imp whose every
+      field differs from its default:
+      `it carries every field of an imp, each with a value other than its default` in
+      `features/moves/tickets/create-move-tickets.test.ts`, and
+      `#restoreBackup brings back every carried field of an imp, each with a value other than its default`
+      in `features/backups/create-backup-service.test.ts`. Only the move carries `isBackedUp` off,
+      because a backup takes no such imp.
 - [x] "it answers a repeated create after its image was removed" passes, in
       `imps/imps/create-imp-creates.test.ts`
-- [ ] "it refuses a copy with a field it doesn't know, and writes nothing" passes.
-- [ ] "it leaves no grant at the target that was revoked after the export" passes.
+- [x] "it refuses a copy with a field it doesn't know, and writes nothing" passes:
+      `it refuses a copy with a field that it does not know, and writes nothing` in
+      `impd/build-arrival-host.test.ts` for a move, and
+      `#restoreBackup refuses a copy with a field that it does not know, and writes nothing` in
+      `features/backups/create-backup-service.test.ts`
+- [x] "it leaves no grant at the target that was revoked after the export" passes, in
+      `impd/build-arrival-host.test.ts`
 - [x] A late sleep of a VM that another VM replaced is refused:
       `it refuses a late sleep of a VM that another VM replaced` in
       `core/state/write-imp-fact.test.ts`

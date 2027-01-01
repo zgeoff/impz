@@ -11,7 +11,7 @@ type Boundary =
 type KillPoint = Boundary & { readonly moment: 'before' | 'after' };
 
 // `writes` holds the statements of the commit at the point, and is empty at any other point
-type StopAt = number | ((point: KillPoint, writes: readonly CompiledQuery[]) => boolean);
+export type StopAt = number | ((point: KillPoint, writes: readonly CompiledQuery[]) => boolean);
 
 export function buildKillPoints(stopAt: StopAt) {
   const trace: KillPoint[] = [];

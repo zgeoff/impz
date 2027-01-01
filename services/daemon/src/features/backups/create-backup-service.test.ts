@@ -475,26 +475,33 @@ test('#runBackup reuses a stopped disk until the imp runs again', async () => {
   expect(bytes).toBe('changed disk');
 });
 
-test('#restoreBackup brings back every field of an imp that the core knows, with none named here', async () => {
+test('#restoreBackup brings back every carried field of an imp, each with a value other than its default', async () => {
   const ctx = await setupTest();
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
 
   await ctx.createTestImage('base');
+  await ctx.createTestImage('ubuntu');
 
   seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+  seedLegacyImageFiles(ctx.dataDir, 'ubuntu', { 'config.json': '{}' });
+
+  const plain = await ctx.imps.createImp({ name: 'plain', start: false });
 
   const imp = await ctx.imps.createImp({
     name: 'maple',
     project: 'garden',
     labels: { team: 'trees' },
-    vcpus: 2,
+    image: 'ubuntu',
+    diskMib: 2,
+    isDiskGrowPending: true,
+    vcpus: 1,
     memoryMib: 512,
     maxMemoryMib: 1024,
     cpuLimit: 0.5,
     cpuWeight: 200,
     owner: { iss: 'https://id.example', sub: 'gardener' },
-    httpPort: 8080,
+    httpPort: 8088,
     servicePorts: { api: 9000 },
     isIdentityResetPending: true,
     start: false,
@@ -506,18 +513,71 @@ test('#restoreBackup brings back every field of an imp that the core knows, with
   const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork.hostParts);
 
   const original = await readImpById(ctx.db, imp.id);
+  const other = await readImpById(ctx.db, plain.id);
 
   await ctx.imps.destroyImpId(imp.id);
   await backups.restoreBackup({ name: imp.id });
 
   const restored = await readImpById(ctx.db, imp.id);
 
-  invariant(original && restored);
+  invariant(original && other && restored);
 
   const known = toImpDefinition(original, []);
 
-  expect(manifest.imps.map((saved) => saved.copy.definition)).toStrictEqual([known]);
-  expect(toImpDefinition(restored, [])).toStrictEqual(known);
+  const defaults = new Map(Object.entries(toImpDefinition(other, [])));
+
+  // a backup takes no imp with its backups off, and brings no boot back
+  const atDefault = Object.entries(known)
+    .filter(([field, value]) => Bun.deepEquals(value, defaults.get(field)))
+    .map(([field]) => field);
+
+  expect({
+    atDefault,
+    saved: manifest.imps.find((saved) => saved.id === imp.id)?.copy.definition,
+    restored: toImpDefinition(restored, []),
+  }).toStrictEqual({ atDefault: ['isBackedUp', 'coldBoots'], saved: known, restored: known });
+});
+
+test('#restoreBackup refuses a copy with a field that it does not know, and writes nothing', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  const imp = await ctx.imps.createImp({ name: 'maple', start: false });
+
+  await ctx.client.checkpoints.create({ name: 'maple', label: 'seed' });
+
+  const run = await backups.runBackup();
+
+  await ctx.imps.destroyImpId(imp.id);
+
+  await runArtifactRetention(ctx);
+
+  const path = join(ctx.repoDir, run.snapshotId, 'manifest.json');
+  const manifest = readFileSync(path, 'utf8');
+
+  writeFileSync(path, manifest.replace(/"definition":\s*\{/u, '$&"orchard":"plum",'));
+
+  const before = await runSql(ctx.db, 'SELECT id FROM artifacts ORDER BY id');
+
+  await expect(backups.restoreBackup({ name: imp.id })).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+    message: expect.stringContaining("can't be read"),
+  });
+
+  const imps = await listImps(ctx.db);
+  const after = await runSql(ctx.db, 'SELECT id FROM artifacts ORDER BY id');
+
+  expect({
+    imps,
+    artifacts: after,
+    hasStage: existsSync(join(ctx.dataDir, 'backup', 'restore')),
+    restores: ctx.restic.restores,
+  }).toStrictEqual({ imps: [], artifacts: before, hasStage: false, restores: [] });
 });
 
 test('#runBackup keeps one copy of a sleeping imp between runs, and none of an imp that is gone', async () => {
