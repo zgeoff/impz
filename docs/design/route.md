@@ -116,7 +116,8 @@ before the change of the core. Builds in between run on disposable hosts only. i
 for a host that runs such a build, and none for the old form of a move.
 
 Each step passes the release's test on [the target page](./target.md#claims-and-their-tests): an
-upgrade that keeps a running, a sleeping and a stopped imp, with their checkpoints.
+upgrade that keeps a running, a sleeping and a stopped imp, with their checkpoints. Find what must
+pass before the release, and who decides, in the tracking issue that [the plan](./plan.md) links.
 
 1. Rehearse the whole upgrade and the way back on disposable hosts that the last release has filled,
    one with XFS and one with ZFS. Hold the release if the rehearsal fails. Compare wakes once on

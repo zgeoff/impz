@@ -27,7 +27,8 @@ const image = await client.createImage('shop-web', tar, {
 - `createImage` sends the tar to the upload's route, and gives the ID from its 201 to
   `images.buildStream`. The route refuses with `TOO_MANY_REQUESTS { retryAfterS: 60 }` or
   `DISK_FULL`. A build that succeeds ends the stream with `{ type: 'image', image }`. Before that
-  come its progress and, as `{ type: 'log', text, droppedLines }`, its log lines.
+  comes its progress. With `logs: true`, which `onLog` sets, its log lines come too, as
+  `{ type: 'log', text, droppedLines }`.
 - `images.buildStream` takes `{ upload }`, or `{ contextDir, name, dockerfile? }` for a folder on
   impd's own host. `images.build` takes only the folder, because a client may send that call again,
   and an upload can be taken once. The server checks the right on the host before impd reads that

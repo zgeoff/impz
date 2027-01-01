@@ -176,8 +176,9 @@ requests, tickets and retries.
 
 ## The pages
 
-Each page settles one question and owns its contracts, and the others link to it. Read `route` for
-how today's code becomes this design, and [`plan`](./plan.md) for the pieces of the work.
+Each page settles one question and owns its contracts, and the others link to it. Read
+[`route`](./route.md) for how today's code becomes this design, and [`plan`](./plan.md) for the
+pieces of the work.
 
 | Page in `core/`                                            | The question it settles                                         |
 | ---------------------------------------------------------- | --------------------------------------------------------------- |
