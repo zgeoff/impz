@@ -17,18 +17,22 @@ export interface Deaths {
   readonly stopAt: number;
 
   // The point that the host dies at again, counted from its restart. When it ends its work first, it
-  // dies then, with the records that a death at its last point leaves.
+  // dies then.
   readonly stopAgainAt?: number;
 }
 
 type KillPoints = ReturnType<typeof buildKillPoints>;
 
-interface Lives<T> {
+interface Lives {
   readonly host: Pick<TestImpd, 'restartImpd'>;
 
-  // the work of the first life, and of each life after a death
-  readonly begin: () => Promise<T>;
-  readonly goOn: () => Promise<T>;
+  // The work of the first life, and of each life after a death. Each gives what it found wrong.
+  readonly begin: () => Promise<readonly string[]>;
+  readonly goOn: () => Promise<readonly string[]>;
+
+  // Reads what a life left that ended its work before its point, and gives what it found wrong. No
+  // write here counts as a point.
+  readonly onEnd: () => Promise<readonly string[]>;
 
   // reads the records that a death left, before impd starts again
   readonly onDeath: (count: number) => Promise<void>;
@@ -50,7 +54,7 @@ export function createKillableHost(stack: Readonly<AsyncDisposableStack>, deaths
 
   const runBinds = createStubBindMounts(runCommand);
 
-  const restart = async (host: Lives<unknown>['host']): Promise<void> => {
+  const restart = async (host: Lives['host']): Promise<void> => {
     // an impd that died as it started never closed its sockets, so the next takes other ports
     await (starts.count === 1
       ? host.restartImpd()
@@ -132,12 +136,12 @@ export function createKillableHost(stack: Readonly<AsyncDisposableStack>, deaths
       return cutAtDeath(response, life);
     },
 
-    // Does the work in each life, and answers with what each life that ended it gave
-    runLives: async <T>(work: Lives<T>): Promise<readonly T[]> => {
+    // Does the work in each life, and answers with what was wrong in each one that ended it
+    runLives: async (work: Lives): Promise<readonly string[]> => {
       const born = await runUntilDeath(first, work.begin);
 
       if (born !== null) {
-        return [born.value];
+        return born;
       }
 
       await work.onDeath(1);
@@ -149,22 +153,18 @@ export function createKillableHost(stack: Readonly<AsyncDisposableStack>, deaths
       });
 
       if (again !== null && deaths.stopAgainAt === undefined) {
-        return [again.value];
+        return again;
       }
 
-      if (again !== null) {
-        second.stop();
-
-        await waitForDeadHost(second);
-      }
+      const wrong = again === null ? [] : [...again, ...(await killAtEnd(second, work.onEnd))];
 
       await work.onDeath(2);
 
       await restart(work.host);
 
-      const last = await work.goOn();
+      wrong.push(...(await work.goOn()));
 
-      return again === null ? [last] : [again.value, last];
+      return wrong;
     },
 
     // closes the files that a real death would have closed
@@ -262,21 +262,19 @@ function cutAtDeath(response: Response, life: KillPoints): Response {
   return new Response(body, response);
 }
 
-// What the work gives, or null when impd died at its point first. Past the end, no point counts.
-async function runUntilDeath<T>(
+// What the work found wrong, or null when impd died at its point first. Past the end, no point
+// counts.
+async function runUntilDeath(
   life: KillPoints,
-  work: () => Promise<T>,
-): Promise<{ readonly value: T } | null> {
+  work: Lives['goOn'],
+): Promise<readonly string[] | null> {
   life.arm();
 
   const working = work();
 
   ignoreRejection(working, 'the work of a killed impd fails once it unwinds');
 
-  const done = await Promise.race([
-    working.then((value) => ({ value })),
-    life.stopped.then(() => null),
-  ]);
+  const done = await Promise.race([working, life.stopped.then(() => null)]);
 
   life.disarm();
 
@@ -305,6 +303,18 @@ async function waitForFileSteps(): Promise<void> {
 
     await rmdir(folder);
   }
+}
+
+// Kills an impd that has ended its work. Its last point is the write that ended it, so this death
+// leaves the records that one at the last point would.
+async function killAtEnd(life: KillPoints, readHost: Lives['onEnd']): Promise<readonly string[]> {
+  const wrong = await readHost();
+
+  life.stop();
+
+  await waitForDeadHost(life);
+
+  return wrong;
 }
 
 function readDeath(life: KillPoints): string | null {
