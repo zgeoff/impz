@@ -14,14 +14,12 @@ export async function readBootTemplates(db: ImpQueries): Promise<TaggedBootTempl
     .selectFrom('file_holds')
     .innerJoin('artifacts', 'artifacts.id', 'file_holds.artifact_id')
     .selectAll('artifacts')
-    .select('file_holds.label')
+    .select((eb) => eb.ref('file_holds.label').$notNull().as('key'))
     .where('file_holds.holder', '=', 'boot')
+    .where('file_holds.label', 'is not', null)
     .where('artifacts.state', '=', 'ready')
     .orderBy('file_holds.label', 'asc')
     .execute();
 
-  // a hold with no label is no tag
-  return rows.flatMap((row) =>
-    row.label === null ? [] : [{ key: row.label, artifact: toArtifact(row) }],
-  );
+  return rows.map((row) => ({ key: row.key, artifact: toArtifact(row) }));
 }
