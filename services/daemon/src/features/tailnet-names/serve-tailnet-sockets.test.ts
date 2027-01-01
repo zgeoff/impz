@@ -3,6 +3,7 @@ import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { listCoreImps } from '../../core/write-imp/read-core-imp';
+import { buildImpdLog } from '../../impd/build-impd-log';
 import { createForwardedPeers } from '../../services/wake-proxy/forwarded-peers';
 import { waitForFreeSlots } from '../../test-utils/host-net/wait-for-free-slots';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
@@ -46,6 +47,7 @@ async function setupTest() {
   const sockets = serveTailnetSockets({
     settings: { dataDir: ctx.dataDir, prefix },
     listen: proxy.listen,
+    log: buildImpdLog('proxy'),
   });
 
   ctx.stack.defer(() => sockets.stopSockets());

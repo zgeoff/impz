@@ -3,10 +3,8 @@ import { getErrorMessage } from '@impz/shared';
 import { createSemaphore } from '@impz/shared/limits/semaphore';
 import { ignoreRejection } from '@zgeoff/std';
 import { match } from 'ts-pattern';
+import type { Log } from '../../core/tables/types';
 import type { Imp } from '../../core/write-imp/imp';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { StartTimer } from '../../platform/process/start-timer';
-import { waitWithin } from '../../platform/process/wait-within';
 import { buildTailnetSocketPath } from './build-tailnet-socket-path';
 import { collectServiceActions, formatOwnerError } from './collect-service-actions';
 import type { ServiceAction, ServiceFacts } from './collect-service-actions';
@@ -44,7 +42,10 @@ export interface TailnetNamesDeps {
 
   // the tailnet's own; null: unknown
   readonly readSuffix: () => Promise<string | null>;
-  readonly startTimer: StartTimer;
+
+  // false when the work is not done after that time; it goes on
+  readonly waitWithin: (work: Promise<void>, durationMs: number) => Promise<boolean>;
+  readonly log: Log;
 
   // aborted once impd stops: a pass under way then changes nothing more
   readonly stopping: AbortSignal;
@@ -70,7 +71,6 @@ interface PublishFailure {
 
 export function createTailnetNames(deps: TailnetNamesDeps) {
   const owner = `imp host ${deps.hostID}`;
-  const logger = getImpdLogger('tailnet');
 
   const states = new Map<string, ImpNameState>();
 
@@ -103,11 +103,11 @@ export function createTailnetNames(deps: TailnetNamesDeps) {
     const last = states.get(imp.id)?.state;
 
     if (!next.live && (last === undefined || last.live || last.error !== next.error)) {
-      logger.with({ imp: ref }).warning('tailnet names: {error}', { error: next.error });
+      deps.log.warn('tailnet names: {error}', { imp: ref, error: next.error });
     }
 
     if (next.live && last?.live !== true) {
-      logger.with({ imp: ref }).info('tailnet names: named {service}', { service });
+      deps.log.info('tailnet names: named {service}', { imp: ref, service });
     }
 
     states.set(imp.id, { ref, label: formatHostLabel(imp), service, state: next });
@@ -118,7 +118,7 @@ export function createTailnetNames(deps: TailnetNamesDeps) {
       await remove();
     } catch (error) {
       if (!deps.stopping.aborted) {
-        logger.warning('tailnet names: cleaning up {service}: {error}', {
+        deps.log.warn('tailnet names: cleaning up {service}: {error}', {
           service,
           error: getErrorMessage(error),
         });
@@ -233,7 +233,7 @@ export function createTailnetNames(deps: TailnetNamesDeps) {
 
     await deps.api.removeService(service);
 
-    logger.info('tailnet names: removed {service}, which no imp has', { service });
+    deps.log.info('tailnet names: removed {service}, which no imp has', { service });
   };
 
   const readListed = async (): Promise<ServiceFacts<Imp>['listed']> => {
@@ -260,7 +260,7 @@ export function createTailnetNames(deps: TailnetNamesDeps) {
     } else if (wantedCount === 0 && error !== view.loggedOutage && !deps.stopping.aborted) {
       view.loggedOutage = error;
 
-      logger.warning('tailnet names: no name can be removed now: {error}', { error });
+      deps.log.warn('tailnet names: no name can be removed now: {error}', { error });
     }
   };
 
@@ -350,7 +350,7 @@ export function createTailnetNames(deps: TailnetNamesDeps) {
       await runPass();
     } catch (error) {
       if (!deps.stopping.aborted) {
-        logger.warning('tailnet names: the pass failed: {error}', {
+        deps.log.warn('tailnet names: the pass failed: {error}', {
           error: getErrorMessage(error),
         });
       }
@@ -462,7 +462,7 @@ export function createTailnetNames(deps: TailnetNamesDeps) {
       const named = states.get(id);
 
       const warnKept = (error: string): void => {
-        logger.warning('tailnet names: {imp} is handed over with its name not released: {error}', {
+        deps.log.warn('tailnet names: {imp} is handed over with its name not released: {error}', {
           imp: named?.ref ?? id,
           error,
         });
@@ -480,10 +480,10 @@ export function createTailnetNames(deps: TailnetNamesDeps) {
         }
       };
 
-      const isDone = await waitWithin(work(), RELEASE_LIMIT_MS, deps.startTimer);
+      const isDone = await deps.waitWithin(work(), RELEASE_LIMIT_MS);
 
       if (!isDone) {
-        logger.warning('tailnet names: {imp} is handed over before its name was released', {
+        deps.log.warn('tailnet names: {imp} is handed over before its name was released', {
           imp: named?.ref ?? id,
         });
       }

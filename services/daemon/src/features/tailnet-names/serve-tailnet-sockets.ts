@@ -3,8 +3,8 @@ import { basename, join } from 'node:path';
 import { formatHostLabel, formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { createSemaphore } from '@impz/shared/limits/semaphore';
+import type { Log } from '../../core/tables/types';
 import type { Imp } from '../../core/write-imp/imp';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { FoundLabel, ProxyIngress, ProxyListener } from '../../services/wake-proxy/types';
 import { buildTailnetSocketPath, buildTailnetSocketsDir } from './build-tailnet-socket-path';
 import { collectTailnetServices, formatTailnetService } from './collect-tailnet-services';
@@ -17,6 +17,7 @@ interface TailnetSocketSettings {
 interface ServeTailnetSocketsDeps {
   readonly settings: TailnetSocketSettings;
   readonly listen: ProxyIngress['listen'];
+  readonly log: Log;
 }
 
 export interface TailnetSockets {
@@ -41,6 +42,11 @@ export function serveTailnetSockets(deps: ServeTailnetSocketsDeps): TailnetSocke
   const directory = buildTailnetSocketsDir(settings.dataDir);
   const turns = createSemaphore(1);
   const state = { stopped: false };
+
+  // an optional feature never fails the sync, or the start of impd that runs it
+  const warnSocketFailure = (what: string, error: unknown): void => {
+    deps.log.warn('{what}: {error}', { what, error: getErrorMessage(error) });
+  };
 
   const removeSocket = async (id: string): Promise<void> => {
     const socket = sockets.get(id);
@@ -85,7 +91,7 @@ export function serveTailnetSockets(deps: ServeTailnetSocketsDeps): TailnetSocke
       if (!failed.has(id)) {
         failed.add(id);
 
-        getImpdLogger('proxy').warning('cannot listen on {path} for {name}: {error}', {
+        deps.log.warn('cannot listen on {path} for {name}: {error}', {
           path,
           name: label,
           error: String(error),
@@ -154,11 +160,6 @@ export function serveTailnetSockets(deps: ServeTailnetSocketsDeps): TailnetSocke
       });
     },
   };
-}
-
-// an optional feature never fails the sync, or the start of impd that runs it
-function warnSocketFailure(what: string, error: unknown): void {
-  getImpdLogger('proxy').warning('{what}: {error}', { what, error: getErrorMessage(error) });
 }
 
 function isSocketImp(
