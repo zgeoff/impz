@@ -215,6 +215,48 @@ test('it fails the forward when the imp is destroyed while it waits for a wake',
   expect(failure).toStrictEqual(new RefusedError('NOT_FOUND', 'box was destroyed'));
 });
 
+test('it fails the forward when the imp is already gone as the wait for a wake starts', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.fake.agent.version = '0.18.0';
+
+  await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
+
+  const stub = buildStubWait();
+
+  const forwarding = await startReverseForward(
+    { url: ctx.url, token: ctx.rootToken, host: null },
+    'box',
+    parseReverse('9000'),
+    { writeNotice: () => {}, wait: stub.wait },
+  );
+
+  ctx.stack.defer(() => {
+    forwarding.stop();
+  });
+
+  // impd closes every tunnel as it restarts
+  ctx.impd.api.closeExecSessions();
+
+  await waitFor(() => {
+    expect(stub.calls).toHaveLength(1);
+  });
+
+  await ctx.client.imps.remove({ name: 'box' });
+
+  const [retry] = stub.calls;
+
+  invariant(retry);
+
+  retry.release();
+
+  const failure = await forwarding.failed;
+
+  expect(failure).toStrictEqual(new RefusedError('NOT_FOUND', 'box was destroyed'));
+});
+
 test('it fails the forward with impd’s refusal of the state watch once its token is gone', async () => {
   const ctx = await setupTest();
 
