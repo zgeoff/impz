@@ -10,7 +10,7 @@ import { createRestartOperation } from '../core/life/restart/create-restart-oper
 import { createRestoreOperation } from '../core/life/restore/create-restore-operation';
 import { createStoredStops } from '../core/life/stop/create-stored-stops';
 import type { StopPart } from '../core/life/stop/types';
-import type { ImpWork, Imps } from '../imps/imps/imp-service';
+import type { ImpServiceDeps, Imps } from '../imps/imps/imp-service';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 
@@ -30,7 +30,7 @@ interface CreatesLink {
     ReturnType<typeof createParkedRemovals>['definition'],
   ];
 
-  readonly work: ImpWork;
+  readonly work: ImpServiceDeps['work'];
 
   // gives the operations the steps that the imp service has
   readonly connect: (imps: Pick<Imps, 'creates' | 'observeStop' | 'readStopGuest'>) => NewImps;
@@ -45,7 +45,7 @@ export function createCreatesLink(
   }>,
   capture: Readonly<{
     abandoned: Parameters<typeof createParkedRemovals>[0]['abandonedCaptures'];
-    canUndoStage: ImpWork['canUndoCaptureStage'];
+    canUndoStage: ImpServiceDeps['work']['canUndoCaptureStage'];
   }>,
 ): CreatesLink {
   const deps = { ids: source.operationIds, findRunner };

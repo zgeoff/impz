@@ -74,7 +74,7 @@ import type { ImpVms, ImpServiceDeps as ServiceDeps } from './imp-context';
 import { createImpVmOps } from './imp-vm-ops';
 import type { ImpVmOps } from './imp-vm-ops';
 
-export interface ImpWork {
+interface ImpWork {
   readonly definition: CreateOperation;
   readonly grows: ReturnType<typeof createGrowOperation>;
   readonly restarts: ReturnType<typeof createRestartOperation>;

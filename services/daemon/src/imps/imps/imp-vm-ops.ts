@@ -1,6 +1,6 @@
 import { findImpHandle } from '../../core/drivers/vm/find-imp-handle';
 import type { VmHandle } from '../../core/drivers/vm/vm-handle';
-import type { ChildVmOps } from '../../core/life/boot/build-child-boot';
+import type { ChildVmOps } from '../../core/life/boot/types';
 import { growGuestDisk } from '../../core/life/grow/grow-guest-disk';
 import { lookAtNewVM } from '../../core/life/match/look-at-running-vms';
 import type { MatchDependencies } from '../../core/life/match/types';

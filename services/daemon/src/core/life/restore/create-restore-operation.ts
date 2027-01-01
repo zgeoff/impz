@@ -5,10 +5,9 @@ import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { readImpById } from '../../../platform/db/list-imps';
-import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { DiskOperations, StageMark, WorkID } from '../../drivers/disk/types';
+import type { StageMark, WorkID } from '../../drivers/disk/types';
 import { RESTORE_KIND } from '../../events/constants';
 import type { ObservedImpFact } from '../../state/types';
 import { writeImpFact } from '../../state/write-imp-fact';
@@ -17,7 +16,7 @@ import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
 import { requireUncutBoot } from '../boot/require-uncut-boot';
 import { runAfterBoot } from '../hooks/run-after-boot';
-import type { StartHookCalls } from '../hooks/types';
+import type { RestoreCalls } from './types';
 
 export { RESTORE_KIND } from '../../events/constants';
 
@@ -30,38 +29,7 @@ const Params = z.object({
 
 type RestoreContext = UndoContext<z.infer<typeof Params>>;
 
-interface RestoreBootOptions {
-  readonly signal?: AbortSignal;
-}
-
 type RestoreTarget = Pick<RestoreContext, 'operationId' | 'targetId'>;
-
-interface RestoreParent {
-  readonly operationId: string;
-  readonly step: 'boot' | 'halt';
-}
-
-export interface RestoreCalls {
-  readonly db: ImpDatabase;
-  readonly startHooks: Pick<StartHookCalls, 'runAfterStart'>;
-  readonly disk: Pick<
-    DiskOperations,
-    'stageDisk' | 'swapDisk' | 'dropStage' | 'markMemoryUsed' | 'clearMemoryMark'
-  >;
-  readonly now: () => number;
-  readonly prepareRestart: (imp: HeldRecord) => Promise<(trx: ImpTransaction) => Promise<void>>;
-  readonly halt: (imp: HeldRecord) => Promise<ObservedImpFact | null>;
-  readonly boot: (
-    imp: HeldRecord,
-    parent: RestoreParent,
-    record: unknown,
-    options?: RestoreBootOptions,
-  ) => Promise<ObservedImpFact | null>;
-  readonly settleRestoredGuest: (imp: HeldRecord) => Promise<ObservedImpFact | null>;
-  readonly readUnusedMemory: (id: string) => Promise<FilesID | null>;
-  readonly writeHolds: (trx: ImpTransaction, id: string, needs: string | null) => Promise<void>;
-  readonly clearMemory: (id: string) => Promise<void>;
-}
 
 export function createRestoreOperation() {
   const held = new Map<string, { imp: HeldRecord; calls: RestoreCalls }>();
@@ -85,20 +53,6 @@ export function createRestoreOperation() {
 
     return { imp: toHeldRecord(imp, row), calls };
   };
-
-  const createWrite =
-    (imp: HeldRecord, calls: RestoreCalls, fact: ObservedImpFact | null) =>
-    async (trx: ImpTransaction) => {
-      if (fact !== null) {
-        const written = await writeImpFact(trx, {
-          id: imp.id,
-          at: calls.now(),
-          fact: { ...fact, expected: imp },
-        });
-
-        invariant(written, 'the imp changed during a restore');
-      }
-    };
 
   const boot = async (ctx: RestoreContext, step: 'boot' | 'halt') => {
     const current = await readHeld(ctx);
@@ -339,6 +293,20 @@ export function createRestoreOperation() {
         held.delete(operationId);
       }
     },
+  };
+}
+
+function createWrite(imp: HeldRecord, calls: RestoreCalls, fact: ObservedImpFact | null) {
+  return async (trx: ImpTransaction) => {
+    if (fact !== null) {
+      const written = await writeImpFact(trx, {
+        id: imp.id,
+        at: calls.now(),
+        fact: { ...fact, expected: imp },
+      });
+
+      invariant(written, 'the imp changed during a restore');
+    }
   };
 }
 

@@ -3,15 +3,17 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import { createTestBackground } from '../test-utils/platform/create-test-background';
 import { startLongWork } from './start-long-work';
 
+function setupTest() {
+  return { clock: createFakeClock(), background: createTestBackground() };
+}
+
 test('it hands claims to their owners only once the cut work has the turns of its imps', async () => {
+  const ctx = setupTest();
   const turns = Promise.withResolvers<void>();
   const calls: string[] = [];
 
   const starting = startLongWork(
-    {
-      clock: createFakeClock(),
-      background: createTestBackground(),
-    },
+    ctx,
     {
       begin: (step) => {
         calls.push(step);

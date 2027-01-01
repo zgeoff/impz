@@ -5,11 +5,10 @@ import { buildImpDiskHolder } from '../../files/artifacts/build-imp-disk-holder'
 import { readHeldArtifacts } from '../../files/artifacts/read-held-artifacts';
 import { buildSleepTag } from '../../files/build-sleep-tag';
 import type { FilesID } from '../../tables/types';
-import type { ChildVmOps } from '../boot/build-child-boot';
 import { buildChildBoot } from '../boot/build-child-boot';
-import type { RestoreCalls } from './create-restore-operation';
+import type { ChildVmOps } from '../boot/types';
 import { readDiskHeldArtifactIds } from './read-disk-held-artifact-ids';
-import type { RestoreDependencies } from './types';
+import type { RestoreCalls, RestoreDependencies } from './types';
 
 export function buildRestoreCalls(
   context: RestoreDependencies,
