@@ -539,10 +539,10 @@ test('it leaves the watchdog replacement stopped when recovery would need to sle
 
   invariant(original && watchdog);
 
-  watchdog.follow(original, { kind: 'silent' });
+  watchdog.follow({ ...original, vmID: original.vmId }, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
-  watchdog.follow(original, { kind: 'silent' });
+  watchdog.follow({ ...original, vmID: original.vmId }, { kind: 'silent' });
 
   await Promise.race([cut.stopped, watchdog.settle()]);
 

@@ -1,50 +1,46 @@
 import { expect, mock, test } from 'bun:test';
+import { buildSeedClaim } from '@impz/testing/stand-in/build-seed-claim';
+import type { Imp } from '../../core/write-imp/imp';
+import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
+import { buildStubDial } from '../../test-utils/vm/build-stub-dial';
 import { createGuestActivity } from './create-guest-activity';
 
-interface TestGuest {
-  readonly id: string;
-  readonly vmId: string;
-  readonly state: string;
-  readonly claim?: object | undefined;
-}
+type LoopDeps = Parameters<ReturnType<typeof createGuestActivity>['createLoop']>[0];
 
-interface TestReading {
-  readonly tcpConnections: number;
-  readonly sessions: never[];
-  readonly inner: { readonly up: boolean; readonly restarts: number };
-}
+type Reading = NonNullable<Awaited<ReturnType<LoopDeps['ask']>>>;
 
-function setupTest(imp: TestGuest, reading: TestReading) {
+function setupTest(imp: Imp, reading: Reading) {
   const activity = createGuestActivity();
   const state = { free: true };
-  const follow = mock<(guest: unknown, seen: unknown) => void>(() => {});
-  const ask = mock(() => Promise.resolve(reading));
-  const logError = mock(() => {});
-  const repairImp = mock(() => Promise.resolve(imp));
+  const follow = mock<LoopDeps['followers'][number]['follow']>(() => {});
+  const ask = mock<LoopDeps['ask']>(() => Promise.resolve(reading));
+  const logError = mock<LoopDeps['logError']>(() => {});
+  const repairImp = mock<LoopDeps['repairImp']>(() => Promise.resolve(imp));
   const end = mock(() => {});
 
   const deps = {
     now: () => 500,
-    readCurrent: () => Promise.resolve(imp),
+    readImp: () => Promise.resolve(imp),
     listImps: () => Promise.resolve([imp]),
     isGuestExpected: () => true,
     isBusy: () => false,
     observe: () => ({ isFree: () => state.free, findRepair: () => null, end }),
-    waitForRepair: (repair: Promise<void>) => repair,
-    openGuest: (guest: typeof imp) => Promise.resolve({ imp: guest, dial: guest.id }),
+    waitForRepair: (repair) => repair,
+    openGuest: (guest) =>
+      Promise.resolve({ vmID: guest.vmID, dial: buildStubDial('reachable'), isGone: false }),
     ask,
     repairImp,
-    readCpuMs: () => Promise.resolve(320),
+    readCPUMs: () => Promise.resolve(320),
     forget: () => {},
     followers: [{ name: 'reader', follow }],
     logError,
-  };
+  } satisfies LoopDeps;
 
   return { imp, reading, state, deps, follow, ask, repairImp, logError, end, activity };
 }
 
 test('it shares one answer in order and names the follower that threw', async () => {
-  const guest = { id: 'oak', vmId: 'first', state: 'running' };
+  const guest = buildMockCoreImp({ id: 'oak', vmID: 'first' });
   const answer = { tcpConnections: 2, sessions: [], inner: { up: true, restarts: 1 } };
   const ctx = setupTest(guest, answer);
   const calls: string[] = [];
@@ -56,9 +52,11 @@ test('it shares one answer in order and names the follower that threw', async ()
     followers: [
       {
         name: 'first',
-        follow: (imp, seen) => {
+        follow: async (imp, seen) => {
           calls.push('first');
-          ctx.follow(imp, seen);
+
+          await ctx.follow(imp, seen);
+
           throw error;
         },
       },
@@ -66,7 +64,8 @@ test('it shares one answer in order and names the follower that threw', async ()
         name: 'second',
         follow: (imp, seen) => {
           calls.push('second');
-          ctx.follow(imp, seen);
+
+          return ctx.follow(imp, seen);
         },
       },
     ],
@@ -78,43 +77,54 @@ test('it shares one answer in order and names the follower that threw', async ()
   expect(calls).toStrictEqual(['first', 'second']);
   expect(ctx.logError).toHaveBeenCalledWith(ctx.imp.id, 'first', error);
 
-  expect(ctx.follow.mock.calls.map(([, seen]) => seen)).toStrictEqual(
-    Array.from({ length: 2 }, () => ({
-      kind: 'answered',
-      reading: ctx.reading,
-      cpuMs: 320,
-      atMs: 500,
-    })),
-  );
+  expect(ctx.follow.mock.calls).toStrictEqual([
+    [ctx.imp, { kind: 'answered', reading: ctx.reading, cpuMs: 320, atMs: 500 }],
+    [ctx.imp, { kind: 'answered', reading: ctx.reading, cpuMs: 320, atMs: 500 }],
+  ]);
 
   expect(ctx.activity.readLast(ctx.imp.id, 'first')).toBe(ctx.reading);
   expect(ctx.activity.readLast(ctx.imp.id, 'second')).toBeNull();
 });
 
-test('it clears the last answer on silence and gives followers no reading', async () => {
-  const guest = { id: 'oak', vmId: 'first', state: 'running' };
+test('it gives a follower the imp as it is once the guest has answered', async () => {
+  const guest = buildMockCoreImp({ id: 'oak', vmID: 'first', lastActiveAtMs: 100 });
   const answer = { tcpConnections: 2, sessions: [], inner: { up: true, restarts: 1 } };
   const ctx = setupTest(guest, answer);
+  const touched = { ...guest, lastActiveAtMs: 400 };
 
   const loop = ctx.activity.createLoop({
     ...ctx.deps,
-    ask: mock((): Promise<typeof ctx.reading | null> =>
-      Promise.resolve(null),
-    ).mockResolvedValueOnce(ctx.reading),
+    readImp: () => Promise.resolve(touched),
   });
+
+  await loop.runCheck();
+
+  expect(ctx.follow.mock.calls).toStrictEqual([
+    [touched, { kind: 'answered', reading: answer, cpuMs: 320, atMs: 500 }],
+  ]);
+});
+
+test('it clears the last answer on silence and gives followers no reading', async () => {
+  const guest = buildMockCoreImp({ id: 'oak', vmID: 'first' });
+  const answer = { tcpConnections: 2, sessions: [], inner: { up: true, restarts: 1 } };
+  const ctx = setupTest(guest, answer);
+
+  ctx.ask.mockResolvedValueOnce(answer).mockResolvedValueOnce(null);
+
+  const loop = ctx.activity.createLoop(ctx.deps);
 
   await loop.runCheck();
   await loop.runCheck();
 
   expect(ctx.follow).toHaveBeenLastCalledWith(ctx.imp, { kind: 'silent', cpuMs: 320, atMs: 500 });
-  expect(ctx.activity.readLast(ctx.imp.id, ctx.imp.vmId)).toBeNull();
+  expect(ctx.activity.readLast(ctx.imp.id, 'first')).toBeNull();
 });
 
 test('it skips a busy imp and a claimed builder without asking either', async () => {
-  const guest = { id: 'oak', vmId: 'first', state: 'running' };
+  const guest = buildMockCoreImp({ id: 'oak', vmID: 'first' });
   const answer = { tcpConnections: 2, sessions: [], inner: { up: true, restarts: 1 } };
   const ctx = setupTest(guest, answer);
-  const builder = { ...ctx.imp, id: 'ash', claim: {} };
+  const builder = buildMockCoreImp({ id: 'ash', claim: buildSeedClaim('ash', 'ash', 'builder') });
 
   const loop = ctx.activity.createLoop({
     ...ctx.deps,
@@ -130,16 +140,19 @@ test('it skips a busy imp and a claimed builder without asking either', async ()
 });
 
 test('it skips a claimed imp and leaves out one whose guest is not expected here', async () => {
-  const guest = { id: 'oak', vmId: 'first', state: 'running' };
+  const claimed = buildMockCoreImp({ id: 'ash', claim: buildSeedClaim('ash', 'ash', 'sending') });
   const answer = { tcpConnections: 2, sessions: [], inner: { up: true, restarts: 1 } };
-  const ctx = setupTest(guest, answer);
-  const claimed = { ...ctx.imp, id: 'ash', claim: {} };
-  const elsewhere = { ...ctx.imp, id: 'elm', claim: {} };
+  const ctx = setupTest(claimed, answer);
+
+  const arriving = buildMockCoreImp({
+    id: 'elm',
+    claim: buildSeedClaim('elm', 'elm', 'receiving'),
+  });
 
   const loop = ctx.activity.createLoop({
     ...ctx.deps,
-    listImps: () => Promise.resolve([claimed, elsewhere]),
-    isGuestExpected: (imp) => imp.id !== elsewhere.id,
+    listImps: () => Promise.resolve([claimed, arriving]),
+    isGuestExpected: (claim) => claim !== arriving.claim,
   });
 
   await loop.runCheck();
@@ -154,7 +167,7 @@ test.each([
 ])(
   'it skips a reading when a turn starts during the request (answered: $answered)',
   async (scenario) => {
-    const guest = { id: 'oak', vmId: 'first', state: 'running' };
+    const guest = buildMockCoreImp({ id: 'oak', vmID: 'first' });
     const answer = { tcpConnections: 2, sessions: [], inner: { up: true, restarts: 1 } };
     const ctx = setupTest(guest, answer);
 
@@ -170,32 +183,30 @@ test.each([
     await loop.runCheck();
 
     expect(ctx.follow).toHaveBeenCalledWith(ctx.imp, { kind: 'skipped' });
-    expect(ctx.activity.readLast(ctx.imp.id, ctx.imp.vmId)).toBeNull();
+    expect(ctx.activity.readLast(ctx.imp.id, 'first')).toBeNull();
     expect(ctx.repairImp).not.toHaveBeenCalled();
     expect(ctx.end).toHaveBeenCalledTimes(1);
   },
 );
 
 test('it repairs a dead VM without telling followers of a silence', async () => {
-  const guest = { id: 'oak', vmId: 'first', state: 'running' };
+  const guest = buildMockCoreImp({ id: 'oak', vmID: 'first' });
   const answer = { tcpConnections: 2, sessions: [], inner: { up: true, restarts: 1 } };
   const ctx = setupTest(guest, answer);
-  const repairImp = mock(() => Promise.resolve({ ...ctx.imp, state: 'stopped' }));
 
-  const loop = ctx.activity.createLoop({
-    ...ctx.deps,
-    ask: () => Promise.resolve(null),
-    repairImp,
-  });
+  ctx.ask.mockResolvedValueOnce(null);
+  ctx.repairImp.mockResolvedValueOnce({ ...guest, state: 'stopped', vmID: null });
+
+  const loop = ctx.activity.createLoop(ctx.deps);
 
   await loop.runCheck();
 
-  expect(repairImp).toHaveBeenCalledWith(ctx.imp.id);
+  expect(ctx.repairImp).toHaveBeenCalledWith(ctx.imp.id);
   expect(ctx.follow).not.toHaveBeenCalled();
 });
 
 test('it finishes other guests independently and waits for a slow one before the next pass', async () => {
-  const guest = { id: 'oak', vmId: 'first', state: 'running' };
+  const guest = buildMockCoreImp({ id: 'oak', vmID: 'first' });
   const answer = { tcpConnections: 2, sessions: [], inner: { up: true, restarts: 1 } };
   const ctx = setupTest(guest, answer);
   const started = Promise.withResolvers<void>();
@@ -204,12 +215,15 @@ test('it finishes other guests independently and waits for a slow one before the
 
   const error = new Error('read failed');
 
-  const fast = { ...ctx.imp, id: 'elm' };
-  const listImps = mock(() => Promise.resolve([ctx.imp, fast, { ...ctx.imp, id: 'pine' }]));
+  const fast = buildMockCoreImp({ id: 'elm', vmID: 'second' });
+  const broken = buildMockCoreImp({ id: 'pine', vmID: 'third' });
+  const all = [ctx.imp, fast, broken];
+  const listImps = mock(() => Promise.resolve(all));
 
   const loop = ctx.activity.createLoop({
     ...ctx.deps,
     listImps,
+    readImp: (id) => Promise.resolve(all.find((imp) => imp.id === id) ?? null),
     openGuest: mock(ctx.deps.openGuest)
       .mockImplementationOnce(async (imp) => {
         started.resolve();
@@ -223,9 +237,10 @@ test('it finishes other guests independently and waits for a slow one before the
     followers: [
       {
         name: 'reader',
-        follow: (imp: typeof ctx.imp, seen) => {
-          ctx.follow(imp, seen);
+        follow: (imp, seen) => {
           completed.resolve();
+
+          return ctx.follow(imp, seen);
         },
       },
     ],
@@ -252,16 +267,16 @@ test('it finishes other guests independently and waits for a slow one before the
 });
 
 test('it checks the VM after a repair still running when the guest replies', async () => {
-  const guest = { id: 'elm', vmId: 'first', state: 'running' };
+  const guest = buildMockCoreImp({ id: 'elm', vmID: 'first' });
   const answer = { tcpConnections: 1, sessions: [], inner: { up: true, restarts: 2 } };
   const ctx = setupTest(guest, answer);
   const active = Promise.withResolvers<void>();
   const waiting = Promise.withResolvers<void>();
-  const readCurrent = mock(() => Promise.resolve(guest));
+  const readImp = mock<LoopDeps['readImp']>(() => Promise.resolve(guest));
 
   const loop = ctx.activity.createLoop({
     ...ctx.deps,
-    readCurrent,
+    readImp,
     isBusy: () => !ctx.state.free,
     observe: () => ({ ...ctx.deps.observe(), findRepair: () => active.promise }),
     ask: () => {
@@ -280,7 +295,7 @@ test('it checks the VM after a repair still running when the guest replies', asy
 
   await Promise.race([waiting.promise, checking]);
 
-  const premature = ctx.activity.readLast(guest.id, guest.vmId);
+  const premature = ctx.activity.readLast(guest.id, 'first');
 
   ctx.state.free = true;
 
@@ -289,7 +304,7 @@ test('it checks the VM after a repair still running when the guest replies', asy
   await checking;
 
   expect(premature).toBeNull();
-  expect(readCurrent).toHaveBeenCalledWith(guest.id);
+  expect(readImp).toHaveBeenCalledWith(guest.id);
 
   expect(ctx.follow).toHaveBeenCalledWith(guest, {
     kind: 'answered',
@@ -300,11 +315,11 @@ test('it checks the VM after a repair still running when the guest replies', asy
 });
 
 test('it skips the result if the repair outlives the guest deadline', async () => {
-  const guest = { id: 'elm', vmId: 'first', state: 'running' };
+  const guest = buildMockCoreImp({ id: 'elm', vmID: 'first' });
   const answer = { tcpConnections: 1, sessions: [], inner: { up: true, restarts: 2 } };
   const ctx = setupTest(guest, answer);
   const active = Promise.withResolvers<void>();
-  const waitForRepair = mock(() => Promise.reject(new Error('expired')));
+  const waitForRepair = mock<LoopDeps['waitForRepair']>(() => Promise.reject(new Error('expired')));
   const clock = { nowMs: 1000 };
 
   const loop = ctx.activity.createLoop({
@@ -325,5 +340,5 @@ test('it skips the result if the repair outlives the guest deadline', async () =
 
   expect(waitForRepair).toHaveBeenCalledWith(active.promise, 150);
   expect(ctx.follow).toHaveBeenCalledWith(guest, { kind: 'skipped' });
-  expect(ctx.activity.readLast(guest.id, guest.vmId)).toBeNull();
+  expect(ctx.activity.readLast(guest.id, 'first')).toBeNull();
 });

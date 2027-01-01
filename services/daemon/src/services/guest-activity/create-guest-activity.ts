@@ -1,13 +1,9 @@
 import type { Activity } from '@impz/agent-protocol';
 import { toSettledResult } from '@zgeoff/std';
 import type { ApiPart } from '../../api/types';
-
-interface Guest {
-  readonly id: string;
-  readonly vmId: string | null;
-  readonly state: string;
-  readonly claim?: object | undefined;
-}
+import type { ImpID } from '../../core/tables/types';
+import type { OpenGuest } from '../../core/uses/types';
+import type { Imp } from '../../core/write-imp/imp';
 
 interface GuestReading {
   readonly tcpConnections: number;
@@ -30,41 +26,54 @@ type Seen =
   | { readonly kind: 'silent'; readonly cpuMs: number | null; readonly atMs: number }
   | { readonly kind: 'skipped' };
 
-interface ActivityDeps<T extends Guest, Dial> {
-  readonly now: () => number;
-  readonly listImps: () => Promise<readonly T[]>;
+// what one look found, and the imp as it was at the end of the look
+interface Look {
+  readonly imp: Imp;
+  readonly seen: Seen;
+}
 
-  // false for an imp whose guest is not this host's to look at
-  readonly isGuestExpected: (imp: T) => boolean;
+interface ActivityDeps {
+  readonly now: () => number;
+  readonly listImps: () => Promise<readonly Imp[]>;
+  readonly readImp: (id: ImpID) => Promise<Imp | null>;
+  readonly isGuestExpected: (claim: Imp['claim']) => boolean;
   readonly isBusy: (id: string) => boolean;
   readonly observe: (id: string) => {
     readonly isFree: () => boolean;
     readonly findRepair: () => Promise<void> | null;
     readonly end: () => void;
   };
-  readonly openGuest: (
-    imp: T,
-  ) => Promise<{ readonly imp: T; readonly dial: Dial | null; readonly isGone?: boolean }>;
-  readonly readCpuMs: (imp: T) => Promise<number | null>;
+
+  // Opens the guest without a count, a wake or a wait. The dial is null when somebody changes the
+  // imp, and when its VM is gone.
+  readonly openGuest: (imp: Imp) => Promise<{
+    readonly vmID: string | null;
+    readonly dial: OpenGuest['dial'] | null;
+    readonly isGone: boolean;
+  }>;
+
+  // the CPU time of the VM so far, which only grows
+  readonly readCPUMs: (vmID: string) => Promise<number | null>;
   readonly waitForRepair: (repair: Promise<void>, remainingMs: number) => Promise<void>;
-  readonly ask: (dial: Dial, deadlineMs: number) => Promise<GuestReading | null>;
-  readonly readCurrent: (id: string) => Promise<T | undefined>;
-  readonly repairImp: (id: string) => Promise<T | null>;
+  readonly ask: (dial: OpenGuest['dial'], deadlineMs: number) => Promise<GuestReading | null>;
+
+  // checks the imp against its VM, puts its row right, and answers the imp after that
+  readonly repairImp: (id: ImpID) => Promise<Imp | null>;
   readonly forget: (id: string) => void;
   readonly followers: readonly {
     readonly name: string;
-    readonly follow: (imp: T, seen: Seen) => void | Promise<void>;
+    readonly follow: (imp: Imp, seen: Seen) => void | Promise<void>;
   }[];
   readonly logError: (id: string, follower: string | null, error: unknown) => void;
 }
 
 export function createGuestActivity() {
-  const last = new Map<string, { vmId: string; reading: GuestReading }>();
+  const last = new Map<string, { vmID: string; reading: GuestReading }>();
 
-  const readLast = (id: string, vmId: string | null): GuestReading | null => {
+  const readLast = (id: string, vmID: string | null): GuestReading | null => {
     const answer = last.get(id);
 
-    return answer?.vmId === vmId ? answer.reading : null;
+    return answer?.vmID === vmID ? answer.reading : null;
   };
 
   const impFields: NonNullable<ApiPart['impFields']> = {
@@ -80,7 +89,7 @@ export function createGuestActivity() {
     last.delete(id);
   };
 
-  const createLoop = <T extends Guest, Dial>(deps: ActivityDeps<T, Dial>) => {
+  const createLoop = (deps: ActivityDeps) => {
     const running = new Map<string, string | null>();
 
     const discard = (id: string): void => {
@@ -91,30 +100,34 @@ export function createGuestActivity() {
       deps.forget(id);
     };
 
-    const isSkipped = (imp: T) => imp.claim !== undefined || deps.isBusy(imp.id);
+    const isSkipped = (imp: Imp) => imp.claim !== null || deps.isBusy(imp.id);
 
     const readSilence = async (
-      imp: T,
+      imp: Imp,
       cpuMs: number | null,
       atMs: number,
-    ): Promise<Seen | null> => {
+    ): Promise<Look | null> => {
       forget(imp.id);
 
       const current = await deps.repairImp(imp.id);
 
-      if (current?.state !== 'running' || current.vmId !== imp.vmId || current.vmId === null) {
+      if (current?.state !== 'running' || current.vmID !== imp.vmID || current.vmID === null) {
         return null;
       }
 
-      return isSkipped(current) ? { kind: 'skipped' } : { kind: 'silent', cpuMs, atMs };
+      return isSkipped(current)
+        ? { imp: current, seen: { kind: 'skipped' } }
+        : { imp: current, seen: { kind: 'silent', cpuMs, atMs } };
     };
 
-    const readGuest = async (imp: T): Promise<Seen | null> => {
+    const readGuest = async (imp: Imp): Promise<Look | null> => {
+      const skipped: Look = { imp, seen: { kind: 'skipped' } };
+
       if (isSkipped(imp)) {
-        return { kind: 'skipped' };
+        return skipped;
       }
 
-      if (imp.vmId === null) {
+      if (imp.vmID === null) {
         return readSilence(imp, null, deps.now());
       }
 
@@ -124,28 +137,26 @@ export function createGuestActivity() {
       try {
         const guest = await deps.openGuest(imp);
 
-        if (guest.imp.vmId !== imp.vmId || guest.imp.state !== 'running') {
+        if (guest.vmID !== imp.vmID) {
           return null;
         }
 
-        if (isSkipped(guest.imp) || !observation.isFree()) {
-          return { kind: 'skipped' };
+        if (interrupted()) {
+          return skipped;
         }
 
         if (guest.dial === null) {
-          return guest.isGone === true
-            ? await readSilence(imp, null, deps.now())
-            : { kind: 'skipped' };
+          return guest.isGone ? await readSilence(imp, null, deps.now()) : skipped;
         }
 
         const atMs = deps.now();
 
-        const sample = await toSettledResult(deps.readCpuMs(imp));
+        const sample = await toSettledResult(deps.readCPUMs(imp.vmID));
 
         const cpuMs = sample.status === 'fulfilled' ? sample.value : null;
 
         if (interrupted()) {
-          return { kind: 'skipped' };
+          return skipped;
         }
 
         const deadlineMs = deps.now() + 1000;
@@ -158,47 +169,47 @@ export function createGuestActivity() {
           const remainingMs = deadlineMs - deps.now();
 
           if (remainingMs <= 0) {
-            return { kind: 'skipped' };
+            return skipped;
           }
 
           const waited = await toSettledResult(deps.waitForRepair(repair, remainingMs));
 
           if (waited.status === 'rejected') {
-            return { kind: 'skipped' };
+            return skipped;
           }
         }
 
         if (interrupted()) {
-          return { kind: 'skipped' };
+          return skipped;
         }
 
         if (reading === null) {
           return await readSilence(imp, cpuMs, atMs);
         }
 
-        const current = await deps.readCurrent(imp.id);
+        const current = await deps.readImp(imp.id);
 
-        if (current?.state !== 'running' || current.vmId !== imp.vmId) {
+        if (current?.state !== 'running' || current.vmID !== imp.vmID) {
           return null;
         }
 
         if (!observation.isFree() || isSkipped(current)) {
-          return { kind: 'skipped' };
+          return { imp: current, seen: { kind: 'skipped' } };
         }
 
-        last.set(imp.id, { vmId: imp.vmId, reading });
+        last.set(imp.id, { vmID: imp.vmID, reading });
 
-        return { kind: 'answered', reading, cpuMs, atMs };
+        return { imp: current, seen: { kind: 'answered', reading, cpuMs, atMs } };
       } finally {
         observation.end();
       }
     };
 
-    const runGuest = async (imp: T): Promise<void> => {
+    const runGuest = async (imp: Imp): Promise<void> => {
       try {
-        const seen = await readGuest(imp);
+        const look = await readGuest(imp);
 
-        if (seen === null) {
+        if (look === null) {
           discard(imp.id);
 
           return;
@@ -206,7 +217,7 @@ export function createGuestActivity() {
 
         for (const follower of deps.followers) {
           try {
-            await follower.follow(imp, seen);
+            await follower.follow(look.imp, look.seen);
           } catch (error) {
             deps.logError(imp.id, follower.name, error);
           }
@@ -217,20 +228,20 @@ export function createGuestActivity() {
     };
 
     const runPass = async () => {
-      const rows = await deps.listImps();
+      const all = await deps.listImps();
 
-      const imps = rows.filter((imp) => imp.state === 'running' && deps.isGuestExpected(imp));
+      const imps = all.filter((imp) => imp.state === 'running' && deps.isGuestExpected(imp.claim));
 
-      const current = new Map(imps.map((imp) => [imp.id, imp.vmId]));
+      const current = new Map<string, string | null>(imps.map((imp) => [imp.id, imp.vmID]));
 
-      for (const [id, vmId] of running) {
-        if (current.get(id) !== vmId) {
+      for (const [id, vmID] of running) {
+        if (current.get(id) !== vmID) {
           discard(id);
         }
       }
 
       for (const imp of imps) {
-        running.set(imp.id, imp.vmId);
+        running.set(imp.id, imp.vmID);
       }
 
       await Promise.all(imps.map((imp) => runGuest(imp)));

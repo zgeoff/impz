@@ -1588,7 +1588,7 @@ test('it resumes a paused guest once its peer releases RAM without another impd 
 
   invariant(watchdog);
 
-  watchdog.follow(trial.running, { kind: 'silent' });
+  watchdog.follow({ ...trial.running, vmID: trial.running.vmId }, { kind: 'silent' });
 
   await ctx.tickers.fire('governor');
   await ctx.tickers.fire('idle');

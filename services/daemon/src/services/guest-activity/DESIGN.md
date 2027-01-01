@@ -7,7 +7,7 @@ neither activity nor request time.
 ```mermaid
 flowchart LR
   guest[Guest agent] --> activity[Guest activity]
-  host[Host CPU counter] --> activity
+  cpu[CPU time of the VM, from the core] --> activity
   activity -->|1| sessions[Session recorder]
   activity -->|2| watchdog[Watchdog]
   activity -->|3| idle[Idle check]
@@ -48,12 +48,11 @@ request and the parallel ping.
 
 ## Done when
 
-A ticked line names the test that proves it, with a path that starts in `services/daemon/src/`. An
-open line has its test title from the original guest activity design in `cb1f1879`. When a check
-produces a result, the service gives the same result to each follower in order. The pass covers
-visible, running imps. If a turn or claim blocks access to an imp in the pass, the service reports
-`skipped`. After a failed reading, the service asks the core to check and repair the row through
-`repairImp`. The service sends no result for a dead VM.
+Each line names the test that proves it, with a path that starts in `services/daemon/src/`. When a
+check produces a result, the service gives the same result to each follower in order. The pass
+covers visible, running imps. If a turn or claim blocks access to an imp in the pass, the service
+reports `skipped`. After a failed reading, the service asks the core to check and repair the row
+through `repairImp`. The service sends no result for a dead VM.
 
 - [x] Every follower gets one answer, in the order of the list:
       `it shares one answer in order and names the follower that threw` in
@@ -61,7 +60,9 @@ visible, running imps. If a turn or claim blocks access to an imp in the pass, t
 - [x] A follower is told that a guest is silent, and gets no reading:
       `it clears the last answer on silence and gives followers no reading` in
       `services/guest-activity/create-guest-activity.test.ts`
-- [ ] "it says skipped for an imp that somebody holds, and for a claimed one"
+- [x] The answer is `skipped` for an imp that somebody holds, and for a claimed one:
+      `it skips a busy imp and a claimed builder without asking either` in
+      `services/guest-activity/create-guest-activity.test.ts`
 - [x] The answer is `skipped` when a turn began while the guest was asked:
       `it skips a reading when a turn starts during the request (answered: $answered)` in
       `services/guest-activity/create-guest-activity.test.ts`
@@ -71,15 +72,19 @@ visible, running imps. If a turn or claim blocks access to an imp in the pass, t
 - [x] The next follower runs when one throws, and the one that threw is named:
       `it shares one answer in order and names the follower that threw` in
       `services/guest-activity/create-guest-activity.test.ts`
-- [x] The other imps are looked at when the look at one throws:
+- [x] The other imps are checked when the check of one throws:
       `it finishes other guests independently and waits for a slow one before the next pass` in
       `services/guest-activity/create-guest-activity.test.ts`
-- [ ] "it changes no activity time and opens no use"
-- [ ] "it gives no last answer from before a sleep"
-- [ ] "the feature list puts idle sleep last among the followers"
+- [x] A check changes no activity time and opens no use:
+      `it asks for activity and inner status together without opening a use or changing timestamps`
+      in `impd/create-activity-loop.test.ts`
+- [x] No last answer stays from before a sleep:
+      `it shows no inner container from before a sleep once the imp wakes` in
+      `impd/create-activity-loop.test.ts`
+- [x] Idle sleep comes last among the followers:
+      `it clears watchdog silence and saves newly seen sessions before idle sleep` in
+      `features/sessions/create-sessions.test.ts`
 
 The loop can report `answered` after an overlapping repair that leaves the same VM running. That
-case remains open under the turn criterion. The activity loop in
-[`create-activity-loop.ts`](../../impd/create-activity-loop.ts) currently puts idle sleep last. See
-the [remaining migration work](../../../../../docs/design/services/guest-activity.md#remaining-work)
-for the common claim checks and feature-list wiring.
+case is still open under the line about a turn that began while the guest was asked.
+[`create-activity-loop.ts`](../../impd/create-activity-loop.ts) lists the followers in order.

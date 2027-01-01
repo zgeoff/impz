@@ -2,11 +2,10 @@ import type { Hold } from '../../core/files/types';
 import type { Refused } from '../../core/tables/refused';
 import type { FilesID, Log } from '../../core/tables/types';
 
-// the record that guest activity hands to those who follow it
 export interface WatchedImp {
   readonly id: string;
   readonly name: string;
-  readonly vmId: string | null;
+  readonly vmID: string | null;
 }
 
 interface KeptFiles {

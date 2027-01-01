@@ -215,7 +215,7 @@ pass before the release, and who decides, in the tracking issue that [the plan](
 ### 5. Reads that change nothing
 
 - **Builds:** [`repairImp`](./core/holding-an-imp.md) and the
-  [guest activity service](./services/guest-activity.md).
+  [guest activity service](../../services/daemon/src/services/guest-activity/DESIGN.md).
 - **Deletes:** the repair inside `findImp` and `listImps`, and the side effects of the idle check. A
   read of one imp through the API calls `repairImp` first. A list and a snapshot of events never do.
 - **You notice:** when a VM dies, a list shows it up to one pass of the repair later.

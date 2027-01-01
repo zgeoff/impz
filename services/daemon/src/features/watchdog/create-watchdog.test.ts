@@ -12,7 +12,7 @@ import type { HeldImp } from './types';
 type Deps = Parameters<typeof createWatchdog>[0];
 
 function setupTest(settings: WatchdogSettings) {
-  const imp = { id: toTagged<ImpID>('cedar-id'), name: 'cedar', vmId: 'first' };
+  const imp = { id: toTagged<ImpID>('cedar-id'), name: 'cedar', vmID: 'first' };
   const clock = { nowMs: 0 };
   const recorder = createLogRecorder();
   const probeAgent = mock<Deps['probeAgent']>(() => Promise.resolve(false));
@@ -251,7 +251,7 @@ test('it leaves alone a VM that replaced the silent one', async () => {
   const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: 'restart' });
 
   ctx.tryWithRunning.mockImplementation((_id, work) =>
-    work({ ...ctx.imp, vmId: 'second', capture: ctx.capture, restart: ctx.restart }),
+    work({ ...ctx.imp, vmID: 'second', capture: ctx.capture, restart: ctx.restart }),
   );
 
   await ctx.followSilenceAt(0);

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { isGuestExpected } from './is-guest-expected';
 
 test('it expects a guest of an imp that nobody claims', () => {
-  expect(isGuestExpected(undefined)).toBeTrue();
+  expect(isGuestExpected(null)).toBeTrue();
 });
 
 test.each([

@@ -483,7 +483,7 @@ async function startImpdParts(
 
   await lifecycle.runPhase('open', runtime.parts);
 
-  const idle = createActivityLoop({ db, imps, host, now }, parts);
+  const idle = createActivityLoop({ imps, now }, parts);
 
   secrets.startRefreshes();
   parts.https?.start();
