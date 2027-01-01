@@ -591,18 +591,10 @@
             "services/daemon/src/services/network-policy/{build-allow-rules,create-reach-policy,refused-ranges4,resolve-tunnel-target}.ts"
           ],
           "daemon-program-adapters": [
-            "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
-            "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/vm/agent-client/{build-agent-outdated-error,exec-stream,types}.ts",
-            "services/daemon/src/vm/sleep/require-feature.ts",
-            "services/daemon/src/vm/storage/build-imp-paths.ts",
-            "services/daemon/src/core/drivers/vm/types.ts"
+            "services/daemon/src/core/drivers/vm/system-agent-path.ts"
           ],
-          "daemon-program-type-sources": [
-            "services/daemon/src/platform/db/**",
-            "services/daemon/src/vm/agent-client/**",
-            "services/daemon/src/vm/storage/**"
-          ],
+          "daemon-program-type-sources": ["services/daemon/src/vm/agent-client/**"],
           "daemon-sessions": ["services/daemon/src/features/sessions/**"],
           "daemon-session-logs": ["services/daemon/src/drivers/session-logs/**"],
           "daemon-session-log-port": [
@@ -1794,7 +1786,8 @@
               "services/daemon/src/test-utils/network/{create-test-broker-core,start-stub-broker-tls-upstream.test}.ts",
               "services/daemon/src/test-utils/platform/build-mock-new-audit-entry.ts",
               "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-impd-tables,create-parts,open-standalone-secret-tables}.ts",
-              "services/daemon/src/impd/programs/{add-broker-set-up,types,wire-program-opener}.ts",
+              "services/daemon/src/impd/create-program-access.ts",
+              "services/daemon/src/impd/programs/{add-broker-set-up,types,with-program-overrides}.ts",
               "services/daemon/src/drivers/session-logs/**",
               "services/daemon/src/impd/create-impd-imps.ts",
               "services/daemon/src/impd/generated-parts/part-migrations.ts",

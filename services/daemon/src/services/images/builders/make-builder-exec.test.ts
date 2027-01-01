@@ -148,7 +148,7 @@ test('it lets a builder exec and a plain exec each wait 9 s for its agent to ans
     buildSeedClaim(helper.id, helper.name, 'builder').token,
   );
 
-  const plain = ctx.imps.openExec('dev', { argv: ['true'], tty: false }, undefined);
+  const plain = ctx.imps.openExec('dev', { argv: ['true'], tty: false });
   const settled = Promise.allSettled([builder, plain]);
 
   const held = await Promise.all(vsocks.map((vsock) => vsock.connected));

@@ -12,18 +12,19 @@ import invariant from 'tiny-invariant';
 import { buildVmId } from '../../core/drivers/vm/vm-handle';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { buildRefused, isRefused } from '../../core/tables/refused';
-import type { CheckedTarget } from '../../core/write-imp/ask';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
+import type { Imp } from '../../core/write-imp/imp';
+import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildStubAgentExecStream } from '../../test-utils/vm/build-stub-agent-exec-stream';
+import { buildStubDial } from '../../test-utils/vm/build-stub-dial';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startHoldingVsock } from '../../test-utils/vm/start-holding-vsock';
-import type { ConnectedExecStream } from '../../vm/agent-client/exec-stream';
 import { createPrograms } from './create-programs';
-import type { ExecBackend } from './types';
+import type { ProgramGuests } from './types';
+
+type ProgramOpens = Awaited<ReturnType<typeof startTestImpd>>['imps'];
 
 async function setupTest(options: Pick<TestImpdOptions, 'installBundle'> = {}) {
   const stack = new AsyncDisposableStack();
@@ -38,12 +39,12 @@ async function setupTest(options: Pick<TestImpdOptions, 'installBundle'> = {}) {
 test.each([
   [
     'exec with required setup',
-    (imps: ExecBackend) =>
+    (imps: ProgramOpens) =>
       imps.openExec('reed', { argv: ['true'], tty: false, require: ['broker'] }),
   ],
   [
     'attach without wake',
-    (imps: ExecBackend) => imps.openAttach('reed', { session: 'main', wake: false }),
+    (imps: ProgramOpens) => imps.openAttach('reed', { session: 'main', wake: false }),
   ],
 ] as const)('it refuses %s through Programs while a claim holds the imp', async (_label, open) => {
   const ctx = await setupTest();
@@ -96,19 +97,7 @@ test('it answers NOT_FOUND for an imp that is hidden between the open of its gue
   const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
   const gate = Promise.withResolvers<void>();
   const turn = ctx.imps.withImpId(imp.id, () => gate.promise);
-
-  const target: CheckedTarget = {
-    kind: 'name',
-    name: 'reed',
-    by: () => Promise.resolve(null),
-  };
-
-  const opening = ctx.imps.openExec(
-    'reed',
-    { argv: ['true'], tty: false, require: ['broker'] },
-    undefined,
-    target,
-  );
+  const opening = ctx.imps.openExec('reed', { argv: ['true'], tty: false, require: ['broker'] });
 
   await waitFor(() => {
     expect(ctx.imps.countTurnQueue(imp.id)).toBe(2);
@@ -220,11 +209,11 @@ test('it closes an open exec when its caller disconnects', async () => {
 
   const controller = new AbortController();
 
-  const stream = await ctx.imps.openExec(imp.name, { argv: ['true'], tty: false }, undefined, {
-    kind: 'name',
-    name: imp.name,
-    signal: controller.signal,
-  });
+  const stream = await ctx.imps.openExec(
+    imp.name,
+    { argv: ['true'], tty: false },
+    { signal: controller.signal },
+  );
 
   onTestFinished(stream.close);
 
@@ -576,14 +565,13 @@ test.each([
   { first: 'the caller leaves before the program ends', way: 'left', stream: 'ended' },
   { first: 'the caller leaves before its stream fails', way: 'left', stream: 'failed' },
 ] as const)('it lets a use go once when $first and every other end follows', async (row) => {
-  const programs = createPrograms<ImpRecord, ConnectedExecStream>({
-    readCurrent: () => Promise.resolve(undefined),
+  const imp = buildMockCoreImp({ vmID: 'vm-one' });
+
+  const programs = createPrograms({
+    readImp: () => Promise.resolve(imp),
     logFailure: () => {},
-    refuseOpenTimeout: () => new Error('timed out'),
     withSession: (_key, run) => run(),
   });
-
-  const imp = buildMockImpRecord();
 
   const caller = new AbortController();
 
@@ -591,18 +579,27 @@ test.each([
   const endUse = mock<() => void>(() => {});
 
   const opened = await programs.openProgram({
-    target: {
-      openGuest: () => Promise.resolve({ imp, end: endUse }),
-      withGuest: (guest, run) => run(guest),
+    guests: {
+      openGuest: (ask) =>
+        Promise.resolve({
+          id: ask.id,
+          vmID: 'vm-one',
+          dial: buildStubDial('reachable'),
+          wokeMs: null,
+          end: endUse,
+        }),
+      withImp: (_ask, work) => work('vm-one'),
     },
+    ask: { id: imp.id, by: 'impd', signal: caller.signal },
     kind: 'attach',
     session: undefined,
     wakes: true,
     setUp: 'skip',
-    signal: caller.signal,
     env: [],
     open: () => Promise.resolve({ ...buildStubAgentExecStream().stream, ended: program.promise }),
   });
+
+  invariant(!isRefused(opened));
 
   const ends = {
     ended: program.resolve,
@@ -632,45 +629,64 @@ test.each([
 });
 
 test('it tells of a new session with the guest that runs it when an earlier guest stopped', async () => {
-  const programs = createPrograms<ImpRecord, ConnectedExecStream>({
-    readCurrent: () => Promise.resolve(second),
+  const first = buildMockCoreImp({ vmID: 'vm-first' });
+  const second = buildMockCoreImp({ vmID: 'vm-second' });
+  const readImp = mock<() => Promise<Imp | null>>(() => Promise.resolve(second));
+
+  readImp.mockResolvedValueOnce(first);
+
+  const programs = createPrograms({
+    readImp,
     logFailure: () => {},
-    refuseOpenTimeout: () => new Error('timed out'),
     withSession: (_key, run) => run(),
   });
-
-  const first = buildMockImpRecord({ state: 'running', vmId: 'vm-first' });
-  const second = { ...first, vmId: 'vm-second' };
 
   programs.addSetUp({
     refusal: 'BROKER_NOT_READY',
     whenNone: 'the imp gets no set-up',
-    prepare: (guest) => Promise.resolve({ vmId: guest.vmId ?? 'none', env: [] }),
+    prepare: (guest) => Promise.resolve({ vmId: guest.vmID, env: [] }),
     startTimer: () => () => {},
   });
 
   const guests: Record<'opened' | 'told', (string | null)[]> = { opened: [], told: [] };
 
-  programs.onSessionOpened((guest) => {
-    guests.told.push(guest.vmId);
+  programs.onSessionOpened((imp) => {
+    guests.told.push(imp.vmID);
+  });
+
+  const openGuest = mock<ProgramGuests['openGuest']>((ask) =>
+    Promise.resolve({
+      id: ask.id,
+      vmID: 'vm-second',
+      dial: buildStubDial('reachable'),
+      wokeMs: null,
+      end: () => {},
+    }),
+  );
+
+  openGuest.mockResolvedValueOnce({
+    id: first.id,
+    vmID: 'vm-first',
+    dial: buildStubDial('reachable'),
+    wokeMs: null,
+    end: () => {},
   });
 
   await programs.openProgram({
-    target: {
-      openGuest: (previous) =>
-        Promise.resolve({ imp: previous === undefined ? first : second, end: () => {} }),
+    guests: {
+      openGuest,
 
       // the first guest stopped between its use and the turn
-      withGuest: (_guest, run) => run(second),
+      withImp: (_ask, work) => work('vm-second'),
     },
+    ask: { id: first.id, by: 'impd', signal: new AbortController().signal },
     kind: 'session',
     session: 'main',
     wakes: true,
     setUp: 'required',
-    signal: undefined,
     env: [],
     open: (guest) => {
-      guests.opened.push(guest.vmId);
+      guests.opened.push(guest.vmID);
 
       return Promise.resolve({
         ...buildStubAgentExecStream().stream,
@@ -685,14 +701,14 @@ test('it tells of a new session with the guest that runs it when an earlier gues
 });
 
 test('it tells of a new session before it writes the record, which may fail', async () => {
-  const programs = createPrograms<ImpRecord, ConnectedExecStream>({
-    readCurrent: () => Promise.resolve(undefined),
+  const imp = buildMockCoreImp({ vmID: 'vm-one' });
+
+  const programs = createPrograms({
+    readImp: () => Promise.resolve(imp),
     logFailure: () => {},
-    refuseOpenTimeout: () => new Error('timed out'),
     withSession: (_key, run) => run(),
   });
 
-  const imp = buildMockImpRecord();
   const steps: string[] = [];
 
   const writeRecord = () => {
@@ -704,24 +720,31 @@ test('it tells of a new session before it writes the record, which may fail', as
   programs.addSetUp({
     refusal: 'BROKER_NOT_READY',
     whenNone: 'the imp gets no set-up',
-    prepare: (guest) => Promise.resolve({ vmId: guest.vmId ?? 'none', env: [] }),
+    prepare: (guest) => Promise.resolve({ vmId: guest.vmID, env: [] }),
     startTimer: () => () => {},
   });
 
-  programs.onSessionOpened((guest) => {
-    steps.push(`told of ${guest.name}`);
+  programs.onSessionOpened((told) => {
+    steps.push(`told of ${told.name}`);
   });
 
   const opening = programs.openProgram({
-    target: {
-      openGuest: () => Promise.resolve({ imp, end: () => {} }),
-      withGuest: (guest, run) => run(guest),
+    guests: {
+      openGuest: (ask) =>
+        Promise.resolve({
+          id: ask.id,
+          vmID: 'vm-one',
+          dial: buildStubDial('reachable'),
+          wokeMs: null,
+          end: () => {},
+        }),
+      withImp: (_ask, work) => work('vm-one'),
     },
+    ask: { id: imp.id, by: 'impd', signal: new AbortController().signal },
     kind: 'session',
     session: 'main',
     wakes: true,
     setUp: 'optional',
-    signal: undefined,
     env: [],
     beforeStart: () => Promise.resolve(writeRecord),
     open: () =>
@@ -832,8 +855,7 @@ test('#openExec never sends the start frame when the caller leaves during broker
   const opening = ctx.imps.openExec(
     imp.name,
     { argv: ['true'], tty: false, require: ['broker'] },
-    undefined,
-    { kind: 'name', name: imp.name, signal: controller.signal },
+    { signal: controller.signal },
   );
 
   await reached.promise;
@@ -950,8 +972,7 @@ test('it shares one required open deadline between the guest dial and STARTED', 
   const opening = ctx.imps.openExec(
     imp.name,
     { argv: ['true'], tty: false, require: ['broker'] },
-    undefined,
-    { kind: 'name', name: imp.name, signal: controller.signal },
+    { signal: controller.signal },
   );
 
   await installing.promise;

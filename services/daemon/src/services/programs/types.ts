@@ -1,10 +1,9 @@
 import type { SessionInfo } from '@impz/agent-protocol';
-import type { AgentDial } from '../../core/drivers/vm/types';
 import type { Refused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
-import type { Check, CheckedTarget } from '../../core/write-imp/ask';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import type { OpenGuest, UseRequest } from '../../core/uses/types';
+import type { Ask, Check } from '../../core/write-imp/ask';
+import type { Imp } from '../../core/write-imp/imp';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import type {
   AgentAttachRequest,
@@ -14,22 +13,24 @@ import type {
   ExecStream,
 } from '../../vm/agent-client/exec-stream';
 import type { AgentStreamStart, CheckedAttach, StreamGuest } from '../../vm/agent-client/types';
-import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 
 export type ProgramEvent = ExecEvent;
 
-export interface ProgramRuntime {
-  readonly openGuest: (
-    target: Readonly<ImpTarget>,
-    options: Readonly<{ countAs: 'exec'; mode: 'wake' | 'wait'; signal?: AbortSignal }>,
-  ) => Promise<{ readonly imp: ImpRecord; readonly end: () => void }>;
+// how the service reaches the guests of imps on one caller's word
+export interface ProgramGuests {
+  readonly openGuest: (ask: Ask, how: UseRequest) => Promise<OpenGuest | Refused>;
+
+  // Runs the work while nobody else changes the imp. The work gets the VM that the imp runs then,
+  // and null when it runs none.
   readonly withImp: <Result>(
-    target: ImpTarget,
-    work: (imp: ImpRecord) => Promise<Result>,
-    options: Readonly<{ signal?: AbortSignal }>,
-  ) => Promise<Result>;
-  readonly dial: (imp: ImpRecord) => AgentDial;
-  readonly findPaths: (id: string) => ImpPaths;
+    ask: Ask,
+    work: (vmID: string | null) => Promise<Result>,
+  ) => Promise<Result | Refused>;
+}
+
+// the guest that a program runs in, and its imp as it was when the guest was open
+export interface ProgramGuest extends Pick<OpenGuest, 'vmID' | 'dial'> {
+  readonly imp: Imp;
 }
 
 // what a program gets from the set-up, and the VM that was set up
@@ -38,38 +39,28 @@ export interface GuestSetUp {
   readonly env: readonly string[];
 }
 
-interface ProgramUse<Imp> {
-  readonly imp: Imp;
-  readonly end: () => void;
-}
-
-export interface ProgramRequest<Imp, Stream> {
-  readonly target: {
-    readonly openGuest: (
-      previous: Imp | undefined,
-      mode: 'wake' | 'wait',
-    ) => Promise<ProgramUse<Imp>>;
-    readonly withGuest: <Result>(
-      guest: Imp,
-      run: (held: Imp) => Promise<Result>,
-    ) => Promise<Result>;
-  };
+export interface ProgramRequest {
+  readonly guests: ProgramGuests;
+  readonly ask: Ask & { readonly signal: AbortSignal };
   readonly kind: 'program' | 'session' | 'attach';
   readonly session: string | undefined;
   readonly wakes: boolean;
   readonly setUp: 'skip' | 'optional' | 'required';
-  readonly signal: AbortSignal | undefined;
   readonly env: readonly string[];
-  readonly checkGuest?: (guest: Imp) => void;
+  readonly checkGuest?: (guest: ProgramGuest) => Refused | null;
   readonly open: (
-    guest: Imp,
+    guest: ProgramGuest,
     env: readonly string[],
-    signal: AbortSignal | undefined,
-  ) => Promise<Stream>;
+    signal: AbortSignal,
+  ) => Promise<ConnectedExecStream | Refused>;
+
+  // runs before the start, and answers with what runs after it
   readonly beforeStart?: (
-    guest: Imp,
-    signal: AbortSignal | undefined,
-  ) => Promise<(stream: Stream, signal: AbortSignal | undefined) => Promise<void>>;
+    guest: ProgramGuest,
+    signal: AbortSignal,
+  ) => Promise<
+    ((stream: ConnectedExecStream, signal: AbortSignal) => Promise<Refused | null>) | Refused
+  >;
 }
 
 export type ProgramStart =
@@ -114,32 +105,10 @@ export type AgentStart = Exclude<ProgramStart, { readonly kind: 'sftp' }> & {
   readonly feature?: AgentFeature | undefined;
 };
 
-interface GuestProgram {
-  readonly target: CheckedTarget;
-  readonly start: AgentStart;
-  readonly wakes: boolean;
-  readonly needsSetUp: boolean;
-}
-
-interface OpenedExec extends ExecStream {
-  readonly impId: string;
-  readonly name: string;
-}
-
-export type OpenGuestProgram = (request: GuestProgram) => Promise<OpenedExec>;
-
+// what a test runs in place of the programs of a guest
 export interface ExecBackend {
-  readonly openExec: (
-    name: string,
-    request: AgentExecRequest,
-    feature?: AgentFeature,
-    target?: Readonly<ImpTarget>,
-  ) => Promise<OpenedExec>;
-  readonly openAttach: (
-    name: string,
-    request: AgentAttachRequest,
-    target?: Readonly<ImpTarget>,
-  ) => Promise<OpenedExec>;
+  readonly openExec: (id: ImpID, request: AgentExecRequest) => Promise<ExecStream>;
+  readonly openAttach: (id: ImpID, request: AgentAttachRequest) => Promise<ExecStream>;
 }
 
 interface PreparedSession {
@@ -157,26 +126,34 @@ export interface PreparedSessions {
   readonly write: (impID: string, session: PreparedSession) => Promise<Refused | null>;
 }
 
+export interface SessionCheckDeps {
+  readonly preparedSessions: PreparedSessions;
+  readonly buildSetUpRefusal: (message: string) => Refused;
+}
+
 interface SessionsRead {
   readonly op: 'exec' | 'session.attach';
-  readonly signal: AbortSignal | undefined;
+  readonly signal: AbortSignal;
 }
 
 export interface ProgramDrivers {
   readonly openStream: (
     guest: StreamGuest,
     start: AgentStreamStart,
-    signal: AbortSignal | undefined,
-  ) => Promise<ConnectedExecStream>;
+    signal: AbortSignal,
+  ) => Promise<ConnectedExecStream | Refused>;
 
   // null when the guest runs another run of the session by then
   readonly openCheckedAttach: (
     guest: StreamGuest,
     attach: CheckedAttach,
-    signal: AbortSignal | undefined,
-  ) => Promise<ConnectedExecStream | null>;
+    signal: AbortSignal,
+  ) => Promise<ConnectedExecStream | Refused | null>;
   readonly readSessions: (
     guest: StreamGuest,
     read: SessionsRead,
-  ) => Promise<readonly SessionInfo[]>;
+  ) => Promise<readonly SessionInfo[] | Refused>;
+
+  // the refusal of an agent that is too old for what a program needs
+  readonly checkFeature: (id: ImpID, feature: AgentFeature) => Refused | null;
 }

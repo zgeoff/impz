@@ -1,23 +1,33 @@
-import { formatImpTarget } from '../../platform/db/read-imp-by-target';
-import type { ExecBackend, OpenGuestProgram } from '../../services/programs/types';
+import { withRefusal } from '../../core/fits/with-refusal';
+import { isRefused } from '../../core/tables/refused';
+import { toAgentStart } from '../../services/programs/to-agent-start';
+import type { ExecBackend, OpenProgram } from '../../services/programs/types';
+import { toAgentRefusal } from '../to-agent-refusal';
 
 export function withProgramOverrides(
-  open: OpenGuestProgram,
+  open: OpenProgram,
   agent: Partial<ExecBackend> | undefined,
-): OpenGuestProgram {
+): OpenProgram {
   if (agent === undefined) {
     return open;
   }
 
-  return (opening) => {
-    const start = opening.start;
-    const target = opening.target;
-    const name = formatImpTarget(target);
+  return async (id, by, opening) => {
+    const start = toAgentStart(opening.start);
 
-    if (start.kind === 'attach') {
-      return agent.openAttach?.(name, start.request, target) ?? open(opening);
+    const stream = await withRefusal(async () => {
+      const opened =
+        start.kind === 'attach'
+          ? await agent.openAttach?.(id, start.request)
+          : await agent.openExec?.(id, start.request);
+
+      return opened;
+    }, toAgentRefusal);
+
+    if (stream === undefined) {
+      return open(id, by, opening);
     }
 
-    return agent.openExec?.(name, start.request, start.feature, target) ?? open(opening);
+    return isRefused(stream) ? stream : { ...stream, impID: id, name: id };
   };
 }

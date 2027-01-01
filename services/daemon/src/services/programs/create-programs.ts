@@ -1,25 +1,14 @@
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { isRefused } from '../../core/tables/refused';
+import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
-import { ImpdError } from '../../platform/errors/impd-error';
+import type { ImpID } from '../../core/tables/types';
+import type { Imp } from '../../core/write-imp/imp';
+import type { ConnectedExecStream } from '../../vm/agent-client/exec-stream';
 import { mergeEnv, parseEnvKey } from './merge-env';
-import type { GuestSetUp, ProgramRequest } from './types';
+import type { GuestSetUp, ProgramGuest, ProgramRequest } from './types';
 
-interface Guest {
-  readonly id: string;
-  readonly vmId: string | null;
-  readonly state: string;
-}
-
-interface ProgramStream {
-  readonly created: boolean;
-  readonly session: string | null;
-  readonly ended: Promise<void>;
-  readonly close: () => void;
-}
-
-interface SetUp<Imp> {
+interface SetUp {
   // the code of every refusal of a program that needs the set-up and can't have it
   readonly refusal: string;
 
@@ -29,35 +18,34 @@ interface SetUp<Imp> {
   // null for an imp that gets none. A program that can do without starts after a refusal, so the one
   // that refuses logs why.
   readonly prepare: (
-    guest: Imp,
-    signal: AbortSignal | undefined,
+    guest: ProgramGuest,
+    signal: AbortSignal,
   ) => Promise<GuestSetUp | Refused | null>;
   readonly startTimer: (fire: () => void, durationMs: number) => () => void;
 }
 
-interface ProgramDeps<Imp> {
-  readonly readCurrent: (id: string) => Promise<Guest | undefined>;
-  readonly logFailure: (guest: Imp, stage: 'set-up' | 'session listener', error: unknown) => void;
-  readonly refuseOpenTimeout: (guest: Imp, durationMs: number) => Error;
+interface ProgramDeps {
+  readonly readImp: (id: ImpID) => Promise<Imp | null>;
+  readonly logFailure: (imp: Imp, stage: 'set-up' | 'session listener', error: unknown) => void;
   readonly withSession: <Result>(
     key: string,
     run: () => Promise<Result>,
-    signal: AbortSignal | undefined,
+    signal: AbortSignal,
   ) => Promise<Result>;
 }
+
+type SessionListener = (imp: Imp, stream: ConnectedExecStream) => void;
 
 const SET_UP_TIMEOUT_MS = 10_000;
 const OPEN_TIMEOUT_MS = 10_000;
 const REBOOTED = 'the imp booted again after the set-up of its guest; run the command again';
 
-export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
-  deps: ProgramDeps<Imp>,
-) {
-  let setUp: SetUp<Imp> | undefined;
+export function createPrograms(deps: ProgramDeps) {
+  let setUp: SetUp | undefined;
   let hasOpened = false;
-  const listeners: ((guest: Imp, stream: Stream) => void)[] = [];
+  const listeners: SessionListener[] = [];
 
-  const addSetUp = (prepared: SetUp<Imp>): void => {
+  const addSetUp = (prepared: SetUp): void => {
     invariant(
       setUp === undefined && !hasOpened,
       'Program set-up must be registered once before use',
@@ -66,127 +54,139 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
     setUp = prepared;
   };
 
-  const getSetUp = (): SetUp<Imp> => {
+  const getSetUp = (): SetUp => {
     invariant(setUp, 'Program set-up was not registered');
 
     return setUp;
   };
 
-  const buildSetUpError = (message: string): Error =>
-    new ImpdError(getSetUp().refusal, { message });
+  const buildSetUpRefusal = (message: string): Refused => buildRefused(getSetUp().refusal, message);
 
-  const onSessionOpened = (listener: (guest: Imp, stream: Stream) => void): void => {
+  const onSessionOpened = (listener: SessionListener): void => {
     invariant(!hasOpened, 'Session listeners must be registered before use');
 
     listeners.push(listener);
   };
 
-  const tellSessionOpened = (guest: Imp, stream: Stream): void => {
+  const tellSessionOpened = (imp: Imp, stream: ConnectedExecStream): void => {
     if (!stream.created || stream.session === null) {
       return;
     }
 
     for (const listener of listeners) {
       try {
-        listener(guest, stream);
+        listener(imp, stream);
       } catch (error) {
-        deps.logFailure(guest, 'session listener', error);
+        deps.logFailure(imp, 'session listener', error);
       }
     }
   };
 
-  const prepareEnv = async (guest: Imp, request: ProgramRequest<Imp, Stream>) => {
-    if (request.kind === 'attach' || request.setUp === 'skip') {
-      return request.env;
-    }
-
+  const prepareRequired = async (
+    guest: ProgramGuest,
+    request: ProgramRequest,
+  ): Promise<readonly string[] | Refused> => {
     const setup = getSetUp();
 
-    if (request.setUp === 'required') {
-      const prepared = await runWithDeadline(
-        {
-          caller: request.signal,
-          startTimer: setup.startTimer,
-          durationMs: SET_UP_TIMEOUT_MS,
-          refuse: (durationMs) =>
-            buildSetUpError(
-              `the set-up of the guest did not finish within ${String(durationMs)} ms; run the command again`,
-            ),
-        },
-        (signal) => setup.prepare(guest, signal),
-      );
+    const prepared = await runWithDeadline(
+      {
+        caller: request.ask.signal,
+        startTimer: setup.startTimer,
+        durationMs: SET_UP_TIMEOUT_MS,
+        refusal: buildSetUpRefusal(
+          `the set-up of the guest did not finish within ${String(SET_UP_TIMEOUT_MS)} ms; run the command again`,
+        ),
+      },
+      (signal) => setup.prepare(guest, signal),
+    );
 
-      if (prepared === null) {
-        throw buildSetUpError(setup.whenNone);
-      }
-
-      if (isRefused(prepared)) {
-        throw new ImpdError(prepared.code, { message: prepared.message, data: prepared.data });
-      }
-
-      if (prepared.vmId !== guest.vmId) {
-        throw buildSetUpError(REBOOTED);
-      }
-
-      const merged = mergeEnv(prepared.env, request.env);
-      const replaced = prepared.env.find((entry) => !merged.includes(entry));
-
-      if (replaced !== undefined) {
-        throw buildSetUpError(
-          `your variable ${parseEnvKey(replaced)} replaces one that the set-up gives; leave it out`,
-        );
-      }
-
-      return merged;
+    if (isRefused(prepared)) {
+      return prepared;
     }
 
+    if (prepared === null) {
+      return buildSetUpRefusal(setup.whenNone);
+    }
+
+    if (prepared.vmId !== guest.vmID) {
+      return buildSetUpRefusal(REBOOTED);
+    }
+
+    const merged = mergeEnv(prepared.env, request.env);
+    const replaced = prepared.env.find((entry) => !merged.includes(entry));
+
+    return replaced === undefined
+      ? merged
+      : buildSetUpRefusal(
+          `your variable ${parseEnvKey(replaced)} replaces one that the set-up gives; leave it out`,
+        );
+  };
+
+  const prepareOptional = async (
+    guest: ProgramGuest,
+    request: ProgramRequest,
+  ): Promise<readonly string[]> => {
     try {
-      const prepared = await setup.prepare(guest, request.signal);
+      const prepared = await getSetUp().prepare(guest, request.ask.signal);
 
       return prepared === null || isRefused(prepared)
         ? request.env
         : mergeEnv(prepared.env, request.env);
     } catch (error) {
-      request.signal?.throwIfAborted();
-      deps.logFailure(guest, 'set-up', error);
+      request.ask.signal.throwIfAborted();
+      deps.logFailure(guest.imp, 'set-up', error);
 
       return request.env;
     }
   };
 
   const start = async (
-    guest: Imp,
-    request: ProgramRequest<Imp, Stream>,
+    guest: ProgramGuest,
+    request: ProgramRequest,
     env: readonly string[],
-    signal: AbortSignal | undefined,
-  ): Promise<Stream> => {
-    signal?.throwIfAborted();
+    signal: AbortSignal,
+  ): Promise<ConnectedExecStream | Refused> => {
+    signal.throwIfAborted();
 
     const afterStart = await request.beforeStart?.(guest, signal);
 
-    if (request.kind !== 'attach' && request.setUp === 'required') {
-      const current = await deps.readCurrent(guest.id);
+    if (isRefused(afterStart)) {
+      return afterStart;
+    }
 
-      if (!isSameBoot(guest, current)) {
-        throw buildSetUpError(REBOOTED);
+    if (isPrepared(request)) {
+      const current = await deps.readImp(guest.imp.id);
+
+      if (!isSameBoot(guest.vmID, current)) {
+        return buildSetUpRefusal(REBOOTED);
       }
     }
 
-    signal?.throwIfAborted();
+    signal.throwIfAborted();
 
     const stream = await request.open(guest, env, signal);
 
+    if (isRefused(stream)) {
+      return stream;
+    }
+
     // the session runs on in the guest even when a step below fails
     if (request.kind === 'session') {
-      tellSessionOpened(guest, stream);
+      tellSessionOpened(guest.imp, stream);
     }
 
     try {
-      signal?.throwIfAborted();
+      signal.throwIfAborted();
 
-      await afterStart?.(stream, signal);
+      const refusal = await afterStart?.(stream, signal);
 
-      signal?.throwIfAborted();
+      signal.throwIfAborted();
+
+      if (isRefused(refusal)) {
+        stream.close();
+
+        return refusal;
+      }
 
       return stream;
     } catch (error) {
@@ -195,69 +195,115 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
     }
   };
 
-  const openOn = async (guest: Imp, request: ProgramRequest<Imp, Stream>): Promise<Stream> => {
-    request.signal?.throwIfAborted();
+  const openPlain = async (
+    guest: ProgramGuest,
+    request: ProgramRequest,
+  ): Promise<ConnectedExecStream | Refused> => {
+    const signal = request.ask.signal;
 
-    const env = await prepareEnv(guest, request);
+    signal.throwIfAborted();
 
-    if (request.kind === 'attach' || request.setUp !== 'required') {
-      return start(guest, request, env, request.signal);
+    const needsNone = request.kind === 'attach' || request.setUp === 'skip';
+    const env = needsNone ? request.env : await prepareOptional(guest, request);
+
+    return start(guest, request, env, signal);
+  };
+
+  const openPrepared = async (
+    guest: ProgramGuest,
+    request: ProgramRequest,
+  ): Promise<ConnectedExecStream | Refused> => {
+    const caller = request.ask.signal;
+
+    caller.throwIfAborted();
+
+    const env = await prepareRequired(guest, request);
+
+    if (isRefused(env)) {
+      return env;
     }
 
     return runWithDeadline(
       {
-        caller: request.signal,
+        caller,
         startTimer: getSetUp().startTimer,
         durationMs: OPEN_TIMEOUT_MS,
-        refuse: (durationMs) => deps.refuseOpenTimeout(guest, durationMs),
+        refusal: buildRefused(
+          'BAD_GATEWAY',
+          `${guest.imp.name}: exec did not open within ${String(OPEN_TIMEOUT_MS)} ms after setup`,
+        ),
       },
       (signal) => start(guest, request, env, signal),
     );
   };
 
-  const openProgram = async (request: ProgramRequest<Imp, Stream>) => {
+  // null when the guest slept or booted again before the program could start in it
+  const openIn = (
+    guest: ProgramGuest,
+    request: ProgramRequest,
+  ): Promise<ConnectedExecStream | Refused | null> => {
+    const refusal = request.checkGuest?.(guest) ?? null;
+
+    if (refusal !== null) {
+      return Promise.resolve(refusal);
+    }
+
+    const open = () =>
+      isPrepared(request)
+        ? request.guests.withImp(request.ask, (vmID) =>
+            vmID === guest.vmID ? openPrepared(guest, request) : Promise.resolve(null),
+          )
+        : openPlain(guest, request);
+
+    return request.session === undefined
+      ? open()
+      : deps.withSession(JSON.stringify([guest.imp.id, request.session]), open, request.ask.signal);
+  };
+
+  const openProgram = async (
+    request: ProgramRequest,
+  ): Promise<{ readonly imp: Imp; readonly stream: ConnectedExecStream } | Refused> => {
     hasOpened = true;
 
-    let previous: Imp | undefined;
-    const requiresSetUp = request.setUp === 'required';
-    const wakes = request.wakes && !(request.kind === 'attach' && requiresSetUp);
+    const ask = request.ask;
+    const signal = ask.signal;
+    const wakes = request.wakes && !(request.kind === 'attach' && request.setUp === 'required');
     const mode = wakes ? 'wake' : 'wait';
 
     for (;;) {
-      const use = await request.target.openGuest(previous, mode);
+      const use = await request.guests.openGuest(ask, { countAs: 'exec', mode });
 
-      const guest = use.imp;
-      const signal = request.signal;
+      if (isRefused(use)) {
+        return use;
+      }
 
       try {
-        signal?.throwIfAborted();
-        request.checkGuest?.(guest);
+        signal.throwIfAborted();
 
-        const open = () =>
-          request.kind !== 'attach' && requiresSetUp
-            ? request.target.withGuest(guest, (held) =>
-                isSameBoot(guest, held) ? openOn(held, request) : Promise.resolve(null),
-              )
-            : openOn(guest, request);
+        const imp = await deps.readImp(ask.id);
 
         const stream =
-          request.session === undefined
-            ? await open()
-            : await deps.withSession(JSON.stringify([guest.id, request.session]), open, signal);
+          imp !== null && isSameBoot(use.vmID, imp)
+            ? await openIn({ imp, vmID: use.vmID, dial: use.dial }, request)
+            : null;
 
-        if (stream === null) {
+        if (imp === null || stream === null) {
           use.end();
-
-          previous = guest;
           continue;
         }
 
-        if (signal?.aborted === true) {
+        if (isRefused(stream)) {
+          use.end();
+
+          return stream;
+        }
+
+        if (signal.aborted) {
           stream.close();
           signal.throwIfAborted();
         }
 
-        return { guest, stream: bindUse(stream, use.end, signal) };
+        return { imp, stream: bindUse(stream, use.end, signal) };
       } catch (error) {
         use.end();
         throw error;
@@ -265,27 +311,25 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
     }
   };
 
-  return { name: 'programs' as const, openProgram, addSetUp, buildSetUpError, onSessionOpened };
+  return { name: 'programs' as const, openProgram, addSetUp, buildSetUpRefusal, onSessionOpened };
 }
 
 interface Deadline {
-  readonly caller: AbortSignal | undefined;
-  readonly startTimer: SetUp<Guest>['startTimer'];
+  readonly caller: AbortSignal;
+  readonly startTimer: SetUp['startTimer'];
   readonly durationMs: number;
-  readonly refuse: (durationMs: number) => Error;
+
+  // the answer once the time is up
+  readonly refusal: Refused;
 }
 
 async function runWithDeadline<Result>(
   options: Deadline,
   run: (signal: AbortSignal) => Promise<Result>,
-): Promise<Result> {
+): Promise<Result | Refused> {
   const deadline = new AbortController();
 
-  const caller = options.caller;
-
-  const signal =
-    caller === undefined ? deadline.signal : AbortSignal.any([caller, deadline.signal]);
-
+  const signal = AbortSignal.any([options.caller, deadline.signal]);
   const interrupted = Promise.withResolvers<never>();
 
   const cancel = () => {
@@ -293,7 +337,7 @@ async function runWithDeadline<Result>(
   };
 
   const stopTimer = options.startTimer(() => {
-    deadline.abort(options.refuse(options.durationMs));
+    deadline.abort(new Error(options.refusal.message));
   }, options.durationMs);
 
   try {
@@ -301,6 +345,12 @@ async function runWithDeadline<Result>(
     signal.addEventListener('abort', cancel, { once: true });
 
     return await Promise.race([run(signal), interrupted.promise]);
+  } catch (error) {
+    if (deadline.signal.aborted && signal.reason === deadline.signal.reason) {
+      return options.refusal;
+    }
+
+    throw error;
   } finally {
     stopTimer();
 
@@ -308,21 +358,28 @@ async function runWithDeadline<Result>(
   }
 }
 
-function isSameBoot(guest: Guest, current: Guest | undefined): boolean {
-  return current?.state === 'running' && current.vmId === guest.vmId;
+// a start that needs the set-up, so both must land in the same boot
+function isPrepared(request: ProgramRequest): boolean {
+  return request.kind !== 'attach' && request.setUp === 'required';
 }
 
-function bindUse<Stream extends ProgramStream>(
-  stream: Stream,
+function isSameBoot(vmID: string, imp: Imp | null): boolean {
+  return imp?.state === 'running' && imp.vmID === vmID;
+}
+
+function bindUse(
+  stream: ConnectedExecStream,
   endUse: () => void,
-  signal: AbortSignal | undefined,
-): Stream {
+  signal: AbortSignal,
+): ConnectedExecStream {
   let finished = false;
 
   const release = () => {
     if (!finished) {
       finished = true;
-      signal?.removeEventListener('abort', close);
+
+      signal.removeEventListener('abort', close);
+
       endUse();
     }
   };
@@ -341,7 +398,8 @@ function bindUse<Stream extends ProgramStream>(
     }
   };
 
-  signal?.addEventListener('abort', close, { once: true });
+  signal.addEventListener('abort', close, { once: true });
+
   ignoreRejection(waitForEnd(), 'the use is released even if the stream fails');
 
   return { ...stream, close };

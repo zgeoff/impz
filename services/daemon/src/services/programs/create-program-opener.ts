@@ -1,169 +1,93 @@
-import type { CheckedTarget } from '../../core/write-imp/ask';
-import type { ImpRecord } from '../../platform/db/list-imps';
+import { isRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
 import type { AgentAttachRequest, ConnectedExecStream } from '../../vm/agent-client/exec-stream';
 import type { StreamGuest } from '../../vm/agent-client/types';
-import { requireFeature } from '../../vm/sleep/require-feature';
-import {
-  checkJoinedSession,
-  checkOpenedSession,
-  readPreparedGeneration,
-} from './check-joined-session';
-import type { SessionCheckDeps } from './check-joined-session';
+import { checkJoinedSession } from './check-joined-session';
+import { checkOpenedSession } from './check-opened-session';
+import type { createPrograms } from './create-programs';
 import { mergeEnv } from './merge-env';
-import type { OpenGuestProgram, ProgramDrivers, ProgramRequest, ProgramRuntime } from './types';
+import { readPreparedGeneration } from './read-prepared-generation';
+import { toAgentStart } from './to-agent-start';
+import type {
+  AgentStart,
+  OpenProgram,
+  ProgramDrivers,
+  ProgramGuest,
+  ProgramGuests,
+  ProgramRequest,
+  SessionCheckDeps,
+} from './types';
 
 interface ProgramOpenerDeps extends ProgramDrivers, SessionCheckDeps {
-  readonly runtime: ProgramRuntime;
-  readonly open: (
-    request: ProgramRequest<ImpRecord, ConnectedExecStream>,
-  ) => Promise<{ readonly guest: ImpRecord; readonly stream: ConnectedExecStream }>;
+  readonly guests: ProgramGuests;
+  readonly open: ReturnType<typeof createPrograms>['openProgram'];
 }
 
-export function createProgramOpener(deps: Readonly<ProgramOpenerDeps>): OpenGuestProgram {
-  const runtime = deps.runtime;
-
-  const toStreamGuest = (imp: ImpRecord): StreamGuest => ({
-    id: imp.id,
-    name: imp.name,
-    dial: runtime.dial(imp),
-  });
-
-  const bindTarget = (target: CheckedTarget) => {
-    const wait = target.signal === undefined ? {} : { signal: target.signal };
-
-    return {
-      openGuest: (previous: ImpRecord | undefined, mode: 'wake' | 'wait') => {
-        const selected: CheckedTarget =
-          previous === undefined ? target : { ...target, kind: 'resolved', imp: previous };
-
-        return runtime.openGuest(selected, { countAs: 'exec', mode, ...wait });
-      },
-      withGuest: <Result>(guest: ImpRecord, run: (held: ImpRecord) => Promise<Result>) =>
-        runtime.withImp({ ...target, kind: 'resolved', imp: guest }, run, wait),
-    };
-  };
-
-  return async (opening) => {
-    const start = opening.start;
-    const target = opening.target;
-    const wakes = opening.wakes;
+export function createProgramOpener(deps: Readonly<ProgramOpenerDeps>): OpenProgram {
+  return async (id, by, opening) => {
+    const start = toAgentStart(opening.start);
     const required = opening.needsSetUp;
 
-    if (start.kind === 'attach') {
-      const request = start.request;
-
-      const opened = await deps.open({
-        target: bindTarget(target),
-        kind: 'attach',
-        session: required ? request.session : undefined,
-        wakes,
-        setUp: required ? 'required' : 'skip',
-        signal: target.signal,
-        env: [],
-        open: (imp, _env, signal) => {
-          const guest = toStreamGuest(imp);
-
-          return required
-            ? openPreparedAttach(deps, guest, { request, signal })
-            : deps.openStream(guest, { kind: 'attach', request }, signal);
-        },
-      });
-
-      return { ...opened.stream, impId: opened.guest.id, name: opened.guest.name };
-    }
-
-    const request = start.request;
-    const feature = start.feature;
-    const session = request.session;
-    const outer = start.kind === 'agent';
-    const setUp = required ? 'required' : 'optional';
-    const requestedEnv = request.env ?? [];
+    const plan =
+      start.kind === 'attach'
+        ? planAttach(deps, start.request, required)
+        : planExec(deps, start, required);
 
     const opened = await deps.open({
-      target: bindTarget(target),
-      kind: session === undefined || outer ? 'program' : 'session',
-      session: outer ? undefined : session,
-      wakes,
-      setUp: outer ? 'skip' : setUp,
-      signal: target.signal,
-      env: outer ? requestedEnv : mergeEnv([], requestedEnv),
-      checkGuest: (imp) => {
-        if (required && outer) {
-          throw deps.buildSetUpError('a command in the agent gets no set-up');
-        }
-
-        const paths = runtime.findPaths(imp.id);
-
-        const features = [
-          session === undefined ? undefined : ('sessions' as const),
-          feature,
-          request.dropSysAdmin === true ? ('drop-sys-admin' as const) : undefined,
-          outer ? ('outer-exec' as const) : undefined,
-        ];
-
-        for (const needed of features) {
-          if (needed !== undefined) {
-            requireFeature(paths, needed);
-          }
-        }
-      },
-      open: (imp, env, signal) =>
-        deps.openStream(
-          toStreamGuest(imp),
-          { kind: 'exec', request: { ...request, ...(env.length > 0 && { env }) } },
-          signal,
-        ),
-      ...(required &&
-        session !== undefined && {
-          beforeStart: async (imp, signal) => {
-            const sessions = await deps.readSessions(toStreamGuest(imp), { op: 'exec', signal });
-
-            const refusal = await checkJoinedSession(deps, {
-              impId: imp.id,
-              name: session,
-              resumeGeneration: request.resumeFrom?.executionGeneration,
-              sessions,
-            });
-
-            if (refusal !== null) {
-              throw refusal;
-            }
-
-            return async (stream, stop) => {
-              const refused = await checkOpenedSession(deps, {
-                impId: imp.id,
-                name: session,
-                stream,
-                sessions,
-                signal: stop,
-              });
-
-              if (refused !== null) {
-                throw refused;
-              }
-            };
-          },
-        }),
+      ...plan,
+      guests: deps.guests,
+      ask: { id, by, signal: opening.signal },
+      wakes: opening.wakes,
     });
 
-    return { ...opened.stream, impId: opened.guest.id, name: opened.guest.name };
+    return isRefused(opened) ? opened : { ...opened.stream, impID: id, name: opened.imp.name };
   };
+}
+
+type ProgramPlan = Omit<ProgramRequest, 'guests' | 'ask' | 'wakes'>;
+
+function planAttach(
+  deps: ProgramOpenerDeps,
+  request: AgentAttachRequest,
+  required: boolean,
+): ProgramPlan {
+  return {
+    kind: 'attach',
+    session: required ? request.session : undefined,
+    setUp: required ? 'required' : 'skip',
+    env: [],
+    open: (opened, _env, signal) => {
+      const guest = toStreamGuest(opened);
+
+      return required
+        ? openPreparedAttach(deps, guest, { request, signal })
+        : deps.openStream(guest, { kind: 'attach', request }, signal);
+    },
+  };
+}
+
+function toStreamGuest(guest: ProgramGuest): StreamGuest {
+  return { id: guest.imp.id, name: guest.imp.name, dial: guest.dial };
 }
 
 interface PreparedAttach {
   readonly request: AgentAttachRequest;
-  readonly signal: AbortSignal | undefined;
+  readonly signal: AbortSignal;
 }
 
 async function openPreparedAttach(
   deps: Pick<ProgramOpenerDeps, 'openCheckedAttach' | 'readSessions' | keyof SessionCheckDeps>,
   guest: StreamGuest,
   options: PreparedAttach,
-): Promise<ConnectedExecStream> {
+): Promise<ConnectedExecStream | Refused> {
   const request = options.request;
   const signal = options.signal;
 
   const sessions = await deps.readSessions(guest, { op: 'session.attach', signal });
+
+  if (isRefused(sessions)) {
+    return sessions;
+  }
 
   const generation = await readPreparedGeneration(deps, {
     impId: guest.id,
@@ -171,13 +95,91 @@ async function openPreparedAttach(
     sessions,
   });
 
-  const stream = await deps.openCheckedAttach(guest, { request, generation }, signal);
-
-  if (stream === null) {
-    throw deps.buildSetUpError(
-      `session ${request.session} changed before it could be attached; try again`,
-    );
+  if (isRefused(generation)) {
+    return generation;
   }
 
-  return stream;
+  const stream = await deps.openCheckedAttach(guest, { request, generation }, signal);
+
+  return (
+    stream ??
+    deps.buildSetUpRefusal(
+      `session ${request.session} changed before it could be attached; try again`,
+    )
+  );
+}
+
+function planExec(
+  deps: ProgramOpenerDeps,
+  start: Exclude<AgentStart, { readonly kind: 'attach' }>,
+  required: boolean,
+): ProgramPlan {
+  const request = start.request;
+  const session = request.session;
+  const outer = start.kind === 'agent';
+  const setUp = required ? 'required' : 'optional';
+  const requestedEnv = request.env ?? [];
+
+  return {
+    kind: session === undefined || outer ? 'program' : 'session',
+    session: outer ? undefined : session,
+    setUp: outer ? 'skip' : setUp,
+    env: outer ? requestedEnv : mergeEnv([], requestedEnv),
+    checkGuest: (guest) => {
+      if (required && outer) {
+        return deps.buildSetUpRefusal('a command in the agent gets no set-up');
+      }
+
+      const features = [
+        session === undefined ? undefined : ('sessions' as const),
+        start.feature,
+        request.dropSysAdmin === true ? ('drop-sys-admin' as const) : undefined,
+      ];
+
+      for (const needed of features) {
+        const refusal = needed === undefined ? null : deps.checkFeature(guest.imp.id, needed);
+
+        if (refusal !== null) {
+          return refusal;
+        }
+      }
+
+      return null;
+    },
+    open: (guest, env, signal) =>
+      deps.openStream(
+        toStreamGuest(guest),
+        { kind: 'exec', request: { ...request, ...(env.length > 0 && { env }) } },
+        signal,
+      ),
+    ...(required &&
+      session !== undefined && {
+        beforeStart: async (guest, signal) => {
+          const sessions = await deps.readSessions(toStreamGuest(guest), { op: 'exec', signal });
+
+          if (isRefused(sessions)) {
+            return sessions;
+          }
+
+          const refusal = await checkJoinedSession(deps, {
+            impId: guest.imp.id,
+            name: session,
+            resumeGeneration: request.resumeFrom?.executionGeneration,
+            sessions,
+          });
+
+          return (
+            refusal ??
+            ((stream, stop) =>
+              checkOpenedSession(deps, {
+                impId: guest.imp.id,
+                name: session,
+                stream,
+                sessions,
+                signal: stop,
+              }))
+          );
+        },
+      }),
+  };
 }

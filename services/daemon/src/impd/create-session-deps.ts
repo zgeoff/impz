@@ -12,7 +12,6 @@ import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { getSignalName } from '../platform/process/get-signal-name';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { toCallerError } from '../services/access/to-caller-error';
-import type { ProgramRuntime } from '../services/programs/types';
 import { isAgentError } from '../vm/agent-client/is-agent-error';
 import { sendActivity, sendSessionKill } from '../vm/agent-client/send-agent-request';
 import type { SessionsDeps } from './create-parts';
@@ -20,11 +19,11 @@ import type { SessionsAssembly } from './create-sessions-link';
 import { makeDeclaredRefusal } from './make-declared-refusal';
 import { openSessionTap } from './open-session-tap';
 import type { Programs } from './programs/types';
-import { toSessionImp } from './to-session-imp';
+import type { GuestRuntime } from './types';
 
 interface SessionCore extends Pick<SessionsDeps, 'openTables' | 'transact'> {
   readonly imps: Pick<SessionsDeps, 'writeImp' | 'readImp' | 'followImps'>;
-  readonly programRuntime: Pick<ProgramRuntime, 'findPaths'>;
+  readonly programRuntime: Pick<GuestRuntime, 'findPaths'>;
   readonly readLegacyQueries: (trx: Trx) => ImpQueries;
 }
 
@@ -126,11 +125,7 @@ export function createSessionDeps(
     },
     openTap: openSessionTap,
     getSignalName,
-    followOpened: (listener) => {
-      parts.programs.onSessionOpened((imp, stream) => {
-        listener(toSessionImp(imp), stream);
-      });
-    },
+    followOpened: parts.programs.onSessionOpened,
   };
 }
 
