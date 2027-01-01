@@ -668,10 +668,26 @@ test('#operations.list gives the end of a checkpoint to the readers of its imp',
   const listed = await reader.operations.list();
   const hidden = await stranger.operations.list();
 
-  expect(listed.find((entry) => entry.id === taken.operationID)).toMatchObject({
+  expect(listed.find((entry) => entry.id === taken.operationID)).toStrictEqual({
+    id: taken.operationID,
     kind: 'files.capture',
     impID: imp.id,
+    parentID: null,
     state: 'succeeded',
+    retryKey: null,
+    currentStep: null,
+    steps: [
+      expect.objectContaining({ name: 'stage', state: 'succeeded' }),
+      expect.objectContaining({ name: 'commit', state: 'succeeded' }),
+    ],
+    result: null,
+    error: null,
+    cancelRequested: false,
+    principal: { iss: expect.any(String), sub: 'token:root' },
+    revision: expect.any(Number),
+    createdAt: expect.any(Date),
+    startedAt: expect.any(Date),
+    endedAt: expect.any(Date),
   });
 
   expect(hidden).toStrictEqual([]);

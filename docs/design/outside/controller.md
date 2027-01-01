@@ -16,7 +16,8 @@ and serve as before.
 The controller keeps a table of all imps, with the host that listed each one. It fills the table as
 [the public API](../core/public-api.md#a-controller-or-a-plugin-that-must-miss-nothing) shows: one
 snapshot for each host, then the events after it. An imp needs no host field, because the controller
-knows which host it asked. The host's own ID comes from `moves.issuer` in `system.info`.
+knows which host it asked. The host's own ID comes from `moves.issuer` in `system.info`. When
+`missing` lists `moves` there, the controller asks again.
 
 The controller uses the table to choose and to show. Before it changes an imp, it asks the host.
 

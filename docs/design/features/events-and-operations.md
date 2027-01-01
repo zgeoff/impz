@@ -13,9 +13,9 @@ decides who sees what.
 const { imps, position } = await client.events.snapshot(); // position: { after, logID }
 
 for await (const event of await client.events.stream(position)) {
-  // { ev: 'ImpChanged', reason: 'woke', imp: {…}, seq, logID, at }
-  // { ev: 'Position', seq, logID, at }   nothing for you, but go on from here
-  // { ev: 'Reset', seq, logID, at }      take a new snapshot; the stream ends
+  // { v: 1, ev: 'ImpChanged', reason: 'woke', imp: {…}, seq, logID, at }
+  // { v: 1, ev: 'Position', seq, logID, at }   nothing for you, but go on from here
+  // { v: 1, ev: 'Reset', seq, logID, at }      take a new snapshot; the stream ends
 }
 
 const operation = await client.operations.wait({ id, revision: 4 }); // 60 s at most
@@ -35,15 +35,16 @@ const answer = await client.operations.cancel({ id }); // the operation, or refu
   that pass then gives an event.
 - impd reads the position first and then the imps, so the client misses no change. A change made
   between the two reads is in the snapshot and comes again as an event. `ImpAdded` and `ImpChanged`
-  have the whole imp, so applying one twice does no harm.
+  have the whole imp, so applying one twice does no harm. While a client reads those events, its
+  copy can show an older state of the imp, until the last of them.
 - A position is `{ after, logID }`, the `seq` and the `logID` of the last event that the client has
   read. It has the `logID`, because after a database is put back the same `seq` stands for another
   event.
 - `events.list` takes a `limit` of up to 1,000, and answers with the events, the next `after` and
   `logID`, and `hasMore`.
-- `operations.list` takes a `limit` of up to 1,000, and reads all stored work of the kinds that it
-  shows. It has no filter by imp or by state. Adding one later is no break, because the input would
-  be optional.
+- `operations.list` reads all stored work of the kinds that it shows, and answers with the open work
+  first and then the newest: 100 operations, or as many as a `limit` of up to 1,000 asks for. It has
+  no filter by imp or by state. Adding one later is no break, because the input would be optional.
 - `operations.list` shows the copy that a checkpoint makes, even after it has ended. It shows the
   copies of a backup only while they run, because nobody asked for each one.
 
@@ -89,7 +90,7 @@ export type ImpEvent =
       // with the fields of its kind beside these, such as `checkpoint`
       readonly ev: PartEventKind;
       readonly name: string;
-      readonly impID?: ImpID; // absent on an event logged before impd stored the ID
+      readonly impID?: ImpID; // always there on MoveStarted and MoveAborted
     })
   | (Placed & { readonly ev: 'Position' | 'Reset' });
 

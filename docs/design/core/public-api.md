@@ -244,9 +244,10 @@ The type is [`Changed`](../../../services/daemon/src/api/types.ts).
   for minutes is never silent.
 - One wait for an operation ends after 60 seconds at most, and the client asks again. Leaving the
   wait never cancels the work. A cancel is its own call, and may answer `TOO_LATE`.
-- A client that lost its answer finds the operation in `operations.list`, by its `impID`. The list
-  has no filter by imp. Adding one later is no break, because the input would be optional. Work that
-  waits has the state `parked`, with the reason, and a wait for it ends at once.
+- A client that lost its answer finds the operation in `operations.list`, by its `impID`. It asks
+  soon, because the list gives 1,000 operations at most. The list has no filter by imp. Adding one
+  later is no break, because the input would be optional. Work that waits has the state `parked`,
+  with the reason, and a wait for it ends at once.
 
 ## What impd answers so that clients don't work it out
 
@@ -267,7 +268,8 @@ await client.system.fits({ name: 'web', image: 'tools', memoryMib: 4096, project
 ```
 
 - `system.info` has no field `hostID` and no field `name`. The ID is in `moves.issuer`, as
-  `host:<ID>`, and a client knows the host by the address that it called.
+  `host:<ID>`, and a client knows the host by the address that it called. When `missing` lists
+  `moves`, that part gave no answer and its facts are left out, so ask again.
 - `system.fits` takes the input of a create, except the retry key and the wait. It runs the rules
   that a create runs, reserves nothing and changes nothing. It gives every reason, not only the
   first. A create may still be refused a moment later.
@@ -293,7 +295,8 @@ for await (const event of await client.events.stream(position)) {
 
 - The server reads the end of the log first and then the imps, so nothing falls between them. A
   change can be in the snapshot and come again as an event, and applying it twice does no harm.
-  After any break the controller asks again from its stored position.
+  Until the controller has read those events, its table can show an older state of the imp. After
+  any break the controller asks again from its stored position.
 - The position has the `logID`, so a host whose database was put back answers `Reset`.
 - An event about a change to an imp has the imp as it was then. An event of a part, such as
   `CheckpointAdded`, has the name of the imp and its own fields. Each goes only to a caller who may
