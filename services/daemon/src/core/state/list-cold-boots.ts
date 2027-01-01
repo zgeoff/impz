@@ -1,3 +1,4 @@
+import { ColdBootCauseSchema } from '@impz/api';
 import type { ColdBoot, ColdBootCause } from '@impz/api';
 import { captureImpBefore, commitImpWrites } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
@@ -49,6 +50,21 @@ export async function writeUnknownBootRow(
   at: Date,
 ): Promise<void> {
   await writeBootRow(trx, impId, { bootId, cause: 'unknown', at });
+}
+
+// The boots of an imp that came from another host, oldest first
+export async function writeMovedBootRows(
+  trx: ImpTransaction,
+  impId: string,
+  boots: readonly Readonly<{ bootID: string; cause: string; atMs: number }>[],
+): Promise<void> {
+  for (const boot of boots) {
+    await writeBootRow(trx, impId, {
+      bootId: boot.bootID,
+      cause: ColdBootCauseSchema.catch('unknown').parse(boot.cause),
+      at: new Date(boot.atMs),
+    });
+  }
 }
 
 /* @internal */

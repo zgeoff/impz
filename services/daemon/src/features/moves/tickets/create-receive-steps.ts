@@ -149,6 +149,12 @@ export function createReceiveSteps(deps: ReceiverDeps) {
         return index;
       }
 
+      const unreadable = imps.checkCopy(index.copy);
+
+      if (unreadable !== null) {
+        return unreadable;
+      }
+
       const refused = await createFiles({ row, peer, signal }, index);
 
       return refused ?? createImp(row, index);

@@ -6,7 +6,9 @@ import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { listColdBoots } from '../../../core/state/list-cold-boots';
+import { toImpDefinition } from '../../../core/definition/to-imp-definition';
+import { listColdBoots, writeUnknownBoot } from '../../../core/state/list-cold-boots';
+import { readImpById } from '../../../platform/db/list-imps';
 import {
   createUbuntuImage,
   createZfsUbuntuImage,
@@ -43,6 +45,21 @@ async function setupTest(options: MoveHostsOptions = {}) {
       } finally {
         await file.close();
       }
+    },
+    readDefinition: async (host: TestImpd, id: string) => {
+      const row = await readImpById(host.db, id);
+      const boots = await listColdBoots(host.db, id);
+
+      invariant(row);
+
+      return toImpDefinition(
+        row,
+        boots.map((boot) => ({
+          bootID: boot.bootId,
+          atMs: Date.parse(boot.at),
+          cause: boot.cause,
+        })),
+      );
     },
     readLetter: async (host: TestImpd): Promise<string> => {
       const imp = await host.client.imps.get({ name: 'dev' });
@@ -613,40 +630,79 @@ test('it answers the call drop twice with the same answer', async () => {
   expect(lost.answers).toStrictEqual([{ kind: 'heard' }, { kind: 'heard' }]);
 });
 
-test('it goes on at the byte that a cut read of a file reached', async () => {
-  const ctx = await setupTest();
+test.each(['xfs', 'zfs'] as const)(
+  'it goes on at the byte that a cut read of a file reached, between hosts on %s',
+  async (backend) => {
+    const createStorage = (root: string) =>
+      backend === 'zfs' ? { createStorage: buildStubZfsStorage(root).createStorage } : {};
 
-  await ctx.createStopped();
-
-  const ranges: (string | null)[] = [];
-
-  ctx.hooks.onTargetCall = async (request, forward) => {
-    const answer = await forward(request);
-
-    if (!new URL(request.url).pathname.startsWith('/move/set/blob/')) {
-      return answer;
-    }
-
-    ranges.push(request.headers.get('range'));
-
-    if (ranges.length > 1) {
-      return answer;
-    }
-
-    const bytes = await answer.bytes();
-
-    // four bytes, and then a connection that drops
-    const cut = new ReadableStream<Uint8Array>({
-      start: (controller) => {
-        controller.enqueue(bytes.subarray(0, 4));
-      },
-      pull: (controller) => {
-        controller.error(new Error('the connection dropped'));
-      },
+    const ctx = await setupTest({
+      source: createStorage('tank/source'),
+      target: createStorage('tank/target'),
     });
 
-    return new Response(cut, answer);
-  };
+    await (backend === 'zfs' ? createZfsUbuntuImage(ctx.source) : createUbuntuImage(ctx.source));
+    await createReadyImp(ctx.source.client, { name: 'dev', image: 'ubuntu' });
+
+    await ctx.source.client.imps.stop({ name: 'dev' });
+
+    const ranges: (string | null)[] = [];
+
+    ctx.hooks.onTargetCall = async (request, forward) => {
+      const answer = await forward(request);
+
+      if (!new URL(request.url).pathname.startsWith('/move/set/blob/')) {
+        return answer;
+      }
+
+      ranges.push(request.headers.get('range'));
+
+      if (ranges.length > 1) {
+        return answer;
+      }
+
+      const bytes = await answer.bytes();
+
+      // four bytes, and then a connection that drops
+      const cut = new ReadableStream<Uint8Array>({
+        start: (controller) => {
+          controller.enqueue(bytes.subarray(0, 4));
+        },
+        pull: (controller) => {
+          controller.error(new Error('the connection dropped'));
+        },
+      });
+
+      return new Response(cut, answer);
+    };
+
+    const sent = await ctx.runMove('dev');
+
+    await ctx.waitForEnd(sent.ticket);
+
+    const moved = await ctx.target.client.imps.get({ name: 'dev' });
+
+    expect({ state: moved.state, ranges: ranges.slice(0, 2) }).toStrictEqual({
+      state: 'stopped',
+      ranges: [null, 'bytes=4-'],
+    });
+  },
+);
+
+test('it runs no zfs send and no zfs recv for a move between two ZFS hosts', async () => {
+  const source = buildStubZfsStorage('tank/source');
+  const target = buildStubZfsStorage('tank/target');
+
+  const ctx = await setupTest({
+    source: { createStorage: source.createStorage },
+    target: { createStorage: target.createStorage },
+  });
+
+  await createZfsUbuntuImage(ctx.source);
+  await createReadyImp(ctx.source.client, { name: 'dev', image: 'ubuntu' });
+
+  await ctx.source.client.checkpoints.create({ name: 'dev', label: 'v1' });
+  await ctx.source.client.imps.stop({ name: 'dev' });
 
   const sent = await ctx.runMove('dev');
 
@@ -654,10 +710,12 @@ test('it goes on at the byte that a cut read of a file reached', async () => {
 
   const moved = await ctx.target.client.imps.get({ name: 'dev' });
 
-  expect({ state: moved.state, ranges: ranges.slice(0, 2) }).toStrictEqual({
-    state: 'stopped',
-    ranges: [null, 'bytes=4-'],
-  });
+  const commands = [...source.readPool().commands, ...target.readPool().commands];
+
+  expect({
+    state: moved.state,
+    streams: commands.filter((command) => /^zfs (?:send|recv|receive) /v.test(command)),
+  }).toStrictEqual({ state: 'stopped', streams: [] });
 });
 
 test.each(['xfs', 'zfs'] as const)(
@@ -725,6 +783,108 @@ test.each(['xfs', 'zfs'] as const)(
   },
 );
 
+test('it carries every field of an imp, each with a value other than its default', async () => {
+  const ctx = await setupTest();
+
+  await ctx.source.createTestImage('base');
+
+  await createUbuntuImage(ctx.source);
+
+  const plain = await ctx.source.imps.createImp({ name: 'plain', start: false });
+
+  const imp = await ctx.source.imps.createImp({
+    name: 'maple',
+    project: 'garden',
+    owner: { iss: 'https://id.example', sub: 'gardener' },
+    labels: { team: 'trees' },
+    image: 'ubuntu',
+    vcpus: 1,
+    memoryMib: 512,
+    maxMemoryMib: 1024,
+    cpuLimit: 0.5,
+    cpuWeight: 200,
+    diskMib: 2,
+    httpPort: 8088,
+    servicePorts: { api: 9000 },
+    isBackedUp: false,
+    isIdentityResetPending: true,
+    isDiskGrowPending: true,
+    start: false,
+  });
+
+  await writeUnknownBoot(ctx.source.db, imp.id, 'boot-a', new Date(1000));
+  await writeUnknownBoot(ctx.source.db, imp.id, 'boot-b', new Date(2000));
+
+  const defaults = await ctx.readDefinition(ctx.source, plain.id);
+  const sent = await ctx.readDefinition(ctx.source, imp.id);
+
+  await ctx.runMove('garden/maple');
+
+  const arrived = await ctx.readDefinition(ctx.target, imp.id);
+
+  expect({
+    atDefault: Object.entries(sent).filter(([field, value]) =>
+      Bun.deepEquals(value, new Map(Object.entries(defaults)).get(field)),
+    ),
+    arrived,
+  }).toStrictEqual({ atDefault: [], arrived: sent });
+});
+
+test.each([
+  { label: 'early', isIdentityReset: true },
+  { label: 'late', isIdentityReset: false },
+])('it rolls a moved imp back to its $label checkpoint with the right identity', async (row) => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.source);
+
+  await ctx.source.imps.createImp({
+    name: 'birch',
+    image: 'ubuntu',
+    isIdentityResetPending: true,
+    start: false,
+  });
+
+  await ctx.source.client.checkpoints.create({ name: 'birch', label: 'early' });
+  await ctx.source.client.imps.start({ name: 'birch' });
+  await ctx.source.client.imps.stop({ name: 'birch' });
+  await ctx.source.client.checkpoints.create({ name: 'birch', label: 'late' });
+  await ctx.runMove('birch');
+  await ctx.target.client.checkpoints.restore({ name: 'birch', checkpoint: row.label });
+  await ctx.target.client.imps.start({ name: 'birch' });
+
+  expect(ctx.target.fake.boots.at(-1)?.isIdentityReset).toBe(row.isIdentityReset);
+});
+
+// A lost SQLite worker ends impd before anything hears of the commit, as the tests of
+// openHostDatabase show. These kills do the same.
+test.each([
+  { victim: 'source', commit: 'hand-over', phase: 'moved', moment: 'before' },
+  { victim: 'source', commit: 'hand-over', phase: 'moved', moment: 'after' },
+  { victim: 'target', commit: 'activation', phase: 'here', moment: 'before' },
+  { victim: 'target', commit: 'activation', phase: 'here', moment: 'after' },
+] as const)(
+  'it ends with one usable imp when the $victim loses its database worker just $moment the $commit commit',
+  async (row) => {
+    const trial = await runMoveTrial({
+      victim: row.victim,
+      state: 'sleeping',
+      stopAt: (point, writes) =>
+        point.kind === 'commit' &&
+        point.moment === row.moment &&
+        writes.some(
+          (write) => write.sql.includes('_tickets"') && write.parameters.includes(row.phase),
+        ),
+    });
+
+    expect(trial).toStrictEqual({
+      deaths: [`${row.moment} commit`, null],
+      endedAt: 'target',
+      wrong: [],
+    });
+  },
+);
+
 test('it moves a sleeping imp into another slot, and wakes it there on its memory', async () => {
   const ctx = await setupTest({ isShared: true });
 
@@ -737,6 +897,9 @@ test('it moves a sleeping imp into another slot, and wakes it there on its memor
   const imp = await createReadyImp(ctx.source.client, { name: 'dev', image: 'ubuntu' });
 
   await ctx.source.client.imps.sleep({ name: 'dev' });
+
+  const bootsBefore = await listColdBoots(ctx.source.db, imp.id);
+
   await ctx.runMove('dev');
 
   const woken = await ctx.target.client.imps.wake({ name: 'dev' });
@@ -751,7 +914,7 @@ test('it moves a sleeping imp into another slot, and wakes it there on its memor
     isSameSlotTaken: true,
     isSlotKept: false,
     state: 'running',
-    boots: [],
+    boots: bootsBefore,
   });
 });
 

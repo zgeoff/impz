@@ -14,7 +14,6 @@ import { pickReceivedDatasetRefusal } from './pick-received-dataset-refusal';
 import { pickReceivedRootRefusal } from './pick-received-root-refusal';
 import type { RootEntry } from './pick-received-root-refusal';
 import { SEND_RECORD_BYTES, pickSendBeginRefusal } from './pick-send-begin-refusal';
-import type { WithHeldSnapshot } from './types';
 import { buildReceiveArgv, buildSendArgv } from './zfs-commands';
 import type { ZfsCommands, ZfsEntry } from './zfs-commands';
 
@@ -22,15 +21,12 @@ interface ZfsStreamContext {
   readonly zfs: ZfsCommands;
   readonly streams: StreamRunner;
   readonly keys: Pick<ZfsKeys, 'buildArtifactName' | 'buildArtifactDir' | 'readOrigin'>;
-  readonly withHeldSnapshot: WithHeldSnapshot;
   readonly runSerial: <T>(task: () => Promise<T>) => Promise<T>;
-  readonly runSnapshot: <T>(task: () => Promise<T>) => Promise<T>;
   readonly listAll: () => Promise<ZfsEntry[]>;
   readonly setupMount: (name: string, directory: string, isReadOnly?: boolean) => Promise<void>;
   readonly removeMount: (directory: string) => Promise<void>;
   readonly removeMountDir: (directory: string) => void;
   readonly removeArtifact: StorageBackend['removeArtifact'];
-  readonly buildDiskName: (impId: string) => string;
 
   // where a received dataset is mounted, read-only, while its root is checked
   readonly buildCheckDir: (stageKey: string) => string;
@@ -90,20 +86,6 @@ export function createZfsStreams(ctx: ZfsStreamContext): ArtifactStreams {
   };
 
   return {
-    estimateDisk: (impId) => {
-      const snapshot = `${ctx.buildDiskName(impId)}@mv-${Bun.randomUUIDv7()}`;
-
-      return ctx.withHeldSnapshot(snapshot, async () => {
-        await ctx.runSnapshot(() => ctx.zfs.snapshot(snapshot));
-
-        try {
-          return await ctx.zfs.estimateSend(snapshot, null);
-        } finally {
-          await ctx.runSerial(() => ctx.zfs.destroyDeferred(snapshot));
-        }
-      });
-    },
-
     openSend: async (key) => {
       const base = await ctx.runSerial(() => ctx.keys.readOrigin(key));
 

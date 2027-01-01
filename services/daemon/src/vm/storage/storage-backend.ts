@@ -135,9 +135,6 @@ export interface StreamReceive {
 
 // The `zfs send` streams of new artifacts, which only a ZFS backend has.
 export interface ArtifactStreams {
-  // what a full `zfs send` of the imp's disk as it is now takes, by `zfs send -nP`
-  readonly estimateDisk: (impId: string) => Promise<number>;
-
   // One full `zfs send` of the artifact's `@base`, with no flags, made first when it has none. The
   // snapshot lives as long as the artifact, so each send reads the same bytes.
   readonly openSend: (key: StorageKey) => Promise<StreamedCommand>;

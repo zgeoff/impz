@@ -225,7 +225,7 @@ export function buildDepartureHost(
 
       const definition = toImpDefinition(
         imp,
-        boots.map((boot) => ({
+        boots.toReversed().map((boot) => ({
           bootID: boot.bootId,
           cause: boot.cause,
           atMs: Date.parse(boot.at),

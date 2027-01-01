@@ -11,6 +11,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { buildStubBootId } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import invariant from 'tiny-invariant';
 import { createImp, readImpByName } from '../../platform/db/list-imps';
+import { commitImpWrites } from '../../platform/db/observe-imp-writes';
 import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
@@ -18,7 +19,7 @@ import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
 import { startStubAttachAgent } from '../../test-utils/vm/start-stub-attach-agent';
-import { listColdBoots, writeColdBootRow } from './list-cold-boots';
+import { listColdBoots, writeColdBootRow, writeMovedBootRows } from './list-cold-boots';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -53,6 +54,30 @@ test('it lists two boots of the same millisecond in the order they were written,
   const boots = await listColdBoots(ctx.db, imp.id);
 
   expect(boots.map((boot) => boot.bootId)).toStrictEqual(['boot-a', 'boot-b']);
+});
+
+test('#writeMovedBootRows keeps the order and the times of the boots, and calls a cause that this host lacks unknown', async () => {
+  const ctx = await setupTest();
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  const boots = [
+    { bootID: 'boot-b', cause: 'watchdog', atMs: 1000 },
+    { bootID: 'boot-a', cause: 'eclipse', atMs: 9000 },
+  ];
+
+  await commitImpWrites(ctx.db, (trx) => writeMovedBootRows(trx, imp.id, boots));
+
+  const kept = await listColdBoots(ctx.db, imp.id);
+
+  expect(kept).toStrictEqual([
+    { bootId: 'boot-a', cause: 'unknown', at: new Date(9000).toISOString() },
+    { bootId: 'boot-b', cause: 'watchdog', at: new Date(1000).toISOString() },
+  ]);
 });
 
 test('it records a create and a start after a stop as start', async () => {

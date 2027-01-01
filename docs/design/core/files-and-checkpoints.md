@@ -115,8 +115,9 @@ The types are in [`contract/core/files.ts`](../contract/core/files.ts).
 A feature sends the disk's data blocks, read through `openFiles`. For a file set with a `base` it
 sends the blocks that differ, and writes them over the clone of that base at the other end.
 
-Use a native stream only when both drivers share its form. Today that means `zfs send` between ZFS
-hosts. Otherwise send blocks. If the receiver cannot accept an agreed stream, refuse the transfer.
+A move sends blocks between ZFS hosts too, because a cut read goes on at the byte it reached, and a
+`zfs send` has to start again. Use a native stream only when both drivers share its form. Otherwise
+send blocks. If the receiver cannot accept an agreed stream, refuse the transfer.
 
 ```ts
 const form = files.streams?.form === peer.form ? files.streams : null;
@@ -274,7 +275,7 @@ is dropped, the files stay for the fork. When the fork is removed too, the next 
 | Clean-up waits for all storage work, and refuses when a backup runs                 | dropped: holds protect the work                               | `it keeps the files of a checkpoint that is being made, when asked for orphans`                                     |
 | Tags with a scope, beside holders                                                   | one kind of hold, with a label                                | the builder writes one for `LABEL_TAKEN`                                                                            |
 | Checkpoints cross to another host as disk deltas                                    | kept, over a clone of the `base`                              | the delta tests of the move suites                                                                                  |
-| ZFS hosts exchange a `zfs send`                                                     | kept, as `Files.streams`                                      | the ZFS tests of the move suites                                                                                    |
+| ZFS hosts exchange a `zfs send`                                                     | dropped: ZFS hosts send blocks, as XFS hosts do               | `it moves an imp there and back, with its checkpoints, between hosts on %s`                                         |
 
 ## Designer's calls and assumptions
 
@@ -335,7 +336,12 @@ Look beside each tick for the check. Unticked items remain open. Each path start
       `vm/storage/create-xfs-backend.test.ts` and
       `#dropUnnamed keeps the datasets of work that starts after its list, when it takes orphans` in
       `vm/storage/zfs/zfs-backend.test.ts`
-- [ ] `it sends a disk between two ZFS hosts as one stream, and between other hosts as blocks`
+- [x] A disk goes as blocks between two ZFS hosts, as it does between two XFS hosts, because a cut
+      read goes on at the byte it reached and a `zfs send` has to start again:
+      `it runs no zfs send and no zfs recv for a move between two ZFS hosts`,
+      `it moves an imp there and back, with its checkpoints, between hosts on %s` and
+      `it goes on at the byte that a cut read of a file reached, between hosts on %s` in
+      `features/moves/tickets/create-move-tickets.test.ts`
 - [x] A backup uploads for an hour of the test's clock while clean-up runs, and loses nothing:
       `#runBackup uploads intact copies while a requested cleanup removes an orphan` in
       `features/backups/create-backup-service.test.ts`
@@ -354,7 +360,7 @@ Look beside each tick for the check. Unticked items remain open. Each path start
       `it requests a new identity when an imported checkpoint of this imp $detail` in
       `features/checkpoints/create-checkpoints.test.ts`,
       `it rolls a moved imp back to its $label checkpoint with the right identity` in
-      `imp-ops/moves/create-set-move-receive.test.ts`, and
+      `features/moves/tickets/create-move-tickets.test.ts`, and
       `#restoreBackup brings a checkpoint from before the first boot, and a rollback to it asks for a new identity`
       in `features/backups/create-backup-service.test.ts`
 - [x] `it requests a fresh identity when either capture value is missing or unreliable`:
@@ -363,10 +369,9 @@ Look beside each tick for the check. Unticked items remain open. Each path start
       `#parseCheckpointMeta leaves identity unknown for %p` in
       `features/checkpoints/checkpoint-record.test.ts`
 - [x] `it takes a system drive that it lacks, and refuses one with other bytes`:
-      `it fetches the system drive that the target lacks with a warm move, and keeps it where the target keeps its drives`
-      and
-      `it refuses a warm move whose system drive does not hash to its sha256, and keeps no drive` in
-      `imp-ops/moves/create-set-move-receive.test.ts`
+      `it takes the system drive that it lacks, and keeps it where this host keeps its drives` and
+      `it refuses a system drive with other bytes, and keeps none of it` in
+      `impd/build-arrival-host.test.ts`
 - [x] Memory notes of an unknown version are refused, and nothing is written:
       `it refuses memory notes of an unreadable version before calling the writer` in
       `impd/create-impd-files.test.ts`

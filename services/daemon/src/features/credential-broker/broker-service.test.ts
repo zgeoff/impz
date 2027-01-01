@@ -1656,6 +1656,7 @@ test("it installs this host's certificate in a granted guest that arrives with i
   await ctx.source.client.imps.sleep({ name: 'dev' });
 
   const onSource = await listInstalledCertificates(ctx.source.db);
+  const bootsBefore = await listColdBoots(ctx.source.db, imp.id);
 
   await ctx.runMove('dev');
 
@@ -1682,7 +1683,7 @@ test("it installs this host's certificate in a granted guest that arrives with i
     onArrival: [],
     onTarget: [row],
     installs: 1,
-    boots: [],
+    boots: bootsBefore,
   });
 });
 

@@ -10,11 +10,12 @@ import { claimFreePorts } from '@zgeoff/testing/process';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { buildKillPoints } from '../platform/build-kill-points';
+import type { StopAt } from '../platform/build-kill-points';
 
 export interface Deaths {
-  // the point of the host's first life that it dies at, counted from 1; past the last one it never
-  // dies
-  readonly stopAt: number;
+  // the point of the host's first life that it dies at, counted from 1 or picked by what it writes;
+  // past the last one it never dies
+  readonly stopAt: StopAt;
 
   // The point that the host dies at again, counted from its restart. When it ends its work first, it
   // dies then.

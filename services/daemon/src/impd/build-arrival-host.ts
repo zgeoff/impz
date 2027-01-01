@@ -5,6 +5,7 @@ import { toCreateParams } from '../core/create/to-create-params';
 import type { RunCreateRequest } from '../core/create/types';
 import type { ImpCopy } from '../core/definition/export-imp';
 import { parseCopy } from '../core/definition/parse-copy';
+import { writeMovedBootRows } from '../core/state/list-cold-boots';
 import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { ImpID } from '../core/tables/types';
@@ -80,9 +81,9 @@ export function buildArrivalHost(
     copy: ImpCopy<'same'>,
     arrived: ArrivedImp,
   ): Promise<void> => {
-    for (const checkpoint of copy.parts.checkpoints?.list ?? []) {
-      invariant(checkpoint.files !== null, 'a move carries the files of each checkpoint');
+    await writeMovedBootRows(connection, created.id, copy.definition.coldBoots);
 
+    for (const checkpoint of copy.parts.checkpoints?.list ?? []) {
       const saved = { id: checkpoint.files, label: checkpoint.label };
 
       await parts.checkpoints.writeCopied(connection, created.id, saved, parts.now());
@@ -203,6 +204,11 @@ export function buildArrivalHost(
         return null;
       }),
     readHostFacts: () => readMoveFacts(config, parts.readIdentity()),
+    checkCopy: (json) => {
+      const copy = parseCopy('same', { json });
+
+      return isRefused(copy) ? copy : null;
+    },
     createMemory: parts.memory.createMemory,
     removeCutMemory: parts.memory.removeCutMemory,
     createImp: (arrived) => withSettledRefusal(() => createImp(arrived)),

@@ -135,6 +135,9 @@ export interface ArrivalHost {
   readonly checkName: (wanted: WantedName) => Promise<Refused | null>;
   readonly readHostFacts: () => HostFacts;
 
+  // refuses a copy that this host can't read, before any file comes
+  readonly checkCopy: (copy: Json) => Refused | null;
+
   // Stores a guest's memory for an imp that starts asleep, under the hold that keeps the ticket's
   // files. A second call with one ticket writes only what the first one didn't store.
   readonly createMemory: (
