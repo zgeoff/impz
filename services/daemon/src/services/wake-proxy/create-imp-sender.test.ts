@@ -79,22 +79,78 @@ test('it releases a public request whose wake throws', async () => {
 });
 
 test.each([
-  [buildRefused('NOT_FOUND', 'no imp named orchard'), { status: 404, retryAfter: null }],
-  [buildRefused('MOVING', 'it moves', { retryAfterS: 4 }), { status: 503, retryAfter: '4' }],
-  [buildRefused('BUSY', 'work holds it'), { status: 503, retryAfter: '30' }],
-])('it answers a wake refused with %o and releases the request', async (refusal, answer) => {
+  [
+    'tailnet',
+    buildRefused('NOT_FOUND', 'it is gone'),
+    { status: 404, retryAfter: null, detail: 'There is no imp named orchard.' },
+  ],
+  [
+    'tailnet',
+    buildRefused('MOVING', 'it moves', { retryAfterS: 4 }),
+    { status: 503, retryAfter: '4', detail: 'orchard could not wake: it moves' },
+  ],
+  [
+    'tailnet',
+    buildRefused('BUSY', 'work holds it'),
+    { status: 503, retryAfter: '30', detail: 'orchard could not wake: work holds it' },
+  ],
+  [
+    'public',
+    buildRefused('NOT_FOUND', 'it is gone'),
+    { status: 404, retryAfter: null, detail: 'No public imp here.' },
+  ],
+  [
+    'public',
+    buildRefused('MOVING', 'it moves', { retryAfterS: 4 }),
+    { status: 503, retryAfter: '4', detail: 'This site is not available right now.' },
+  ],
+] as const)(
+  'it answers a %s request whose wake is refused with %o, and releases it',
+  async (visitor, refusal, answer) => {
+    const ctx = setupTest();
+
+    ctx.openGuest.mockResolvedValueOnce(refusal);
+
+    const response = await ctx.send(ctx.request, { ...ctx.route, visitor }, ctx.forward);
+
+    expect({
+      status: response?.status,
+      retryAfter: response?.headers.get('retry-after'),
+      page: await response?.text(),
+      releases: ctx.release.mock.calls.length,
+      forwards: ctx.forward.mock.calls.length,
+    }).toStrictEqual({
+      status: answer.status,
+      retryAfter: answer.retryAfter,
+      page: expect.toInclude(`<p>${answer.detail}</p>`),
+      releases: 1,
+      forwards: 0,
+    });
+  },
+);
+
+test('it answers 404 for a route that ended before its wake was refused', async () => {
   const ctx = setupTest();
 
-  ctx.openGuest.mockResolvedValueOnce(refusal);
+  const routeEnd = new AbortController();
 
-  const response = await ctx.send(ctx.request, ctx.route, ctx.forward);
+  ctx.openGuest.mockImplementationOnce(() => {
+    routeEnd.abort();
+
+    return Promise.resolve(buildRefused('MOVING', 'it moves', { retryAfterS: 4 }));
+  });
+
+  const response = await ctx.send(
+    ctx.request,
+    { ...ctx.route, until: routeEnd.signal },
+    ctx.forward,
+  );
 
   expect({
     status: response?.status,
     retryAfter: response?.headers.get('retry-after'),
     releases: ctx.release.mock.calls.length,
-    forwards: ctx.forward.mock.calls.length,
-  }).toStrictEqual({ ...answer, releases: 1, forwards: 0 });
+  }).toStrictEqual({ status: 404, retryAfter: null, releases: 1 });
 });
 
 test('it releases the request on disconnect during wake and ends the use when the wake returns', async () => {

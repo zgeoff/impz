@@ -659,7 +659,6 @@
             "services/daemon/src/platform/db/migrations/migration-046-move-grants-to-mcp-auth.test.ts",
             "services/daemon/src/api/public-listener.test.ts"
           ],
-          "daemon-wake-proxy": ["services/daemon/src/services/wake-proxy/**"],
           "daemon-wake-proxy-contract": ["services/daemon/src/services/wake-proxy/types.ts"],
           "daemon-wake-proxy-peers": ["services/daemon/src/services/wake-proxy/forwarded-peers.ts"],
           "daemon-tailnet-names-config": [
