@@ -225,10 +225,11 @@ waits on operations through that CLI.
   `removed`, even before the target replies. An older release records a hand-over in
   `move_handovers` and `move_send_outcomes` instead, so the script reads those as well, in both
   databases.
-- Keep that evidence through migration and for at least seven days after hand-over. If the current
-  database is unreadable or the script cannot establish complete history since the copy, refuse
-  automatic rollback. For offline recovery, keep impd stopped, prevent each possible owner from
-  starting the affected imps and reconcile ownership before enabling one copy of each imp.
+- Keep that evidence through each migration and for ever: impd never removes the send ticket of an
+  imp that it handed over. If the current database is unreadable or the script cannot establish
+  complete history since the copy, refuse automatic rollback. For offline recovery, keep impd
+  stopped, prevent each possible owner from starting the affected imps and reconcile ownership
+  before enabling one copy of each imp.
 - A restored copy has a new event log, so each follower starts again. No open work goes on from it.
 
 ## What can arrive in the middle
@@ -279,8 +280,16 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] The next start removes a half-written copy:
       `it removes interrupted image tars and partial database copies at startup and keeps finished copies`
       in `impd/create-impd.test.ts`
-- [ ] Rollback names and refuses a handed-over imp, whether the move began before or after the copy,
-      including after source removal, and whichever release's tables record the hand-over.
+- [x] Rollback names and refuses a handed-over imp, whether the move began before or after the copy,
+      including after source removal, and whichever release's tables record the hand-over. In
+      `deploy/restore-db.test.ts`, the test for a send ticket is
+      `it names and refuses an imp whose move began $began the copy, with the source $source and the hand-over in a send ticket`.
+      Those for the tables of an older release are
+      `it refuses a copied open ticket after the target took the imp` and
+      `it names a removed imp handed over after the copy and leaves the committed WAL untouched`
+- [x] The record of a hand-over outlives any copy:
+      `it still knows that it handed an imp over when it starts again a year later` in
+      `features/moves/tickets/create-move-tickets.test.ts`
 - [x] "it refuses an upgrade while a move is open" and "it refuses an upgrade while work of a
       dropped kind is open" pass for `upgrade.sh` and for the start of impd, and change nothing. The
       tests for `upgrade.sh` are

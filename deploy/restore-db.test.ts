@@ -1013,6 +1013,66 @@ test.each(['moved', 'removing', 'removed'])(
   },
 );
 
+test.each([
+  { began: 'before', source: 'still here', phase: 'moved' },
+  { began: 'before', source: 'removed', phase: 'removed' },
+  { began: 'after', source: 'still here', phase: 'moved' },
+  { began: 'after', source: 'removed', phase: 'removed' },
+] as const)(
+  'it names and refuses an imp whose move began $began the copy, with the source $source and the hand-over in a send ticket',
+  async (row) => {
+    const ctx = setupTest();
+
+    const migrated = await openHostDatabase(new Database(':memory:'), () => 0);
+
+    onTestFinished(() => migrated.destroy());
+
+    const definition = z
+      .object({ sql: z.string() })
+      .parse(
+        migrated.sqlite.query("SELECT sql FROM sqlite_schema WHERE name = 'send_tickets'").get(),
+      );
+
+    const writeTicket = (path: string, phase: string) => {
+      ctx.change(
+        path,
+        `INSERT INTO send_tickets (id, imp_id, imp_name, peer, phase, created_at_ms, changed_at_ms)
+         VALUES ('t_maple', 'seed', 'maple', 'host:b', '${phase}', 1, 2)`,
+      );
+    };
+
+    ctx.writePair('current');
+    ctx.change(ctx.copy, definition.sql);
+    ctx.change(ctx.current, definition.sql);
+
+    if (row.began === 'before') {
+      writeTicket(ctx.copy, 'offered');
+    }
+
+    if (row.source === 'still here') {
+      ctx.change(ctx.current, "INSERT INTO imps (id, name) VALUES ('seed', 'maple')");
+    }
+
+    writeTicket(ctx.current, row.phase);
+
+    ctx.seal(ctx.dataPath, ctx.copy);
+
+    const result = ctx.run();
+
+    expect({
+      exitCode: result.exitCode,
+      stderr: result.stderr.toString(),
+      calls: ctx.readCalls(),
+      marker: ctx.readMarker(ctx.current),
+    }).toStrictEqual({
+      exitCode: 1,
+      stderr: expect.toInclude('imp maple (seed) was handed over after the copy'),
+      calls: 'systemctl stop imp-host\n',
+      marker: 'current',
+    });
+  },
+);
+
 test('it refuses a copied open ticket after the target took the imp', () => {
   const ctx = setupTest();
 

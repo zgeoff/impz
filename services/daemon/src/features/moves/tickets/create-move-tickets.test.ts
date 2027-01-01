@@ -494,6 +494,25 @@ test('it ends a move under way after both hosts turn their settings off', async 
   });
 });
 
+test('it still knows that it handed an imp over when it starts again a year later', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.createStopped();
+  const sent = await ctx.runMove('dev');
+
+  await ctx.waitForEnd(sent.ticket);
+
+  ctx.source.advance(365 * 86_400_000);
+
+  await ctx.source.restartImpd();
+
+  const status = await ctx.source.client.moves.status({ id: imp.id });
+
+  expect({ ticket: status.ticket, phase: status.phase }).toStrictEqual({
+    ticket: sent.ticket,
+    phase: 'removed',
+  });
+});
+
 test('it answers the call open twice with the same answer, and brings one imp', async () => {
   const ctx = await setupTest();
 
