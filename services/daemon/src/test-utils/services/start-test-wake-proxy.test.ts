@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createForwardedPeers } from '../../services/wake-proxy/forwarded-peers';
-import { seedLoopbackImp } from '../imps/seed-loopback-imp';
+import { seedLoopbackImp } from '../core/seed-loopback-imp';
 import { startStubHeaderEcho } from './start-stub-header-echo';
 import { startTestWakeProxy } from './start-test-wake-proxy';
 

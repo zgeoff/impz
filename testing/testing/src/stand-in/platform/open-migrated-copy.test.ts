@@ -3,7 +3,7 @@ import { createImage, listImages } from '@impz/daemon/host/impd/images/create-im
 import { openHostDatabase } from '@impz/daemon/host/impd/open-host-database';
 import { readNames } from '@impz/daemon/host/platform/db/read-names';
 import { MIGRATIONS } from '@impz/daemon/test-utils';
-import { buildMockNewImage } from '@impz/daemon/test-utils/imps/build-mock-new-image';
+import { buildMockNewImage } from '@impz/daemon/test-utils/services/build-mock-new-image';
 import { sql } from 'kysely';
 import { openMigratedCopy } from './open-migrated-copy';
 

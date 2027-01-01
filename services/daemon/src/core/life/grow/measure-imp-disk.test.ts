@@ -4,7 +4,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
+import { getStubPid } from '../../../test-utils/core/get-stub-pid';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
 import { seedOperation } from '../../../test-utils/platform/seed-operation';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';

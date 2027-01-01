@@ -4,7 +4,7 @@ import invariant from 'tiny-invariant';
 import { buildClaimToken } from '../../core/claims/build-claim-token';
 import { buildTargetCaller } from '../../impd/build-target-caller';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildMockNewImp } from '../../test-utils/core/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createImp } from '../../test-utils/platform/create-imp';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';

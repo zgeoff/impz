@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { awaitWithClock } from '@impz/shared/test-utils/await-with-clock';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { buildMockImpRecord } from '../../../test-utils/imps/build-mock-imp-record';
+import { buildMockImpRecord } from '../../../test-utils/core/build-mock-imp-record';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { buildStubGuestMemory } from '../../../test-utils/vm/build-stub-guest-memory';
 import { shrinkForSleep } from './shrink-for-sleep';

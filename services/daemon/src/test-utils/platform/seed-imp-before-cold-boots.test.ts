@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import { listColdBoots, writeColdBootRow } from '../../core/state/list-cold-boots';
 import { createImage } from '../../impd/images/create-image';
-import { buildMockNewImage } from '../imps/build-mock-new-image';
-import { buildMockNewImp } from '../imps/build-mock-new-imp';
+import { buildMockNewImp } from '../core/build-mock-new-imp';
+import { buildMockNewImage } from '../services/build-mock-new-image';
 import { createImp } from './create-imp';
 import { createTestDatabase } from './create-test-database';
 import { seedImpBeforeColdBoots } from './seed-imp-before-cold-boots';

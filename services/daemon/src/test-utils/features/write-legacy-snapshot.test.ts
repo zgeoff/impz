@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { exportImp } from '../../core/definition/export-imp';
 import { parseBackupManifest } from '../../features/backups/parse-backup-manifest';
-import { buildMockDefinition } from '../imps/build-mock-definition';
-import { buildMockSavedImp } from '../imps/build-mock-saved-imp';
+import { buildMockDefinition } from '../core/build-mock-definition';
+import { buildMockSavedImp } from './build-mock-saved-imp';
 import { buildStubManifestDeps } from './build-stub-manifest-deps';
 import { writeLegacySnapshot } from './write-legacy-snapshot';
 

@@ -6,7 +6,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
+import { readBrokenInvariants } from '../../../test-utils/core/read-broken-invariants';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { seedImpFact } from '../../../test-utils/platform/seed-imp-fact';
 import { seedOperationParams } from '../../../test-utils/platform/seed-operation-params';

@@ -17,7 +17,7 @@ import { BOOT_KIND, BootParamsSchema } from '../core/life/start/boot-params';
 import { readImpById } from '../core/rows/list-imps';
 import { createLinuxHostDriver } from '../drivers/host/create-linux-host-driver';
 import { readStartTicks } from '../platform/process/read-stat-fields';
-import { createStubGovernedHost } from '../test-utils/imp-ops/create-stub-governed-host';
+import { createStubGovernedHost } from '../test-utils/core/create-stub-governed-host';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
 import { seedImpFact } from '../test-utils/platform/seed-imp-fact';
 import { seedOperation } from '../test-utils/platform/seed-operation';

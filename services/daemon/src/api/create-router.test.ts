@@ -29,9 +29,9 @@ import { removeTokenRecord } from '../services/access/storage/list-token-records
 import { PEER_HEADER } from '../services/wake-proxy/forwarded-peers';
 import { tryExecSocket } from '../test-utils/api/try-exec-socket';
 import { tryImpdSocket } from '../test-utils/api/try-impd-socket';
-import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewApiCall } from '../test-utils/platform/build-mock-new-api-call';
 import { updateImpMove } from '../test-utils/platform/seed-move-claim';
+import { buildMockNewImage } from '../test-utils/services/build-mock-new-image';
 import { buildMockPrincipal } from '../test-utils/services/build-mock-principal';
 import { buildRemovedAfterAccessPrincipal } from '../test-utils/services/build-removed-after-access-principal';
 import { buildStubTailscale } from '../test-utils/services/build-stub-tailscale';

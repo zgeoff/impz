@@ -13,7 +13,7 @@ import { readImpByRef } from '../../core/rows/read-imp-by-ref';
 import { updateImpSettings } from '../../core/rows/update-imp-settings';
 import { requireAnswer } from '../../impd/require-answer';
 import { readCallAudit } from '../../services/access/audit/read-call-audit';
-import { getStubPid } from '../../test-utils/imps/get-stub-pid';
+import { getStubPid } from '../../test-utils/core/get-stub-pid';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';

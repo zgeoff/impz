@@ -47,7 +47,7 @@ Choose the kind by the boundary that the code under test reaches:
 - **Command fakes** answer a CLI that impd spawns, such as `zfs`, `nft`, `tailscale`, `restic` or
   `docker`. Each is a `build-stub-*` or `create-stub-*` file named for its CLI, such as
   [`build-stub-zfs.ts`](../../../../services/daemon/src/test-utils/vm/build-stub-zfs.ts) or
-  [`create-stub-docker-cli.ts`](../../../../services/daemon/src/test-utils/imps/create-stub-docker-cli.ts).
+  [`create-stub-docker-cli.ts`](../../../../services/daemon/src/test-utils/services/create-stub-docker-cli.ts).
   Each one keeps a model of the state behind the CLI and records the argv it got. Assert on the
   resulting state, and on the argv only when the argv is the contract.
 - **Real servers on loopback or a unix socket** answer a call that MSW passes through or can't see:
@@ -130,12 +130,12 @@ Without `frozenClockMs`, the wait runs on the wall clock.
 These harnesses build on `startTestImpd`:
 
 - **The impd pool**,
-  [`createTestImpdPool`](../../../../services/daemon/src/test-utils/imps/create-test-impd-pool.ts),
+  [`createTestImpdPool`](../../../../services/daemon/src/test-utils/core/create-test-impd-pool.ts),
   lends one impd to each case of a property-based test, and removes every imp the case left before
   the next case. When a case shuts impd down, call the `retire` the case receives. The pool then
   drops that impd, and the next case boots a fresh one.
 - **The move hosts**,
-  [`createMoveHosts`](../../../../services/daemon/src/test-utils/imp-ops/create-move-hosts.ts),
+  [`createMoveHosts`](../../../../services/daemon/src/test-utils/features/create-move-hosts.ts),
   start a source impd and a target impd for a move. `setupMoveHosts`, in the same file, registers a
   stack itself and calls `createMoveHosts` with it. Pass a fetch hook to see every request the
   source sends to the target. The fake VMM numbers VMs from 1 on each host, so match the two hosts'

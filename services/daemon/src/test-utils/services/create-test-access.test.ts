@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockCoreImp } from '../imps/build-mock-core-imp';
+import { buildMockCoreImp } from '../core/build-mock-core-imp';
 import { createTestDatabase } from '../platform/create-test-database';
 import { buildMockPrincipal } from './build-mock-principal';
 import { createTestAccess } from './create-test-access';

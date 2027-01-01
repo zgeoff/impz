@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
 import { toApiCheckpoint } from '../api/to-api-checkpoint';
-import { buildMockCheckpointRecord } from '../test-utils/imp-ops/build-mock-checkpoint-record';
-import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
+import { buildMockImpRecord } from '../test-utils/core/build-mock-imp-record';
+import { buildMockCheckpointRecord } from '../test-utils/features/build-mock-checkpoint-record';
 import { toLoggedEvent } from './to-logged-event';
 
 function setupTest() {

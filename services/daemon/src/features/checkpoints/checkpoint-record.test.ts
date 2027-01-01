@@ -5,14 +5,14 @@ import {
   buildCopiedCheckpointStore,
 } from '../../impd/build-checkpoint-store';
 import { createImage } from '../../impd/images/create-image';
-import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
-import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-checkpoint';
-import { seedCheckpointPin } from '../../test-utils/imp-ops/seed-checkpoint-pin';
-import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
-import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildMockNewImp } from '../../test-utils/core/build-mock-new-imp';
+import { buildMockNewCheckpoint } from '../../test-utils/features/build-mock-new-checkpoint';
+import { seedAdoptedCheckpoint } from '../../test-utils/features/seed-adopted-checkpoint';
+import { seedCheckpointPin } from '../../test-utils/features/seed-checkpoint-pin';
 import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedCheckpointForkHeld } from '../../test-utils/platform/seed-checkpoint-fork-held';
+import { buildMockNewImage } from '../../test-utils/services/build-mock-new-image';
 import { checkpointCopies } from './checkpoint-copies';
 import {
   listCheckpointFiles,

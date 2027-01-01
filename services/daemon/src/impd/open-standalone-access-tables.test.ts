@@ -6,7 +6,7 @@ import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-
 import { readImpByName } from '../core/rows/list-imps';
 import { loadTokenStore } from '../services/access/auth/token-store';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
-import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
+import { buildMockNewImp } from '../test-utils/core/build-mock-new-imp';
 import { createImp } from '../test-utils/platform/create-imp';
 import { updateImpMove } from '../test-utils/platform/seed-move-claim';
 import { seedSecret } from '../test-utils/platform/seed-secret';

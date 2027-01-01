@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
+import { buildMockNewImp } from '../../../test-utils/core/build-mock-new-imp';
 import { createImp } from '../../../test-utils/platform/create-imp';
 import { readImpByName } from '../../rows/list-imps';
 

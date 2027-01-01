@@ -9,7 +9,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
+import { getStubPid } from '../../../test-utils/core/get-stub-pid';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../../../test-utils/vm/build-stub-cpu-cgroups';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';

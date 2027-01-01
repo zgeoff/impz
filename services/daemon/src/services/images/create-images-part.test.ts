@@ -2,10 +2,10 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { toRefusalError } from '../../api/to-refusal-error';
 import { createImage } from '../../impd/images/create-image';
-import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
-import { buildStubImageCalls } from '../../test-utils/imps/build-stub-image-calls';
+import { buildMockNewImage } from '../../test-utils/services/build-mock-new-image';
 import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
 import { buildStubHostCall } from '../../test-utils/services/build-stub-host-call';
+import { buildStubImageCalls } from '../../test-utils/services/build-stub-image-calls';
 import { buildCredentialGoneRefusal } from '../access/build-credential-gone-refusal';
 import { createImagesPart } from './create-images-part';
 

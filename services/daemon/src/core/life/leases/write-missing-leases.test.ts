@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import { createImage } from '../../../impd/images/create-image';
-import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
-import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
+import { buildMockNewImp } from '../../../test-utils/core/build-mock-new-imp';
 import { createImp } from '../../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { buildMockNewImage } from '../../../test-utils/services/build-mock-new-image';
 import { parsePrefix64 } from '../../drivers/network/derive-guest-ip6';
 import { deriveSlotAddress, parseSubnet } from '../../drivers/network/derive-slot-address';
 import { GUEST_LINK } from '../../drivers/network/guest-link';

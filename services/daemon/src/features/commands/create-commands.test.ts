@@ -23,7 +23,7 @@ import { openStandaloneAccessTables } from '../../impd/open-standalone-access-ta
 import { removeTokenRecord } from '../../services/access/storage/list-token-records';
 import { tryExecSocket } from '../../test-utils/api/try-exec-socket';
 import { tryImpdSocket } from '../../test-utils/api/try-impd-socket';
-import { getStubPid } from '../../test-utils/imps/get-stub-pid';
+import { getStubPid } from '../../test-utils/core/get-stub-pid';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';

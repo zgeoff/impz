@@ -4,12 +4,12 @@ import { buildImpdLog } from '../../../impd/build-impd-log';
 import { createImage } from '../../../impd/images/create-image';
 import { openStandaloneAccessTables } from '../../../impd/open-standalone-access-tables';
 import { ImpdError } from '../../../platform/errors/impd-error';
-import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
-import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
+import { buildMockNewImp } from '../../../test-utils/core/build-mock-new-imp';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { createImp } from '../../../test-utils/platform/create-imp';
 import { createTestBackground } from '../../../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { buildMockNewImage } from '../../../test-utils/services/build-mock-new-image';
 import { listApiCalls } from '../storage/list-api-calls';
 import { createApiAudit, findImpName, toAuditedImp } from './api-audit';
 

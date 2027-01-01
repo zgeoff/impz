@@ -16,7 +16,7 @@ import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import invariant from 'tiny-invariant';
 import type { AgentDial } from '../../core/drivers/vm/types';
-import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
+import { waitForOutcome } from '../../test-utils/core/wait-for-outcome';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { AgentWaitError } from './agent-wait-error';
 import {

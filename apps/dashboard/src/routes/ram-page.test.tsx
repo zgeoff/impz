@@ -1,6 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { readImpByName } from '@impz/daemon/test-utils';
-import { getStubPid } from '@impz/daemon/test-utils/imps/get-stub-pid';
+import { getStubPid } from '@impz/daemon/test-utils/core/get-stub-pid';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { within } from '@testing-library/react';
 import invariant from 'tiny-invariant';

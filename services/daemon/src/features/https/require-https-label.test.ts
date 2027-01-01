@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'bun:test';
-import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
+import { buildMockCoreImp } from '../../test-utils/core/build-mock-core-imp';
 import { requireHttpsLabel } from './require-https-label';
 
 test('it refuses to start when an imp already has the name of the API host', async () => {

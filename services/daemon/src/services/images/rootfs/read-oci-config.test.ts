@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
 import { updateEnv } from '@zgeoff/testing';
-import { createStubOciFetch } from '../../../test-utils/imps/create-stub-oci-fetch';
+import { createStubOciFetch } from '../../../test-utils/services/create-stub-oci-fetch';
 import { readOciConfig } from './read-oci-config';
 
 async function setupTest() {

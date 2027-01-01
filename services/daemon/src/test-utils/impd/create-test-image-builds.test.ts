@@ -9,8 +9,8 @@ import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-
 import { loadConfig } from '../../config';
 import { createDiskBudget } from '../../core/files/disk-budget';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
+import { createFilesTar } from '../services/create-files-tar';
 import { createImageArtifactDeps } from '../vm/create-image-artifact-deps';
-import { createFilesTar } from './create-files-tar';
 import { createTestImageBuilds } from './create-test-image-builds';
 
 async function setupTest() {

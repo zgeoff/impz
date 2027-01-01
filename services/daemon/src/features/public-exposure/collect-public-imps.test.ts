@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
+import { buildMockCoreImp } from '../../test-utils/core/build-mock-core-imp';
 import { collectPublicImps } from './collect-public-imps';
 
 test('it collects the imps with an exposure', () => {

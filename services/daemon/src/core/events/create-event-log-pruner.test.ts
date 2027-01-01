@@ -3,11 +3,11 @@ import { createChangeSignal, createOperationRunner, readOperation } from '@impz/
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { createImage } from '../../impd/images/create-image';
 import type { ImpTransaction } from '../../platform/db/open-database';
-import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
-import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildMockNewImp } from '../../test-utils/core/build-mock-new-imp';
 import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
+import { buildMockNewImage } from '../../test-utils/services/build-mock-new-image';
 import { createEventLogPruner } from './create-event-log-pruner';
 
 async function setupTest() {

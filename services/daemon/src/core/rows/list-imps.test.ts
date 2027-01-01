@@ -1,8 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { createImage } from '../../impd/images/create-image';
-import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
-import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildMockNewImp } from '../../test-utils/core/build-mock-new-imp';
 import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
@@ -11,6 +10,7 @@ import { removeImp } from '../../test-utils/platform/remove-imp';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { seedRunningImp } from '../../test-utils/platform/seed-running-imp';
+import { buildMockNewImage } from '../../test-utils/services/build-mock-new-image';
 import { listColdBoots } from '../state/list-cold-boots';
 import { commitImpFact } from '../state/write-imp-fact';
 import {

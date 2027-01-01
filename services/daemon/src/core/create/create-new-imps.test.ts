@@ -8,7 +8,7 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
+import { readBrokenInvariants } from '../../test-utils/core/read-broken-invariants';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
 import { readGroupRecord } from '../../vm/backends/firecracker/group-record';

@@ -6,7 +6,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { getStubPid } from '../../test-utils/imps/get-stub-pid';
+import { getStubPid } from '../../test-utils/core/get-stub-pid';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';

@@ -25,14 +25,14 @@ import {
 } from '../../../drivers/session-logs/create-generation-log';
 import { createSessionLogStore } from '../../../drivers/session-logs/create-session-log-store';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { buildMockAgentSession } from '../../../test-utils/imps/build-mock-agent-session';
-import { buildMockSessionOutput } from '../../../test-utils/imps/build-mock-session-output';
-import { buildStubTapStream } from '../../../test-utils/imps/build-stub-tap-stream';
+import { buildMockSessionOutput } from '../../../test-utils/features/build-mock-session-output';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { dialStubAgent } from '../../../test-utils/vm/dial-stub-agent';
 import type { ExecStream } from '../../../vm/agent-client/exec-stream';
+import { buildMockAgentSession } from '../test-utils/build-mock-agent-session';
 import { buildStubGenerationLogGate } from '../test-utils/build-stub-generation-log-gate';
 import { buildStubTapOpener } from '../test-utils/build-stub-tap-opener';
+import { buildStubTapStream } from '../test-utils/build-stub-tap-stream';
 import type { LogDeps } from '../types';
 import { createSessionLogs } from './session-log-service';
 import type { SessionLogImp } from './session-log-service';

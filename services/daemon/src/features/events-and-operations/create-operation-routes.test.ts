@@ -18,7 +18,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { formatOperationPrincipal } from '../../core/events/format-operation-principal';
 import { readImpByName } from '../../core/rows/list-imps';
-import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
+import { waitForOutcome } from '../../test-utils/core/wait-for-outcome';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedOperation } from '../../test-utils/platform/seed-operation';

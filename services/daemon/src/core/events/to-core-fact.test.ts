@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { toTagged } from '@zgeoff/std';
-import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
+import { buildMockImpRecord } from '../../test-utils/core/build-mock-imp-record';
 import type { ImpID } from '../tables/types';
 import { toCoreFact } from './to-core-fact';
 

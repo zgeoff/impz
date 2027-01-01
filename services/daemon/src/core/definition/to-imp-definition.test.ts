@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { buildMockDefinition } from '../../test-utils/imps/build-mock-definition';
-import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
+import { buildMockDefinition } from '../../test-utils/core/build-mock-definition';
+import { buildMockImpRecord } from '../../test-utils/core/build-mock-imp-record';
 import { toImpDefinition } from './to-imp-definition';
 
 test('it uses the digest for an imp that predates image names and leaves out the runtime fields', () => {

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createImage, listImages } from '@impz/daemon/host/impd/images/create-image';
 import { openHostDatabase } from '@impz/daemon/host/impd/open-host-database';
-import { buildMockNewImage } from '@impz/daemon/test-utils/imps/build-mock-new-image';
+import { buildMockNewImage } from '@impz/daemon/test-utils/services/build-mock-new-image';
 import { openDatabaseFile } from './open-database-file';
 
 async function setupTest() {

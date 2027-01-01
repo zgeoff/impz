@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
+import { buildMockImpRecord } from '../../test-utils/core/build-mock-imp-record';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { formatImpTarget, readImpByTarget } from './read-imp-by-target';

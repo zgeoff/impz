@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import {
   buildTrustedRecord,
   createStubPeerHost,
-} from '../../../test-utils/imp-ops/create-stub-peer-host';
+} from '../../../test-utils/features/create-stub-peer-host';
 import { buildTicketHeader } from './build-ticket-header';
 import { readPeerResponse } from './read-peer-response';
 import { signPeerAnswer } from './sign-peer-answer';

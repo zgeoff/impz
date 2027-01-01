@@ -21,7 +21,7 @@ import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../core/rows/list-imps';
-import { seedLoopbackImp } from '../test-utils/imps/seed-loopback-imp';
+import { seedLoopbackImp } from '../test-utils/core/seed-loopback-imp';
 import { seedAwakeUntil } from '../test-utils/platform/seed-awake-until';
 import { startStubHeaderEcho } from '../test-utils/services/start-stub-header-echo';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';

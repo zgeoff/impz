@@ -3,7 +3,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
-import { waitForOutcome } from '../../../test-utils/imps/wait-for-outcome';
+import { waitForOutcome } from '../../../test-utils/core/wait-for-outcome';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { readImpByName, updateImpActivity } from '../../rows/list-imps';
 import { buildRefused } from '../../tables/refused';

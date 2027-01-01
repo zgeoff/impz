@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import { writeArtifactHold } from '../../core/files/artifacts/write-artifact-hold';
-import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
+import { buildMockNewImage } from '../../test-utils/services/build-mock-new-image';
 import { buildImageStorage } from '../build-image-storage';
 import { createImage } from './create-image';
 import { listEvictableImages } from './list-evictable-images';

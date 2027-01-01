@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runChildTests } from '@impz/shared/test-utils/run-child-tests';
 import { createImage } from '../../impd/images/create-image';
-import { buildMockNewImage } from '../imps/build-mock-new-image';
+import { buildMockNewImage } from '../services/build-mock-new-image';
 import { buildQueryGate } from './build-query-gate';
 import { createTestDatabase } from './create-test-database';
 

@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { buildSeedClaim } from '@impz/testing/stand-in/build-seed-claim';
 import type { Imp } from '../../core/write-imp/imp';
-import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
+import { buildMockCoreImp } from '../../test-utils/core/build-mock-core-imp';
 import { buildStubDial } from '../../test-utils/vm/build-stub-dial';
 import { createGuestActivity } from './create-guest-activity';
 

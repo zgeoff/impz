@@ -1,5 +1,5 @@
 import { expect, expectTypeOf, test } from 'bun:test';
-import { buildMockDefinition } from '../../test-utils/imps/build-mock-definition';
+import { buildMockDefinition } from '../../test-utils/core/build-mock-definition';
 import type { Definition } from '../write-imp/imp';
 import { buildDefinition } from './build-definition';
 import type { Given } from './field-rules';

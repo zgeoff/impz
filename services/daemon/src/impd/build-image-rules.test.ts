@@ -6,8 +6,8 @@ import { runCommand } from '@impz/process-bun';
 import { createBuildEngine } from '../features/image-builds/build-engine';
 import { DOCKERFILE_FRONTEND } from '../features/image-builds/dockerfile/dockerfile-frontend';
 import type { GuestExec } from '../features/image-builds/types';
-import { createStubDockerCli } from '../test-utils/imps/create-stub-docker-cli';
-import type { StubDockerCliOptions } from '../test-utils/imps/create-stub-docker-cli';
+import { createStubDockerCli } from '../test-utils/services/create-stub-docker-cli';
+import type { StubDockerCliOptions } from '../test-utils/services/create-stub-docker-cli';
 import { buildImageRules } from './build-image-rules';
 
 async function setupTest() {

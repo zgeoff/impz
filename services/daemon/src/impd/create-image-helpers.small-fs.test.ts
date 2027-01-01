@@ -9,9 +9,9 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { runUploadedBuild } from '../test-utils/impd/run-uploaded-build';
-import { createFilesTar } from '../test-utils/imps/create-files-tar';
-import { createStubDockerCli } from '../test-utils/imps/create-stub-docker-cli';
-import { createTreeTar } from '../test-utils/imps/create-tree-tar';
+import { createFilesTar } from '../test-utils/services/create-files-tar';
+import { createStubDockerCli } from '../test-utils/services/create-stub-docker-cli';
+import { createTreeTar } from '../test-utils/services/create-tree-tar';
 import { startDiskSampler } from '../test-utils/vm/start-disk-sampler';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
 

@@ -14,7 +14,7 @@ import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
 import { createGroupIndex } from '../../vm/backends/firecracker/create-group-index';
 import { createKernelOopsWatch } from '../../vm/host/create-kernel-oops-watch';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
-import { buildMockNewImp } from '../imps/build-mock-new-imp';
+import { buildMockNewImp } from '../core/build-mock-new-imp';
 import { createImp } from '../platform/create-imp';
 import { seedImpFact } from '../platform/seed-imp-fact';
 import { buildTestVmPaths } from '../vm/build-test-vm-paths';

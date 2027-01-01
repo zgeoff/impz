@@ -1,6 +1,6 @@
 import { expect, expectTypeOf, test } from 'bun:test';
 import invariant from 'tiny-invariant';
-import { buildMockDefinition } from '../../test-utils/imps/build-mock-definition';
+import { buildMockDefinition } from '../../test-utils/core/build-mock-definition';
 import { buildCopyInput } from './build-copy-input';
 import { exportImp } from './export-imp';
 import type { ImpCopy } from './export-imp';

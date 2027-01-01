@@ -8,8 +8,8 @@ import {
 } from '@impz/api';
 import { waitFor } from '@zgeoff/testing';
 import { buildRefused } from '../../core/tables/refused';
-import { buildMockSessionOutput } from '../../test-utils/imps/build-mock-session-output';
-import { buildStubClientOpener } from '../../test-utils/imps/build-stub-client-opener';
+import { buildMockSessionOutput } from '../../test-utils/features/build-mock-session-output';
+import { buildStubClientOpener } from '../../test-utils/features/build-stub-client-opener';
 import { buildStubAgentExecStream } from '../../test-utils/vm/build-stub-agent-exec-stream';
 import { buildStubExecSocket } from '../../test-utils/vm/build-stub-exec-socket';
 import { createExecSession } from './create-exec-session';
