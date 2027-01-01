@@ -1,13 +1,13 @@
 import invariant from 'tiny-invariant';
-import type { FoundImpFact, ObservedImpFact, WriteWithFact } from '../../core/state/types';
-import { writeImpFact } from '../../core/state/write-imp-fact';
-import { commitHeldRecord } from '../../core/turns/commit-held-record';
-import { isHeldRecord } from '../../core/turns/is-held-record';
-import type { HeldRecord } from '../../core/turns/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
+import { commitHeldRecord } from '../turns/commit-held-record';
+import { isHeldRecord } from '../turns/is-held-record';
+import type { HeldRecord } from '../turns/types';
+import type { FoundImpFact, ObservedImpFact, WriteWithFact } from './types';
+import { writeImpFact } from './write-imp-fact';
 
 export function updateLockedImpState(
   db: ImpDatabase,

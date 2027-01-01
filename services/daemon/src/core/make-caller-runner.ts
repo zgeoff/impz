@@ -1,14 +1,14 @@
 import type { OperationRunner } from '@impz/durable';
-import { CAPTURE_KIND } from '../core/capture/read-open-captures';
-import { GROW_KIND, RESTORE_KIND } from '../core/events/constants';
-import type { Beginner } from '../core/events/create-beginner';
-import { formatOperationPrincipal } from '../core/events/format-operation-principal';
-import { CLAIM_WAKE_KIND, TEMPLATE_RESTORE_KIND, WAKE_KIND } from '../core/life/load/wake-params';
-import { REMOVE_KIND } from '../core/life/remove/read-open-removals';
-import { FORCED_SLEEP_KIND, SLEEP_KIND } from '../core/life/sleep/sleep-params';
-import { BOOT_KIND } from '../core/life/start/boot-params';
-import { STOP_KIND } from '../core/life/stop/create-stored-stops';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
+import { CAPTURE_KIND } from './capture/read-open-captures';
+import { GROW_KIND, RESTORE_KIND } from './events/constants';
+import type { Beginner } from './events/create-beginner';
+import { formatOperationPrincipal } from './events/format-operation-principal';
+import { CLAIM_WAKE_KIND, TEMPLATE_RESTORE_KIND, WAKE_KIND } from './life/load/wake-params';
+import { REMOVE_KIND } from './life/remove/read-open-removals';
+import { FORCED_SLEEP_KIND, SLEEP_KIND } from './life/sleep/sleep-params';
+import { BOOT_KIND } from './life/start/boot-params';
+import { STOP_KIND } from './life/stop/create-stored-stops';
 
 // The work that starts and ends the VM of an imp, and its removal. A caller may ask for it, and impd
 // does it on its own too, such as when an imp is idle.

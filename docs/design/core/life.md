@@ -468,7 +468,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it asks the restart hook before a failed stop and keeps a surviving VM and its awake deadline`
       in `core/life/restart/create-restart-operation.test.ts`
 - [x] A create that a feature refuses is undone: `it undoes a create that a feature refuses` in
-      `imps/imps/imp-commands.test.ts`
+      `core/life/create-imp-commands.test.ts`
 - [x] A forced stop ends the leases in its commit, and a restart keeps them:
       `it commits lease cleanup once when a forced $command is interrupted $moment` and
       `it keeps the lease and hold through a watchdog %s` in `features/leases/create-leases.test.ts`

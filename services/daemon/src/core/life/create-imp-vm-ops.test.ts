@@ -15,18 +15,6 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import fc from 'fast-check';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
-import { parsePrefix64 } from '../../core/drivers/network/derive-guest-ip6';
-import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
-import { readTaggedArtifact } from '../../core/files/artifacts/read-tagged-artifact';
-import { writeTag } from '../../core/files/artifacts/write-tag';
-import { buildSleepTag } from '../../core/files/build-sleep-tag';
-import { listSlotLeases } from '../../core/life/leases/list-slot-leases';
-import { WAKE_KIND } from '../../core/life/load/wake-params';
-import { REMOVE_KIND } from '../../core/life/remove/read-open-removals';
-import { SLEEP_KIND, SleepParamsSchema } from '../../core/life/sleep/sleep-params';
-import { BOOT_KIND } from '../../core/life/start/boot-params';
-import { isRefused } from '../../core/tables/refused';
-import type { ImpID } from '../../core/tables/types';
 import { buildNetnsRuleset } from '../../drivers/network/build-netns-ruleset';
 import {
   listImps,
@@ -69,6 +57,18 @@ import type { KernelOopsWatch } from '../../vm/host/create-kernel-oops-watch';
 import type { PoolCap } from '../../vm/host/host-resources';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpVmPaths } from '../../vm/storage/vm-paths';
+import { parsePrefix64 } from '../drivers/network/derive-guest-ip6';
+import { buildFirecrackerHandle } from '../drivers/vm/vm-handle';
+import { readTaggedArtifact } from '../files/artifacts/read-tagged-artifact';
+import { writeTag } from '../files/artifacts/write-tag';
+import { buildSleepTag } from '../files/build-sleep-tag';
+import { isRefused } from '../tables/refused';
+import type { ImpID } from '../tables/types';
+import { listSlotLeases } from './leases/list-slot-leases';
+import { WAKE_KIND } from './load/wake-params';
+import { REMOVE_KIND } from './remove/read-open-removals';
+import { SLEEP_KIND, SleepParamsSchema } from './sleep/sleep-params';
+import { BOOT_KIND } from './start/boot-params';
 
 async function setupTest(
   options: {

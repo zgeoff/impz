@@ -3,10 +3,10 @@ import type { Config } from '../config';
 import type { Beginner } from '../core/events/create-beginner';
 import { createStorageGc } from '../core/files/create-storage-gc';
 import { trimImpLogs } from '../core/files/trim-imp-logs';
+import type { Imps } from '../core/life/create-life';
 import { appendCapturedCheckpoint as appendCaptured } from '../features/checkpoints/append-captured-checkpoint';
 import { checkpointCopies } from '../features/checkpoints/checkpoint-copies';
 import type { ExposureStore } from '../features/public-exposure/create-exposure-store';
-import type { Imps } from '../imps/imps/imp-service';
 import type { ImpQueries } from '../platform/db/open-database';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import {

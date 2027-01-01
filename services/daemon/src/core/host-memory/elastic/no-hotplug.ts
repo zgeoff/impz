@@ -1,4 +1,4 @@
-import type { MemoryHotplug } from '../core/drivers/vm/types';
+import type { MemoryHotplug } from '../../drivers/vm/types';
 
 export const NO_HOTPLUG: MemoryHotplug = {
   readGuestMemory: () => Promise.reject(new Error('this VM runtime has no memory hotplug')),

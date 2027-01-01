@@ -218,7 +218,7 @@ const hooks: Hooks = { beforeStop, requiredStopRows: 'forced' };
   protects holds too. A caller who asks for a stop, a sleep or a move that stops a running imp can
   proceed despite a hold. Route
   [a stop](../../../services/daemon/src/core/life/stop/create-stops.ts),
-  [a sleep](../../../services/daemon/src/imps/imps/imp-commands.ts) and
+  [a sleep](../../../services/daemon/src/core/life/create-imp-commands.ts) and
   [a move](../../../services/daemon/src/features/moves/tickets/create-sender.ts) through the same
   hook.
 - When the VM fails to stop, the leases stand. After a stop commits, log the number of leases it

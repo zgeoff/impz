@@ -1,6 +1,6 @@
-import type { VmHandle } from '../../core/drivers/vm/vm-handle';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { ImpHost, ImpMemory } from './imp-context';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { HostResources } from '../../../vm/host/host-resources';
+import type { VmHandle } from '../../drivers/vm/vm-handle';
 
 export interface MergeFlags {
   readonly recordLost: (id: string) => void;
@@ -22,9 +22,16 @@ export function createMergeFlags(): MergeFlags {
   };
 }
 
+interface MergeContext {
+  // ksm is null when the host merges no guest's pages
+  readonly config: { readonly ksm: object | null };
+  readonly host: Pick<HostResources, 'ksm'>;
+  readonly mergeFlags: Pick<MergeFlags, 'clearLost' | 'recordLost'>;
+}
+
 // Before Linux 6.19 (590c03ca6a3f), ksmd can clear the merge flag during the exec.
 export async function checkMergeFlag(
-  context: ImpHost & ImpMemory,
+  context: MergeContext,
   imp: Readonly<{ id: string; name: string }>,
   handle: VmHandle,
 ): Promise<void> {
@@ -56,7 +63,7 @@ export async function checkMergeFlag(
 }
 
 export async function checkAdoptedMergeFlag(
-  context: ImpHost & ImpMemory,
+  context: MergeContext,
   imp: Readonly<{ id: string; name: string }>,
   handle: VmHandle,
 ): Promise<void> {

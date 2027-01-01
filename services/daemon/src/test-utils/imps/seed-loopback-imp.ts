@@ -1,6 +1,6 @@
 import type { SeedImpInput, SeedImps } from '@impz/testing/stand-in/types';
 import invariant from 'tiny-invariant';
-import type { Imps } from '../../imps/imps/imp-service';
+import type { Imps } from '../../core/life/create-life';
 import { readImpById, updateImpAddress } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';

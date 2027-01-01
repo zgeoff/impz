@@ -311,7 +311,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `core/host-memory/ram-governor.test.ts`
 - [x] The charge of a VM that would not die stays, also after a restart:
       `it keeps the pool cap and charge of a failed wake whose VM will not die, until the parked undo ends it`
-      in `imps/imps/imp-vm-ops.test.ts`
+      in `core/life/create-imp-vm-ops.test.ts`
 - [x] The answer is `DISK_FULL` when the imps in the way have no disk to sleep to:
       `it answers DISK_FULL when the imps in the way have no disk to sleep to` in
       `core/host-memory/create-memory-queue.test.ts`

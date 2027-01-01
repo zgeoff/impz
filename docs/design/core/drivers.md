@@ -306,7 +306,7 @@ Look beside each tick for the check and beside each struck item for the reason. 
       `it retries stop against a surviving process before allowing new disk access` in
       `drivers/vm/create-vm-driver.test.ts` and
       `it leaves an imp in error with its snapshot, and boots nothing cold, when the VM of a failed wake will not die`
-      in `imps/imps/imp-vm-ops.test.ts`
+      in `core/life/create-imp-vm-ops.test.ts`
 - [x] The stage and the old disk of open work stay through a start:
       `#start keeps a partial replacement and the old disk of open work through an orphan sweep` in
       `vm/storage/create-xfs-backend.test.ts` and

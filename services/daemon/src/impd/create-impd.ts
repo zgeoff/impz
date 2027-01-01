@@ -8,6 +8,7 @@ import { removeStaleOperationHolders } from '../core/files/artifacts/remove-stal
 import { writeDiskOriginHolds } from '../core/files/artifacts/write-disk-origin-holds';
 import { readLiveStorage } from '../core/files/read-live-storage';
 import { removeUnusedDrives } from '../core/files/remove-unused-drives';
+import type { Imps } from '../core/life/create-life';
 import { importSleepSnapshots } from '../core/life/saved-memory/import-sleep-snapshots';
 import { importBootTemplates } from '../core/life/templates/import-boot-templates';
 import type { FollowImpRows } from '../core/state/types';
@@ -37,7 +38,6 @@ import { createImpdFiles } from './create-impd-files';
 import { createImpdFirewall } from './create-impd-firewall';
 import type { LeaseView } from './create-impd-firewall';
 import { createImpdHost } from './create-impd-host';
-import { createImpdImps } from './create-impd-imps';
 import { createImpdLifecycle } from './create-impd-lifecycle';
 import {
   appendCapturedCheckpoint,
@@ -63,6 +63,7 @@ import { setupDefaultImage } from './setup-default-image';
 import { startImpdListeners } from './start-impd-listeners';
 import { startImpdTickers } from './start-impd-tickers';
 import { startLongWork } from './start-long-work';
+import { wireCore } from './wire-core';
 import { wireImageBuilders } from './wire-image-builders';
 import { wireImpViews } from './wire-imp-views';
 import { wireImpdRuntime } from './wire-impd-runtime';
@@ -175,7 +176,7 @@ async function startImpdParts(
     deps.readTailscale ?? (() => readTailscaleStatus(config.tailscaleEnabled, deps.runCommand));
 
   const impRows: { follow?: FollowImpRows } = {};
-  const readImps = (): ReturnType<typeof createImpdImps>['imps'] => imps;
+  const readImps = (): Imps => imps;
 
   const parts = await wireImpdRuntime(config, deps, {
     self: { issuer: self.key.kid, key: self.key },
@@ -240,7 +241,7 @@ async function startImpdParts(
 
   parts.setupPrograms(broker.prepareGuest, deps.clock.schedule);
 
-  const governed = createImpdImps(config, deps, {
+  const governed = wireCore(config, deps, {
     ...parts.forImps,
     startHooks: createImpdStartHooks(deps, parts.startParts, firewall, readImps),
     storage: stored,

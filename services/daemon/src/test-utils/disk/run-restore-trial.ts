@@ -9,6 +9,7 @@ import { buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { createImpdOperations } from '../../core/events/create-impd-operations';
 import { buildSleepTag } from '../../core/files/build-sleep-tag';
 import {
   RESTORE_KIND,
@@ -16,7 +17,6 @@ import {
 } from '../../core/life/restore/create-restore-operation';
 import { readDiskHeldArtifactIds } from '../../core/life/restore/read-disk-held-artifact-ids';
 import { BootParamsSchema, RESTORE_BOOT_KIND } from '../../core/life/start/boot-params';
-import { createImpdOperations } from '../../impd/register-reconcilers';
 import { readImpById } from '../../platform/db/list-imps';
 import { usedMemoryFile } from '../../vm/sleep/used-memory-file';
 import { buildImpVmPaths } from '../../vm/storage/vm-paths';

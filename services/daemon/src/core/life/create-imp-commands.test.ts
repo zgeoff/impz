@@ -7,10 +7,6 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { buildImpOverBudgetError } from '../../core/host-memory/ram-budget-error';
-import { listSlotLeases } from '../../core/life/leases/list-slot-leases';
-import { buildRefused } from '../../core/tables/refused';
-import type { Check } from '../../core/write-imp/ask';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { readImpByName } from '../../platform/db/list-imps';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
@@ -19,6 +15,10 @@ import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { buildImpOverBudgetError } from '../host-memory/ram-budget-error';
+import { buildRefused } from '../tables/refused';
+import type { Check } from '../write-imp/ask';
+import { listSlotLeases } from './leases/list-slot-leases';
 
 async function setupTest(boundaries: TestImpdOptions['boundaries'] = {}) {
   const stack = new AsyncDisposableStack();

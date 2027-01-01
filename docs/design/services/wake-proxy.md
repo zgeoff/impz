@@ -272,7 +272,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it frees a slot only once the connection of a request it cut has closed` in
       `services/wake-proxy/create-imp-sender.test.ts`
 - [x] `it keeps an imp’s port open while its lease is replaced` passes in
-      `services/wake-proxy/create-wake-proxy.test.ts`. In `imps/imps/imp-commands.test.ts`,
+      `services/wake-proxy/create-wake-proxy.test.ts`. In `core/life/create-imp-commands.test.ts`,
       `it lets the egress rules and connections go when it releases a lease, and keeps the port and the certificate of the imp`
       passes too.
 - [x] `it names a taken port in host info` passes, and the 30-second loop opens the port once it is

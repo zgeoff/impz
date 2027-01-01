@@ -2,9 +2,9 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
-import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
-import { buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
+import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
+import { buildImpPaths } from '../../../vm/storage/build-imp-paths';
 
 function setupTest(
   options: Pick<
