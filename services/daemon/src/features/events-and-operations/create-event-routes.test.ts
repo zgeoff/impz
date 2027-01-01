@@ -1042,7 +1042,6 @@ test('it gives an imp the same fields in a snapshot, an event and imps.get', asy
   await ctx.client.sessions.list({ name: 'shop/dev' });
   await ctx.impd.idle.runCheck();
   await ctx.client.imps.expose({ name: 'shop/dev', auth: 'none' });
-  await ctx.client.leases.acquire({ name: 'shop/dev', label: 'job', ttlSeconds: 60 });
 
   const before = await ctx.client.events.snapshot();
 
@@ -1076,18 +1075,17 @@ test('it gives an imp the same fields in a snapshot, an event and imps.get', asy
     url: 'http://dev--shop.imp.localhost:7080',
     createdAt: new Date(Date.UTC(2026, 0, 1)),
     lastActiveAt: new Date(Date.UTC(2026, 0, 1)),
-    holdUntil: new Date(Date.UTC(2026, 0, 1, 0, 1)),
     ramMib: 300,
     rssMib: 340,
     sessions: 0,
     cpu: { limit: null, weight: 100 },
     inner: { up: true, restarts: 7 },
-    leases: { leases: [], otherCount: 1 },
+    leases: { leases: [], otherCount: 0 },
     public: { auth: 'none' },
     resources: { wakeCount: 0, awakeMs: 0 },
   };
 
-  // imps.get adds what its caller may do, the leases that the caller may see and a late DNS record
+  // imps.get adds what its caller may do and a late DNS record
   expect({ snapshot: snapshot.imps, event: changed.imp, shown }).toStrictEqual({
     snapshot: [view],
     event: view,
@@ -1095,10 +1093,6 @@ test('it gives an imp the same fields in a snapshot, an event and imps.get', asy
       ...view,
       canExec: true,
       allowedActions: ['use', 'sleep', 'stop', 'update', 'copy', 'remove'],
-      leases: {
-        leases: [expect.objectContaining({ owner: expect.objectContaining({ label: 'job' }) })],
-        otherCount: 0,
-      },
       public: { auth: 'none', warning: expect.stringContaining('is not written yet') },
     },
   });

@@ -366,7 +366,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       field that differs, in `features/events-and-operations/create-event-routes.test.ts`. For the
       field `move`, see
       `it shows an open move on the imp in a snapshot, an event and imps.get alike` in
-      `features/moves/create-move-calls.test.ts`
+      `features/moves/create-move-calls.test.ts`, and for `leases`,
+      `it counts the leases in a snapshot and an event, and lists them in imps.get` in
+      `features/leases/create-leases.test.ts`
 - [x] "it misses no change around a snapshot" passes: an imp changes between the two reads, in
       `features/events-and-operations/create-event-routes.test.ts`
 - [x] A stream goes on from a position after a restart, with no event twice and none missing:

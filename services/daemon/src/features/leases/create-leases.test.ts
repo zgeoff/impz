@@ -574,6 +574,31 @@ test('it emits held with the lease counts but no owners on an acquire', async ()
   expect(held.imp.leases).toStrictEqual({ leases: [], otherCount: 1 });
 });
 
+test('it counts the leases in a snapshot and an event, and lists them in imps.get', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const before = await ctx.client.events.snapshot();
+  const lease = await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
+  const page = await ctx.client.events.list(before.position);
+  const snapshot = await ctx.client.events.snapshot();
+  const shown = await ctx.client.imps.get({ name: 'dev' });
+
+  const held = page.events.find((event) => event.ev === 'ImpChanged' && event.reason === 'held');
+
+  invariant(held?.ev === 'ImpChanged');
+
+  const views = [held.imp, ...snapshot.imps, shown];
+  const counted = { leases: { leases: [], otherCount: 1 }, holdUntil: lease.until };
+
+  expect(
+    views.map((imp) => ({ leases: imp.leases, holdUntil: imp.holdUntil ?? null })),
+  ).toStrictEqual([counted, counted, { ...counted, leases: { leases: [lease], otherCount: 0 } }]);
+});
+
 test('it resumes from a legacy hold without replaying the core twin', async () => {
   const ctx = await setupTest();
 
