@@ -1,13 +1,12 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { getLogger, resetSync } from '@logtape/logtape';
+import { getLogger, resetSync, withContext } from '@logtape/logtape';
 import { getImpdLogger } from './get-impd-logger';
 import { setupLogging } from './setup-logging';
-import { withImpLogContext } from './with-imp-log-context';
 
 function setupTest() {
   const lines: string[] = [];
 
-  setupLogging((line) => {
+  setupLogging(['host', 'job'], (line) => {
     lines.push(line);
   });
 
@@ -26,24 +25,24 @@ test('it writes a line with the level, the category and the message', () => {
   expect(ctx.lines).toStrictEqual(['INFO impd.broker listening on :8443\n']);
 });
 
-test('it writes the imp a logger is about', () => {
+test('it writes the leading properties a logger holds, in the order they were asked for', () => {
   const ctx = setupTest();
 
-  getImpdLogger('imps').with({ imp: 'web' }).warning('asleep');
+  getImpdLogger('backup').with({ job: 'nightly', host: 'one', tries: '2' }).warning('late');
 
-  expect(ctx.lines).toStrictEqual(['WARNING impd.imps imp=web asleep\n']);
+  expect(ctx.lines).toStrictEqual(['WARNING impd.backup host=one job=nightly late\n']);
 });
 
-test('it writes the imp of the context a line is written in, across an await', async () => {
+test('it writes the leading properties of the context of a line, across an await', async () => {
   const ctx = setupTest();
 
-  await withImpLogContext('web', async () => {
+  await withContext({ job: 'nightly' }, async () => {
     await Promise.resolve();
 
-    getImpdLogger('memory').info('grew');
+    getImpdLogger('backup').info('done');
   });
 
-  expect(ctx.lines).toStrictEqual(['INFO impd.memory imp=web grew\n']);
+  expect(ctx.lines).toStrictEqual(['INFO impd.backup job=nightly done\n']);
 });
 
 test('it writes an error value with its message', () => {
@@ -79,7 +78,7 @@ test('it writes each line to stdout when given no writer', async () => {
       '-e',
       `import { getImpdLogger } from './get-impd-logger';
 import { setupLogging } from './setup-logging';
-setupLogging();
+setupLogging([]);
 getImpdLogger('gc').info('removed 2 drives');`,
     ],
     { cwd: import.meta.dir, stdout: 'pipe' },

@@ -1,9 +1,9 @@
 import { expect, mock, test } from 'bun:test';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { removeSlotLease } from '../../../core/life/leases/remove-slot-lease';
 import { isRefused } from '../../../core/tables/refused';
 import type { ImpID } from '../../../core/tables/types';
-import { removeSlotLease } from '../../../platform/db/remove-slot-lease';
 import { writeSlotLease } from '../../../platform/db/write-slot-lease';
 import { buildMockSlotLease } from '../../../test-utils/host-net/build-mock-slot-lease';
 import { createTestPolicyCore } from '../../../test-utils/network/create-test-policy-core';

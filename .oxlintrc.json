@@ -311,7 +311,7 @@
           ],
           "daemon-core-data": [
             "services/daemon/src/core/{claims,tables,write-imp,events,definition,state}/**",
-            "services/daemon/src/core/files/{create-file-arrivals,create-files,create-open-holds,create-saved-file-proofs,create-saved-files,read-file-metadata,read-ready-file,read-saved-files,types}.{test.,}ts"
+            "services/daemon/src/core/files/{checkpoint-identity-schema,create-file-arrivals,create-files,create-open-holds,create-saved-file-proofs,create-saved-files,read-file-metadata,read-ready-file,read-saved-file-memory-notes,read-saved-files,saved-memory-notes-schema,types}.{test.,}ts"
           ],
           // the saved-file store and what reads its rows
           "daemon-core-files": [
@@ -327,7 +327,7 @@
           "daemon-artifacts": ["services/daemon/src/core/files/artifacts/**"],
           // the saved files outside the store that the layers above the core call
           "daemon-stored-files": [
-            "services/daemon/src/core/files/{build-sleep-tag,disk-budget,disk-usage-cache}.ts"
+            "services/daemon/src/core/files/{build-sleep-tag,disk-budget,disk-usage-cache,read-saved-file-memory-notes}.ts"
           ],
           "daemon-claim-contract": ["services/daemon/src/core/write-imp/claim.ts"],
           "daemon-claim-checks": [
@@ -335,7 +335,7 @@
             "services/daemon/src/core/write-imp/claim.ts"
           ],
           "daemon-target-check": [
-            "services/daemon/src/core/write-imp/{ask,require-target-caller}.ts"
+            "services/daemon/src/core/write-imp/{ask,require-target-caller,resolve-imp-becomes}.ts"
           ],
           "daemon-state-input": [
             "services/daemon/src/core/state/{types,write-imp-fact,require-transition,constants,decide-imp-change,create-kernel-fault-reader}.ts"
@@ -366,7 +366,7 @@
           "daemon-turn-reads": [
             "services/daemon/src/platform/db/{list-imps,open-database,read-imp-by-target,read-open-removals,types}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/process/{get-impd-logger,keyed-mutex,with-imp-log-context}.ts"
+            "services/daemon/src/platform/process/{get-impd-logger,keyed-mutex}.ts"
           ],
           "daemon-stop-input": [
             "services/daemon/src/core/tables/refused.ts",
@@ -483,7 +483,7 @@
             "services/daemon/src/core/capture/{create-paused-capture,create-synced-disk-capture}.ts"
           ],
           "daemon-file-hold-contract": [
-            "services/daemon/src/core/files/types.ts",
+            "services/daemon/src/core/files/{checkpoint-identity-schema,types}.ts",
             "services/daemon/src/core/tables/{create-transactions,refused,types}.ts"
           ],
           "daemon-exec-budget-refusal": [
@@ -627,7 +627,7 @@
           "daemon-checkpoint-inputs": [
             "services/daemon/src/api/to-api-checkpoint.ts",
             "services/daemon/src/core/definition/define-copy-part.ts",
-            "services/daemon/src/platform/db/{append-imp-event,checkpoint-identity-schema,list-imps,open-database,with-imp-transaction,write-artifact-hold}.ts",
+            "services/daemon/src/platform/db/{append-imp-event,list-imps,open-database,with-imp-transaction,write-artifact-hold}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts"
           ],
           "daemon-fork-inputs": [
@@ -732,6 +732,7 @@
             "services/daemon/src/services/access/storage/{list-api-calls,list-token-records,types}.ts"
           ],
           "daemon-access-platform": [
+            "services/daemon/src/core/write-imp/resolve-imp-becomes.ts",
             "services/daemon/src/platform/{caller,errors,http,secrets,ssh}/**",
             "services/daemon/src/platform/db/{db,image-record,imps-schema,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,to-imp-attributes,to-imp-claim,to-move-claim,types}.ts",
             "services/daemon/src/platform/process/{command-runner,create-ttl-cache,get-impd-logger}.ts",
@@ -861,8 +862,9 @@
           ],
           "daemon-move-inputs": [
             "services/daemon/src/platform/guest-link-schema.ts",
-            "services/daemon/src/platform/db/{checkpoint-identity-schema,open-database,read-send-ticket,service-ports-schema,with-imp-transaction}.ts",
+            "services/daemon/src/platform/db/{open-database,read-send-ticket,service-ports-schema,with-imp-transaction}.ts",
             "services/daemon/src/vm/sleep/{snapshot-meta,vm-identity}.ts",
+            "services/daemon/src/core/files/checkpoint-identity-schema.ts",
             "services/daemon/src/core/files/artifacts/constants.ts"
           ],
           "daemon-imp-ops": ["services/daemon/src/imp-ops/**"],
@@ -2928,7 +2930,7 @@
         "services/daemon/src/platform/db/{db,dump-schema,generated-core-migrations}.ts",
         "services/daemon/src/platform/db/migrations/**",
         // the exceptions, by the part that takes each: delete a name with its move. services/access
-        "services/daemon/src/platform/caller/{format-principal,format-retry-key,parse-operation-principal,resolve-imp-becomes,types}.ts",
+        "services/daemon/src/platform/caller/{format-retry-key,parse-operation-principal,types}.ts",
         "services/daemon/src/platform/db/{format-operation-principal,list-visible-rows}.ts",
         // services/images
         "services/daemon/src/platform/db/{create-image,drop-unnamed-image-pins,image-record,probe-image-alias,read-image-in-use,remove-image-name,write-image-name}.ts",
@@ -2940,18 +2942,16 @@
         // the credential broker
         "services/daemon/src/platform/db/{read-broker-peer,write-audit-entry}.ts",
         // core/files
-        "services/daemon/src/platform/{build-arrival-keys,saved-memory-notes-schema}.ts",
-        "services/daemon/src/platform/db/{artifact-row,build-imp-disk-holder,checkpoint-identity-schema,read-saved-file-memory-notes,write-artifact-hold}.ts",
+        "services/daemon/src/platform/build-arrival-keys.ts",
+        "services/daemon/src/platform/db/{artifact-row,build-imp-disk-holder,write-artifact-hold}.ts",
         // core/events
         "services/daemon/src/platform/db/{append-imp-change,append-imp-event,create-imp-event-log,event-bus,imp-log-entry,is-host-label-change,is-imp-set-change,read-imp-events-after,tail-imp-events}.ts",
         // the network slots of core/life
         "services/daemon/src/platform/{attachment-schema,guest-link-schema}.ts",
-        "services/daemon/src/platform/db/{allocate-slot,list-slot-leases,list-taken-slots,read-guest-link,read-slot-lease,remove-slot-lease,slot-lease,slot-taken-error,to-slot-lease,write-guest-link,write-lease-attachment,write-lease-state,write-slot-lease}.ts",
+        "services/daemon/src/platform/db/{allocate-slot,list-slot-leases,list-taken-slots,read-guest-link,read-slot-lease,slot-lease,slot-taken-error,to-slot-lease,write-guest-link,write-lease-attachment,write-lease-state,write-slot-lease}.ts",
         // the rows of an imp, in the core
         "services/daemon/src/platform/db/{build-address-refusal-error,find-address-refusal,imp-clash-error,imps-schema,list-cold-boots,list-imps,read-address-refusal,read-imp-by-ref,read-imp-by-target,read-open-captures,read-open-removals,require-free-host-label,to-imp-attributes,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,to-move-claim,types,update-imp-settings}.ts",
         "services/daemon/src/platform/errors/{address-taken-error,build-not-found-error}.ts",
-        // the log, which has to lose the word for an imp
-        "services/daemon/src/platform/process/{setup-logging,with-imp-log-context}.ts",
         // the transaction that reports each imp it writes, in the core
         "services/daemon/src/platform/db/{observe-imp-writes,with-imp-transaction}.ts",
         // the VM driver

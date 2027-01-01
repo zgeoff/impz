@@ -1,5 +1,6 @@
 import { readOperation } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
+import { withContext } from '@logtape/logtape';
 import { toSettledResult } from '@zgeoff/std';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -15,7 +16,6 @@ import {
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { TryResult } from '../../platform/process/keyed-mutex';
-import { withImpLogContext } from '../../platform/process/with-imp-log-context';
 import { checkStoredClaim } from '../claims/check-stored-claim';
 import { ImpClaimError } from '../claims/imp-claim-error';
 import { createImpRepair } from '../repair/create-imp-repair';
@@ -126,7 +126,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
     imp: ImpRecord,
     action: (imp: HeldRecord) => Promise<T>,
     token?: ClaimToken,
-  ) => turns.withRecord(imp, (held) => withImpLogContext(held.name, () => action(held)), token);
+  ) => turns.withRecord(imp, (held) => withContext({ imp: held.name }, () => action(held)), token);
 
   const repair = createImpRepair({
     db: context.db,

@@ -1,6 +1,6 @@
-import { formatPrincipal } from '../../platform/caller/format-principal';
 import type { Principal } from '../../platform/caller/types';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
+import { formatPrincipal } from './principal/format-principal';
 import { hasAllGrant } from './principal/has-all-grant';
 
 // Putting an imp on a network lets it reach the imps on that network, so the principal needs

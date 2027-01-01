@@ -1,8 +1,8 @@
 import { ImpIDSchema } from '@impz/api';
 import { isRecord, toTagged } from '@zgeoff/std';
 import * as z from 'zod';
-import { SavedMemoryNotesSchema } from '../../platform/saved-memory-notes-schema';
 import type { ImpID, Json } from '../tables/types';
+import { SavedMemoryNotesSchema } from './saved-memory-notes-schema';
 
 export function readFileMetadata(text: string | null, storedOrigin: string | null) {
   const raw: unknown = text === null ? null : JSON.parse(text);

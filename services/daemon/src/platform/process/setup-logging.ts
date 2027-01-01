@@ -2,12 +2,15 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { configureSync } from '@logtape/logtape';
 import type { LogRecord } from '@logtape/logtape';
 
-export function setupLogging(write: (line: string) => void = writeStdout): void {
+export function setupLogging(
+  leadingProperties: readonly string[],
+  write: (line: string) => void = writeStdout,
+): void {
   configureSync({
     reset: true,
     sinks: {
       lines: (record) => {
-        write(renderLogLine(record));
+        write(renderLogLine(record, leadingProperties));
       },
     },
     loggers: [
@@ -31,9 +34,14 @@ interface RenderedRecord {
   readonly properties: Readonly<Record<string, unknown>>;
 }
 
-function renderLogLine(record: RenderedRecord): string {
-  const imp = record.properties['imp'];
-  const about = typeof imp === 'string' ? `imp=${imp} ` : '';
+function renderLogLine(record: RenderedRecord, leadingProperties: readonly string[]): string {
+  const about = leadingProperties
+    .map((name) => {
+      const value = record.properties[name];
+
+      return typeof value === 'string' ? `${name}=${value} ` : '';
+    })
+    .join('');
 
   const message = record.message
     .map((part) => (typeof part === 'string' ? part : Bun.inspect(part)))

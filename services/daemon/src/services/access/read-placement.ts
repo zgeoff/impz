@@ -1,7 +1,7 @@
 import { LabelsSchema, ProjectNameSchema } from '@impz/api';
 import type { ImpAttributes } from '@impz/api';
 import * as z from 'zod';
-import { resolveImpBecomes } from '../../platform/caller/resolve-imp-becomes';
+import { resolveImpBecomes } from '../../core/write-imp/resolve-imp-becomes';
 
 // What a call puts an imp in: the project and labels the input names, each left out when it names
 // none.

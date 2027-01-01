@@ -11,7 +11,7 @@ import { openDatabase } from './platform/db/open-database';
 import { setupLogging } from './platform/process/setup-logging';
 
 export function startImpd(config: Config, shutdown: ImpdShutdown): Promise<Impd> {
-  setupLogging();
+  setupLogging(['imp']);
 
   return createImpd(config, {
     clock: systemClock,

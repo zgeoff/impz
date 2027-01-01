@@ -13,7 +13,7 @@ import { buildMockImpRoute } from './build-mock-imp-route';
 import { startStubCutStream } from './start-stub-cut-stream';
 import { startTestWakeProxy } from './start-test-wake-proxy';
 
-setupLogging();
+setupLogging([]);
 
 const stack = new AsyncDisposableStack();
 

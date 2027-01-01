@@ -5,7 +5,7 @@ const listeners = new Set<(line: string) => void>();
 
 export function startImpdLogCapture(onLine: (line: string) => void): () => void {
   if (listeners.size === 0) {
-    setupLogging((line) => {
+    setupLogging(['imp'], (line) => {
       for (const listener of listeners) {
         listener(line.replace(/\n$/v, ''));
       }

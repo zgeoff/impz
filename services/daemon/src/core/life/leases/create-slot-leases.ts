@@ -12,7 +12,6 @@ import { readImpById } from '../../../platform/db/list-imps';
 import { listSlotLeases } from '../../../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { readSlotLease } from '../../../platform/db/read-slot-lease';
-import { removeSlotLease } from '../../../platform/db/remove-slot-lease';
 import type { SlotLease } from '../../../platform/db/slot-lease';
 import { writeLeaseAttachment } from '../../../platform/db/write-lease-attachment';
 import { writeLeaseState } from '../../../platform/db/write-lease-state';
@@ -22,6 +21,7 @@ import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
 import type { ImpID, SavedLease } from '../../drivers/network/types';
 import type { StartHookCalls } from '../hooks/types';
 import { pickSetupAction } from './pick-setup-action';
+import { removeSlotLease } from './remove-slot-lease';
 import { writeMissingLeases } from './write-missing-leases';
 
 export interface SlotLeasesDeps extends Pick<StartHookCalls, 'runAfterSlotFreed'> {
