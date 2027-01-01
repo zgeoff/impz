@@ -379,7 +379,7 @@ test('it gives no kernel oops trigger to a VM that booted after impd saw the oop
   const found = await ctx.imps.readImp({ kind: 'name', name: 'dev' });
 
   expect(found.state).toBe('stopped');
-  expect(found).not.toContainKey('error');
+  expect(found.error).toBeNull();
 });
 
 test('it gives no kernel oops trigger to a VM lost while the flag stays as impd found it at start', async () => {
@@ -397,7 +397,7 @@ test('it gives no kernel oops trigger to a VM lost while the flag stays as impd 
   const found = await ctx.imps.readImp({ kind: 'name', name: 'dev' });
 
   expect(found.state).toBe('stopped');
-  expect(found).not.toContainKey('error');
+  expect(found.error).toBeNull();
 });
 
 test('it holds only the imp whose Firecracker owned the thread a kernel oops killed', async () => {
@@ -453,7 +453,7 @@ test('it holds only the imp whose Firecracker owned the thread a kernel oops kil
 
   expect(foundHit.error).toBe('a kernel oops killed firecracker');
   expect(foundOther.state).toBe('stopped');
-  expect(foundOther).not.toContainKey('error');
+  expect(foundOther.error).toBeNull();
 });
 
 test('it starts an imp whose VM died after a kernel oops killed a thread of another VM', async () => {

@@ -3,37 +3,33 @@ import type { Clock } from '@zgeoff/std';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { LiveCredential } from '../api/types';
 import type { CheckedTarget } from '../core/write-imp/ask';
+import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
+import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildTargetCaller } from '../services/access/build-target-caller';
-import { listCallerImps } from '../services/access/list-caller-imps';
+import { isImpVisible } from '../services/access/principal/is-imp-visible';
 import type { ImpsAPIDeps } from './create-parts';
 import { makeCallerCreate } from './make-caller-create';
 import type { CallerCreateDeps } from './make-caller-create';
 import type { Part } from './types';
+import type { WiredImpViews } from './wire-imp-views';
 
 type Commands = ImpsAPIDeps['commands'];
 
-type ImpLists = Parameters<typeof listCallerImps>[0];
-
-// the same commands, on the imp that a call names
-interface TargetCommands extends ImpLists {
-  readonly readImp: (target: CheckedTarget) => ReturnType<Commands['readImp']>;
-  readonly readUrls: (target: CheckedTarget) => ReturnType<Commands['readUrls']>;
-  readonly startImp: (target: CheckedTarget) => ReturnType<Commands['startImp']>;
-  readonly wakeImp: (
-    target: CheckedTarget,
-    restartError?: boolean,
-  ) => ReturnType<Commands['wakeImp']>;
-  readonly stopImp: (target: CheckedTarget, isForced: boolean) => ReturnType<Commands['stopImp']>;
-  readonly sleepImp: (target: CheckedTarget, isForced: boolean) => ReturnType<Commands['sleepImp']>;
+// the same commands on the stored imp that a call names
+interface TargetCommands {
+  readonly listImps: (include: (imp: ImpRecord) => boolean) => Promise<ImpRecord[]>;
+  readonly readImp: (target: CheckedTarget) => Promise<ImpRecord>;
+  readonly findImp: (target: CheckedTarget) => Promise<ImpRecord>;
+  readonly startImp: (target: CheckedTarget) => Promise<ImpRecord>;
+  readonly wakeImp: (target: CheckedTarget, restartError?: boolean) => Promise<ImpRecord>;
+  readonly stopImp: (target: CheckedTarget, isForced: boolean) => Promise<ImpRecord>;
+  readonly sleepImp: (target: CheckedTarget, isForced: boolean) => Promise<ImpRecord>;
   readonly updateImp: (
     target: CheckedTarget<LiveCredential>,
     change: Parameters<Commands['updateImp']>[1],
-  ) => ReturnType<Commands['updateImp']>;
-  readonly resizeDisk: (
-    target: CheckedTarget,
-    diskMib: number,
-  ) => ReturnType<Commands['resizeDisk']>;
+  ) => Promise<{ readonly imp: ImpRecord; readonly warning?: string }>;
+  readonly resizeDisk: (target: CheckedTarget, diskMib: number) => Promise<ImpRecord>;
   readonly destroyImp: (
     target: CheckedTarget,
     options: Readonly<{ id: string | undefined }>,
@@ -43,6 +39,7 @@ interface TargetCommands extends ImpLists {
 export interface ImpsAPIWiring {
   readonly governed: Pick<CallerCreateDeps, 'creates' | 'operations'>;
   readonly imps: TargetCommands;
+  readonly views: Pick<WiredImpViews, 'toSeenImp' | 'readBaseViews' | 'urls'>;
   readonly storedImages: CallerCreateDeps['images'];
   readonly networks: CallerCreateDeps['networks'];
 }
@@ -60,16 +57,29 @@ export function wireImpsAPIDeps(
 ): ImpsAPIDeps {
   const imps = wiring.imps;
 
+  const readSeen = async (read: Promise<ImpRecord>) => {
+    const record = await read;
+
+    return wiring.views.toSeenImp(record);
+  };
+
   return {
     clock,
+    readBaseViews: wiring.views.readBaseViews,
+    urls: wiring.views.urls,
     readViewImps: core.readViewImps,
     readFields: makeImpFieldReader(publicParts, others, clock),
     commands: {
-      listImps: (sight) =>
-        listCallerImps(imps, { principal: sight.caller.principal, nowMs: sight.nowMs }),
+      listImps: async (sight) => {
+        const listed = await imps.listImps((imp) =>
+          isImpVisible(sight.caller.principal, toImpAttributes(imp), 'read', sight.nowMs),
+        );
+
+        return listed.map((imp) => wiring.views.toSeenImp(imp));
+      },
       readImp: (ask) =>
-        imps.readImp({ kind: 'resolved', imp: ask.call.imp, reference: ask.reference }),
-      readUrls: (ask) => imps.readUrls(toTarget(ask)),
+        readSeen(imps.readImp({ kind: 'resolved', imp: ask.call.imp, reference: ask.reference })),
+      readStoredImp: (ask) => readSeen(imps.findImp(toTarget(ask))),
       createImp: makeCallerCreate({
         ...wiring.governed,
         db: core.db,
@@ -77,14 +87,14 @@ export function wireImpsAPIDeps(
         images: wiring.storedImages,
         networks: wiring.networks,
       }),
-      startImp: (ask) => imps.startImp(toTarget(ask)),
-      wakeImp: (ask, restartError) => imps.wakeImp(toTarget(ask), restartError),
-      stopImp: (ask, isForced) => imps.stopImp(toTarget(ask), isForced),
-      sleepImp: (ask, isForced) => imps.sleepImp(toTarget(ask), isForced),
+      startImp: (ask) => readSeen(imps.startImp(toTarget(ask))),
+      wakeImp: (ask, restartError) => readSeen(imps.wakeImp(toTarget(ask), restartError)),
+      stopImp: (ask, isForced) => readSeen(imps.stopImp(toTarget(ask), isForced)),
+      sleepImp: (ask, isForced) => readSeen(imps.sleepImp(toTarget(ask), isForced)),
 
       // it decides on the old place of the imp and on the new one itself, from the caller alone
-      updateImp: (ask, change) =>
-        imps.updateImp(
+      updateImp: async (ask, change) => {
+        const updated = await imps.updateImp(
           {
             kind: 'resolved',
             imp: ask.call.imp,
@@ -92,8 +102,11 @@ export function wireImpsAPIDeps(
             caller: buildTargetCaller(ask.call.caller.principal),
           },
           change,
-        ),
-      resizeDisk: (ask, diskMib) => imps.resizeDisk(toTarget(ask), diskMib),
+        );
+
+        return { ...updated, imp: wiring.views.toSeenImp(updated.imp) };
+      },
+      resizeDisk: (ask, diskMib) => readSeen(imps.resizeDisk(toTarget(ask), diskMib)),
       removeImp: (ask, id) => imps.destroyImp(toTarget(ask), { id }),
     },
   };

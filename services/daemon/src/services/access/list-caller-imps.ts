@@ -13,8 +13,9 @@ export async function listCallerImps(
     isImpVisible(sight.principal, toImpAttributes(imp), 'read', sight.nowMs);
 
   const listed = await imps.listImps(canRead);
+  const views = await imps.readViews(listed);
 
-  // read after the list, so an imp that was destroyed since has no record and drops out
+  // read after the views, so an imp that was destroyed since has no record and drops out
   const records = await imps.listImpRecords();
 
   const readable = new Set(
@@ -23,5 +24,5 @@ export async function listCallerImps(
       .map((record) => record.id),
   );
 
-  return listed.filter((imp) => readable.has(imp.id));
+  return views.filter((imp) => readable.has(imp.id));
 }

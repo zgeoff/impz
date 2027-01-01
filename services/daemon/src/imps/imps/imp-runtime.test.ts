@@ -1182,9 +1182,10 @@ test('it shows no inner container from before a sleep once the imp wakes', async
   await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
 
   const awake = await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
+  const shown = await ctx.imps.toApi(awake);
 
-  expect(awake.state).toBe('running');
-  expect(awake).not.toContainKey('inner');
+  expect(shown.state).toBe('running');
+  expect(shown).not.toContainKey('inner');
 });
 
 test('it shows no inner container for an agent from before 0.14.0', async () => {

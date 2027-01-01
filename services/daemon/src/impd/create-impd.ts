@@ -61,6 +61,7 @@ import { setupDefaultImage } from './setup-default-image';
 import { startImpdListeners } from './start-impd-listeners';
 import { startImpdTickers } from './start-impd-tickers';
 import { startLongWork } from './start-long-work';
+import { wireImpViews } from './wire-imp-views';
 import { wireImpdRuntime } from './wire-impd-runtime';
 import { wireTicketHost } from './wire-ticket-host';
 
@@ -242,12 +243,6 @@ async function startImpdParts(
     host: hostParts,
     egress: { requirePolicy: egress.requirePolicy, writeNewPolicy: firewall.writeNewPolicy },
     ipv6: firewall.ipv6,
-    readServiceUrl: parts.tailnetNames?.readUrl ?? (() => null),
-    readTailnetHostname: async () => {
-      const status = await readTailscale();
-
-      return status.hostname;
-    },
     triggerSeal: () => reconcilerHolder.runner?.trigger('artifact-seal'),
     stopping: lifecycle.stopping,
   });
@@ -255,6 +250,19 @@ async function startImpdParts(
   impRows.follow = governed.governor.follow;
 
   const imps = governed.imps;
+
+  const views = wireImpViews(config, deps.clock, {
+    imps,
+    fieldPresenters: parts.fieldPresenters,
+    readDiskUsage: stored.diskUsage.read,
+    urlReaders: parts.urlReaders,
+    readTailnetHostname: async () => {
+      const status = await readTailscale();
+
+      return status.hostname;
+    },
+  });
+
   const retention = createArtifactRetention({ db, storage });
 
   stored.setImageTreeWriter(governed.writeImageTree);
@@ -420,6 +428,7 @@ async function startImpdParts(
 
   const wiring = {
     imps,
+    views,
     mcp: mcp.deps,
     access,
     hostId: self.id,
@@ -445,7 +454,7 @@ async function startImpdParts(
             backup: config.backup,
             db,
             openDatabase: deps.openDatabase,
-            imps,
+            imps: { ...imps, toApi: views.toApi },
             runCommand: deps.runCommand,
           },
     governed,
@@ -544,6 +553,7 @@ async function startImpdParts(
     systemFiles,
     governed,
     imps,
+    views,
     governor: governed.governor,
     secrets,
     broker,

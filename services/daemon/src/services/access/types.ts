@@ -82,8 +82,9 @@ export type Decision =
     };
 
 export interface ImpLists {
-  readonly listImps: (include?: (imp: ImpRecord) => boolean) => Promise<Imp[]>;
+  readonly listImps: (include?: (imp: ImpRecord) => boolean) => Promise<ImpRecord[]>;
   readonly listImpRecords: () => Promise<ImpRecord[]>;
+  readonly readViews: (imps: readonly ImpRecord[]) => Promise<Imp[]>;
 }
 
 export interface CallAccessReaders {

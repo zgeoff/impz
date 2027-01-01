@@ -1,5 +1,4 @@
 import { publicParts } from '@impz/api';
-import { toTagged } from '@zgeoff/std';
 import { collectImpFieldPresenters } from '../api/collect-imp-field-presenters';
 import type { PartAccess } from '../api/types';
 import type { StartPart } from '../core/life/hooks/types';
@@ -7,7 +6,6 @@ import type { StopPart } from '../core/life/stop/types';
 import type { FollowImpRows } from '../core/state/types';
 import { openTableCore } from '../core/tables/open-table-core';
 import type { ExtraTablePart } from '../core/tables/open-table-core';
-import type { ImpID } from '../core/tables/types';
 import type { ClaimsSpec } from '../core/write-imp/claim';
 import { makeRequireCheck } from '../core/write-imp/make-require-check';
 import { createExposureStore } from '../features/public-exposure/create-exposure-store';
@@ -198,16 +196,7 @@ export async function createImpdTables(
       readClaimToken: tableCore.readClaimToken,
       moveClaims: createMoveClaims(tableCore),
       moveFileHolds: createMoveFileHolds(tableCore),
-      impParts: {
-        stop: [...registered.earlyParts, ...(options?.stopParts ?? [])],
-        fieldPresenters: collectImpFieldPresenters(publicParts, registered.earlyParts),
-      },
-      urls: {
-        readPublicUrl: (imp: Readonly<{ id: string; project: string | null; name: string }>) =>
-          registered.publicExposure?.readUrl({ ...imp, id: toTagged<ImpID>(imp.id) }) ??
-          Promise.resolve(null),
-        formatHttpsUrl: registered.https?.formatUrl ?? (() => null),
-      },
+      impParts: { stop: [...registered.earlyParts, ...(options?.stopParts ?? [])] },
       sessions: {
         countSessions: (imp: ImpRecord) =>
           registered.sessions?.countSessions({
@@ -222,6 +211,12 @@ export async function createImpdTables(
       },
     },
     readCredential,
+    fieldPresenters: collectImpFieldPresenters(publicParts, registered.earlyParts),
+    urlReaders: {
+      readPublicURL: registered.publicExposure?.readUrl ?? (() => Promise.resolve(null)),
+      readServiceURL: registered.tailnetNames?.readUrl ?? (() => null),
+      formatHTTPSURL: registered.https?.formatUrl ?? (() => null),
+    },
     audit: registered.audit,
     revocations: registered.revocations,
     earlyParts: registered.earlyParts,

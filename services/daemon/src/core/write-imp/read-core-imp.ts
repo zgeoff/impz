@@ -90,7 +90,7 @@ async function readColdBoots(db: ImpQueries, ids: readonly string[]) {
   return Map.groupBy(rows, (row) => row.imp_id);
 }
 
-function buildCoreImp(row: ImpRecord, boots: readonly ColdBoot[], activity: Activity): Imp {
+export function buildCoreImp(row: ImpRecord, boots: readonly ColdBoot[], activity: Activity): Imp {
   const coldBoots = boots.map((boot) => ({
     bootID: boot.bootID,
     atMs: boot.atMs,

@@ -53,10 +53,7 @@ import { resolveImpBoundaries } from './resolve-imp-boundaries';
 import { wireBootTemplates } from './wire-boot-templates';
 import { wireVmDriver } from './wire-vm-driver';
 
-export interface GovernedParts extends Required<
-  Pick<ImpServiceDeps, 'impParts' | 'inners' | 'readServiceUrl'>
-> {
-  readonly urls: Required<Pick<ImpServiceDeps, 'readPublicUrl' | 'formatHttpsUrl'>>;
+export interface GovernedParts extends Pick<ImpServiceDeps, 'impParts' | 'inners'> {
   readonly startHooks: StartHookCalls;
   readonly checks: Pick<ImpServiceDeps, 'requireCheck'>;
   readonly sessions: Pick<ImpServiceDeps, 'countSessions' | 'readLegacySessions'>;
@@ -66,7 +63,6 @@ export interface GovernedParts extends Required<
   readonly host: ImpdHost;
   readonly egress: NonNullable<ImpServiceDeps['egress']>;
   readonly ipv6: Ipv6Plan | null;
-  readonly readTailnetHostname: NonNullable<ImpServiceDeps['readTailnetHostname']>;
 
   // wakes the seal reconciler, which starts after the imps are built
   readonly triggerSeal: () => void;
@@ -309,11 +305,7 @@ export function createImpdImps(
     host,
     runCommand: deps.runCommand,
     diskBudget: parts.storage.diskBudget,
-    readDiskUsage: parts.storage.diskUsage.read,
     egress: parts.egress,
-    readServiceUrl: parts.readServiceUrl,
-    ...parts.urls,
-    readTailnetHostname: parts.readTailnetHostname,
     clock: deps.clock,
     ...boundaries,
     admission,

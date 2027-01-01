@@ -15,7 +15,9 @@ stays.
 
 The composition root supplies the commands on an imp. Each one takes the call's own check, and
 decides on the imp again once it has the imp's turn. A caller whose access ended during the wait
-changes nothing.
+changes nothing. A command gives back the imp as impd stored it, and the feature builds the view
+once the imp's turn has ended. The event log and a restored backup show an imp through the same
+view.
 
 A create answers once the imp is recorded, and impd goes on with its disk and its boot. A retry with
 the same key finds the first create. The caller's access is read again for a retry, since the imp

@@ -1,6 +1,5 @@
 import type { JsonValue } from '@bufbuild/protobuf';
 import type { ServicesList } from '@impz/agent-protocol';
-import type { Imp } from '@impz/api';
 import invariant from 'tiny-invariant';
 import type { AgentDial } from '../../core/drivers/vm/types';
 import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
@@ -44,7 +43,6 @@ import {
 } from './imp-commands';
 import { createImpContext } from './imp-context';
 import type { ImpVms, ImpServiceDeps as ServiceDeps } from './imp-context';
-import { createImpPresenter } from './imp-presenter';
 import { createImpRuntime } from './imp-runtime';
 import type { ImpRuntime } from './imp-runtime';
 import { createImpVmOps } from './imp-vm-ops';
@@ -55,7 +53,6 @@ export interface ImpServiceDeps extends ServiceDeps {
   readonly readClaimToken: (imp: ImpRecord) => ClaimToken | undefined;
   readonly impParts: {
     readonly stop: readonly StopPart[];
-    readonly fieldPresenters: Parameters<typeof createImpPresenter>[1];
   };
   readonly storedStops: StoredStops;
 }
@@ -98,8 +95,6 @@ interface ImpCheckpointHooks {
 
   readonly pausedGuests: ImpVmOps['pausedGuests'];
   readonly dialImp: (imp: Pick<ImpRecord, 'name' | 'vmId'>) => AgentDial;
-  readonly toApi: (imp: ImpRecord) => Promise<Imp>;
-  readonly readRecordApi: (imp: ImpRecord, atMs: number) => Imp;
 
   // the creates that run as durable operations, once the program has the operations' runner
   readonly connectCreates: (operations: ImpCreateOperations) => ImpCreates;
@@ -108,17 +103,20 @@ interface ImpCheckpointHooks {
 export type ImpService = ImpCommands &
   Pick<ImpRuntime, 'openBuilderExec' | 'openDial' | 'openListener' | 'openAccept'> & {
     readonly countSessions: (imp: ImpRecord) => Promise<number | undefined>;
-    readonly readBootStatus: (imp: ImpRecord) => Promise<BootStatus>;
+    readonly readBootStatus: (imp: Pick<ImpRecord, 'id' | 'state'>) => Promise<BootStatus>;
 
     readonly guestNetwork: ImpVms['guestNetwork'];
 
     readonly isUnmergeable: (id: string) => boolean;
 
     readonly events: ImpEventLog;
-    readonly toApi: ImpCheckpointHooks['toApi'];
 
     readonly lookAtVMs: () => Promise<void>;
     readonly readUsage: VMUsageReader['readUsage'];
+    readonly readMemory: VMUsageReader['readMemory'];
+
+    // the memory that impd plugged into the imp's VM; undefined for an imp that it gave none
+    readonly readPluggedMib: (id: string) => number | undefined;
     readonly readCpuHost: () => { readonly hostCpus: number; readonly limitsEnforced: boolean };
 
     readonly readRebootReason: () => string | null;
@@ -176,7 +174,6 @@ export function createImpService(
   const ops = createImpVmOps(context, deps.storedStops, readSnapshotMetadata);
   let creates: ImpCreates | undefined;
   const countSessions = deps.countSessions ?? (() => Promise.resolve(undefined));
-  const presenter = createImpPresenter(context, deps.impParts.fieldPresenters);
   const events = context.db.log;
   const removals = connectRemovals(buildRemovalSteps(context));
 
@@ -184,7 +181,6 @@ export function createImpService(
     context,
     turns,
     ops,
-    presenter,
     startGrow: (imp, bytes, caller) => {
       invariant(creates);
 
@@ -266,8 +262,6 @@ export function createImpService(
     requireRunningImp: ops.requireRunningImp,
     pausedGuests: ops.pausedGuests,
     dialImp: (imp) => dialImpAgent(context.vms, imp),
-    toApi: presenter.readApi,
-    readRecordApi: presenter.readRecordApi,
     connectCreates: (operations) => {
       creates = createImpCreates({
         encodeClaim: deps.encodeClaim,
@@ -287,6 +281,8 @@ export function createImpService(
     events,
     lookAtVMs: () => lookAtRunningVMs(context),
     readUsage: context.usage.readUsage,
+    readMemory: context.usage.readMemory,
+    readPluggedMib: context.pluggedSizes.read,
     readCpuHost: () => ({
       hostCpus: context.host.hostCpus,
       limitsEnforced: context.host.cgroups?.isEnforced ?? false,

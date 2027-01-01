@@ -1,5 +1,5 @@
 import { formatImpRef, parseImpRef } from '@impz/api';
-import type { Imp, ImpRef, UpdateResult } from '@impz/api';
+import type { ImpRef } from '@impz/api';
 import invariant from 'tiny-invariant';
 import { requireHeldClaim } from '../../core/claims/require-held-claim';
 import { requireFreeName } from '../../core/create/require-free-name';
@@ -30,11 +30,10 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { MIB, growDiskFile, readFileBytes } from './grow-disk-file';
 import { growStoppedFilesystem } from './grow-stopped-filesystem';
 import type { ImpContext } from './imp-context';
-import type { ImpPresenter, ImpUrls } from './imp-presenter';
 import type { ImpVmOps } from './imp-vm-ops';
 import { removeImpDisk, removeLockedImp, stopLockedImp, stopRemovedImp } from './remove-locked-imp';
 import { updateImp } from './update-imp';
-import type { ImpUpdate } from './update-imp';
+import type { ImpUpdate, UpdatedImp } from './update-imp';
 
 interface DestroyOptions {
   readonly id?: string | undefined;
@@ -47,9 +46,14 @@ export interface ImpCommands {
     project?: string | null,
     servicePorts?: ServicePorts,
   ) => void;
-  readonly listImps: (include?: (imp: ImpRecord) => boolean) => Promise<Imp[]>;
+  readonly listImps: (include?: (imp: ImpRecord) => boolean) => Promise<ImpRecord[]>;
   readonly repairImp: ImpTurns['repairImp'];
-  readonly readImp: (name: ImpTarget) => Promise<Imp>;
+
+  // repairs the state of the imp first, from its VM
+  readonly readImp: ImpTurns['readImpForView'];
+
+  // the imp as its row is, for a caller who may use it
+  readonly findImp: ImpTurns['findImp'];
   readonly listImpRecords: () => Promise<ImpRecord[]>;
 
   // the imp that an ID, a name or project/name names; undefined for text that is none of those
@@ -57,27 +61,25 @@ export interface ImpCommands {
 
   // the imp a caller's reference names, read once for the call that carries it
   readonly readImpRecordByRef: (ref: Readonly<ImpRef>) => Promise<ImpRecord | undefined>;
-  readonly startImp: (name: ImpTarget) => Promise<Imp>;
+  readonly startImp: (name: ImpTarget) => Promise<ImpRecord>;
 
-  readonly stopImp: (name: ImpTarget, force?: boolean) => Promise<Imp>;
+  readonly stopImp: (name: ImpTarget, force?: boolean) => Promise<ImpRecord>;
   readonly destroyImp: (name: ImpTarget, options?: DestroyOptions) => Promise<void>;
 
   readonly destroyImpId: (id: string, token?: ClaimToken) => Promise<void>;
 
-  readonly readUrls: (name: ImpTarget) => Promise<ImpUrls>;
+  readonly sleepImp: (name: ImpTarget, force?: boolean) => Promise<ImpRecord>;
 
-  readonly sleepImp: (name: ImpTarget, force?: boolean) => Promise<Imp>;
+  readonly wakeImp: (name: ImpTarget, restartError?: boolean) => Promise<ImpRecord>;
 
-  readonly wakeImp: (name: ImpTarget, restartError?: boolean) => Promise<Imp>;
-
-  readonly resizeDisk: (name: ImpTarget, diskMib: number) => Promise<Imp>;
+  readonly resizeDisk: (name: ImpTarget, diskMib: number) => Promise<ImpRecord>;
 
   // A memory snapshot fixes the vCPU count, so it changes only while the imp
   // is stopped.
   readonly updateImp: (
     name: Parameters<typeof updateImp>[1],
     change: ImpUpdate,
-  ) => Promise<UpdateResult>;
+  ) => Promise<UpdatedImp>;
 }
 
 interface ImpCommandParts {
@@ -90,14 +92,12 @@ interface ImpCommandParts {
   readonly context: ImpContext;
   readonly turns: ImpTurns;
   readonly ops: ImpVmOps;
-  readonly presenter: ImpPresenter;
 }
 
 export function createImpCommands(parts: ImpCommandParts): ImpCommands {
   const context = parts.context;
   const turns = parts.turns;
   const ops = parts.ops;
-  const presenter = parts.presenter;
 
   return {
     requireFreeName: (name, project, servicePorts) => {
@@ -108,19 +108,12 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
       const imps = await listImps(context.db);
 
-      const selected = imps.filter(
-        (imp) => imp.claim?.isHidden !== true && (include?.(imp) ?? true),
-      );
-
-      return presenter.readApiList(selected);
+      return imps.filter((imp) => imp.claim?.isHidden !== true && (include?.(imp) ?? true));
     },
 
     repairImp: turns.repairImp,
-    readImp: async (name) => {
-      const imp = await turns.readImpForView(name);
-
-      return presenter.readApi(imp);
-    },
+    readImp: turns.readImpForView,
+    findImp: turns.findImp,
 
     listImpRecords: () => listImps(context.db),
     readImpRecord: (reference) => {
@@ -130,17 +123,12 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
     },
     readImpRecordByRef: (ref) => readImpByRef(context.db, ref),
 
-    startImp: (name) =>
-      turns.withImp(name, async (imp) => {
-        const running = await ops.requireRunningImp(imp);
-
-        return presenter.readApi(running);
-      }),
+    startImp: (name) => turns.withImp(name, ops.requireRunningImp),
 
     stopImp: (name, force = false) =>
       turns.withImp(name, async (imp) => {
         if (imp.state === 'stopped') {
-          return presenter.readApi(imp);
+          return imp;
         }
 
         if (imp.state === 'creating') {
@@ -153,7 +141,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
         const stopped = await ops.stopImpVm(imp, how, { caller: name.caller });
 
-        return presenter.readApi(stopped);
+        return stopped;
       }),
 
     destroyImp: async (name, options = {}) => {
@@ -182,16 +170,10 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
       );
     },
 
-    readUrls: async (name) => {
-      const imp = await turns.findImp(name);
-
-      return presenter.readUrls(imp);
-    },
-
     sleepImp: (name, force = false) =>
       turns.withImp(name, async (imp) => {
         if (imp.state === 'sleeping') {
-          return presenter.readApi(imp);
+          return imp;
         }
 
         requireTransition(imp.state, 'sleeping', 'sleep');
@@ -202,7 +184,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
         invariant(!isRefused(asleep));
 
-        return presenter.readApi(asleep);
+        return asleep;
       }),
 
     wakeImp: (name, restartError = true) =>
@@ -213,7 +195,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
         const running = await ops.requireRunningImp(imp);
 
-        return presenter.readApi(running);
+        return running;
       }),
 
     resizeDisk: (name, diskMib) =>
@@ -243,18 +225,16 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         }
 
         if (diskBytes === imp.diskBytes) {
-          return presenter.readApi(imp);
+          return imp;
         }
 
         // The disk is sparse. Only admission checks the reserve, never replay.
         await context.diskBudget.requireRoom(0);
 
-        const resized = await parts.startGrow(imp, diskBytes, name.caller);
-
-        return presenter.readApi(resized);
+        return parts.startGrow(imp, diskBytes, name.caller);
       }),
 
-    updateImp: (name, change) => updateImp({ context, turns, presenter }, name, change),
+    updateImp: (name, change) => updateImp({ context, turns }, name, change),
   };
 }
 

@@ -17,7 +17,6 @@ import type { VmHandle } from '../../core/drivers/vm/vm-handle';
 import type { ArtifactService } from '../../core/files/artifacts/types';
 import { createDiskBudget } from '../../core/files/disk-budget';
 import type { DiskBudget } from '../../core/files/disk-budget';
-import type { CachedDiskUsage } from '../../core/files/disk-usage-cache';
 import { createPluggedSizes } from '../../core/host-memory/elastic/plugged-sizes';
 import type { PluggedSizes } from '../../core/host-memory/elastic/plugged-sizes';
 import { createSwapActivity } from '../../core/host-memory/elastic/swap-activity';
@@ -145,18 +144,6 @@ export interface ImpServiceDeps {
   readonly probeUffdDevice: () => boolean;
   readonly probeTransparentHugePages: () => boolean;
 
-  // An older tailnet node can hold the configured name, so the live name can
-  // differ from it.
-  readonly readTailnetHostname?: () => Promise<string | null>;
-
-  readonly readServiceUrl?: (
-    imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>,
-  ) => string | null;
-  readonly readPublicUrl?: (
-    imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>,
-  ) => Promise<string | null>;
-  readonly formatHttpsUrl?: (label: string) => string | null;
-
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
 
   readonly sleep: (durationMs: number) => Promise<void>;
@@ -166,8 +153,6 @@ export interface ImpServiceDeps {
   readonly execStartTimer?: StartTimer;
 
   readonly diskBudget?: DiskBudget;
-
-  readonly readDiskUsage?: (impId: string) => CachedDiskUsage | undefined;
 
   readonly growFilesystem: (disk: string) => Promise<boolean>;
   readonly egress?: ImpEgress;
@@ -270,21 +255,10 @@ export interface ImpDisk {
   // the memory that an imp sleeps on, as artifacts keep it
   readonly sleepMemory: SleepMemory;
   readonly diskBudget: DiskBudget;
-  readonly readDiskUsage: (impId: string) => CachedDiskUsage | undefined;
 }
 
 export interface ImpNetwork {
   readonly egress: ImpEgress;
-  readonly readTailnetHostname: (() => Promise<string | null>) | undefined;
-  readonly readServiceUrl: (
-    imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>,
-  ) => string | null;
-
-  // null for an imp that is not on the internet
-  readonly readPublicUrl: (
-    imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>,
-  ) => Promise<string | null>;
-  readonly formatHttpsUrl: (label: string) => string | null;
 }
 
 export type ImpContext = ImpHost & ImpClock & ImpVms & ImpMemory & ImpGuest & ImpDisk & ImpNetwork;
@@ -475,15 +449,10 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
       storage: deps.storage,
     }),
     diskBudget,
-    readDiskUsage: deps.readDiskUsage ?? (() => {}),
   };
 
   const network: ImpNetwork = {
     egress: deps.egress ?? NO_EGRESS,
-    readTailnetHostname: deps.readTailnetHostname,
-    readServiceUrl: deps.readServiceUrl ?? (() => null),
-    readPublicUrl: deps.readPublicUrl ?? (() => Promise.resolve(null)),
-    formatHttpsUrl: deps.formatHttpsUrl ?? (() => null),
   };
 
   return { ...records, ...clock, ...vms, ...memory, ...guest, ...disk, ...network };
