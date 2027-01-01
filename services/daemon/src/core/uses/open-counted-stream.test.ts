@@ -15,9 +15,7 @@ test('it holds the use while the stream is open, and lets it go as the stream cl
 
   const whileOpen = ctx.guest.end.mock.calls.length;
 
-  if ('close' in opened) {
-    opened.close();
-  }
+  opened.close();
 
   expect({
     whileOpen,
@@ -32,7 +30,7 @@ test('it lets the use go and answers the refusal of a stream that the guest refu
 
   const opened = await openCountedStream(ctx.guest, () => Promise.resolve(refused));
 
-  expect(opened).toBe(refused);
+  expect(opened).toStrictEqual(refused);
   expect(ctx.guest.end).toHaveBeenCalledTimes(1);
 });
 

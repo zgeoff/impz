@@ -1962,7 +1962,7 @@ test('it drops a removal retry that comes due after its impd stops', async () =>
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
     stopping: ctx.impd.stopping,
-    imps: { ...ctx.impd.imps, destroyImpId },
+    imps: { destroyImpId, openBuilderExec: ctx.openBuilderExec },
     ensureImage: () => Promise.resolve(),
     startTimer,
   });
