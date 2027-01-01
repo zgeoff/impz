@@ -9,6 +9,10 @@ import {
   runForwardRulesList,
   runPairFlush,
 } from '../drivers/enforcement/run-forward-rules-list';
+import { createBroker } from '../features/credential-broker/broker-service';
+import type { BrokerService } from '../features/credential-broker/broker-service';
+import { createUpstreamResolver } from '../features/credential-broker/create-upstream-resolver';
+import { resolvePublicUpstream } from '../features/credential-broker/tls/resolve-public-upstream';
 import { createGuestAttribution } from '../host-net/attribution/create-guest-attribution';
 import type { GuestNetwork } from '../host-net/leases/types';
 import { checkHostRules6, readOrCreateUlaPrefix, resolveIpv6Plan } from '../host-net/net/ipv6-plan';
@@ -20,10 +24,6 @@ import {
   readRouteDevice,
   readUplinks,
 } from '../host-net/net/read-uplinks';
-import { createBroker } from '../network/broker/broker-service';
-import type { BrokerService } from '../network/broker/broker-service';
-import { resolvePublicUpstream } from '../network/broker/tls/resolve-public-upstream';
-import { createUpstreamResolver } from '../network/create-upstream-resolver';
 import { listImps } from '../platform/db/list-imps';
 import { createSendWithCA } from '../platform/http/send-with-ca';
 import { runChecked } from '../platform/process/run-checked';

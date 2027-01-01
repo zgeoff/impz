@@ -21,7 +21,7 @@ import type { SendWithCA } from '../../platform/http/send-with-ca';
 import type { TickerTimer } from '../../platform/process/ticker';
 import type { SecretsAndGrants } from '../../services/secrets-and-grants/types';
 import type { ReadBrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
-import type { NetworkConfig } from '../network-config';
+import type { BrokerConfig } from './broker-config';
 import {
   buildBrokerEnv,
   buildInstallInput,
@@ -75,7 +75,7 @@ export interface BrokerService {
 }
 
 export interface BrokerDeps {
-  readonly config: NetworkConfig;
+  readonly config: BrokerConfig;
   readonly db: ImpDatabase;
 
   // the owner of every secret, which answers each request with a finished credential

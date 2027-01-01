@@ -178,6 +178,6 @@ the file to a test server. It still checks certificates, against the file's CA.
 In a daemon test, pass `IMP_BROKER_TEST_UPSTREAMS` in the `env` option of `startTestImpd`, with
 `IMP_SUBNET` set to a loopback range, so that a loopback address counts as a guest. For an example,
 and for the file's format, see the broker proxy's test,
-[`create-broker-proxy.test.ts`](../../../../services/daemon/src/network/broker/proxy/create-broker-proxy.test.ts).
+[`create-broker-proxy.test.ts`](../../../../services/daemon/src/features/credential-broker/proxy/create-broker-proxy.test.ts).
 The dev instance and the `connectors` end-to-end suite use the same file, as the
 [development runbook](../../../../docs/runbooks/development.md#end-to-end-tests) describes.

@@ -135,8 +135,9 @@ invented name.
 - The vm layer's folders, in `services/daemon/src/vm/`, follow the same rule among themselves: the
   `daemon-vm-folder-*` entries give their order, so no import cycle runs between two vm folders.
   Give a new vm folder a place in that order.
-- The broker's folders in `services/daemon/src/network/broker/` follow the same rule: the
-  `daemon-broker-folder-*` entries give their order, and `broker-service.ts` sits above them all.
+- The broker's folders in `services/daemon/src/features/credential-broker/` follow the same rule:
+  the `daemon-broker-folder-*` entries give their order, and `broker-service.ts` sits above them
+  all.
 - The agent's packages in `agent/internal/` sit in one folder per layer, and the `layer-*` depguard
   rules in [`agent/.golangci.yml`](agent/.golangci.yml) give the order and deny each upward import.
   Put a new package in its layer's folder, under that layer's rule. Two packages sit outside the

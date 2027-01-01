@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadOrCreateBrokerCa } from '@impz/daemon/host/network/broker/tls/broker-ca';
+import { loadOrCreateBrokerCa } from '@impz/daemon/host/features/credential-broker/tls/broker-ca';
 
 interface CaFiles {
   readonly certPem: string;

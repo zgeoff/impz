@@ -7,6 +7,7 @@ import type { StopPart } from '../core/life/stop/types';
 import type { ExtraTablePart } from '../core/tables/open-table-core';
 import type { ClaimsSpec } from '../core/write-imp/claim';
 import type { NftablesDeps } from '../drivers/enforcement/create-nftables-driver';
+import type { BrokerDeps } from '../features/credential-broker/broker-service';
 import type { LogStore } from '../features/sessions/types';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import type { NetnsDevices } from '../host-net/net/netns-devices';
@@ -14,7 +15,6 @@ import type { ReachBoundaries } from '../host-net/net/reach-policy';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import type { TapDevices } from '../host-net/net/tap-devices';
 import type { ImpService, ImpServiceDeps } from '../imps/imps/imp-service';
-import type { BrokerDeps } from '../network/broker/broker-service';
 import type { ImpDatabase, OpenImpDatabase } from '../platform/db/open-database';
 import type {
   CommandRunner,

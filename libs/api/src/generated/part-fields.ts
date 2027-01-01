@@ -1,14 +1,14 @@
-import { PUBLIC as part7 } from './guest-activity/public';
-import { PUBLIC as part14 } from './leases/public';
-import { PUBLIC as part19 } from './public-exposure/public';
-import { PUBLIC as part21 } from './sessions/public';
-import { PUBLIC as part28 } from './watchdog/public';
+import { PUBLIC as part8 } from './guest-activity/public';
+import { PUBLIC as part15 } from './leases/public';
+import { PUBLIC as part20 } from './public-exposure/public';
+import { PUBLIC as part22 } from './sessions/public';
+import { PUBLIC as part29 } from './watchdog/public';
 
 export const partFields = {
-  inner: part7.impFields.inner,
-  leases: part14.impFields.leases,
-  public: part19.impFields.public,
-  sessions: part21.impFields.sessions,
-  agentSilentSince: part28.impFields.agentSilentSince,
-  keptMemory: part28.impFields.keptMemory,
+  inner: part8.impFields.inner,
+  leases: part15.impFields.leases,
+  public: part20.impFields.public,
+  sessions: part22.impFields.sessions,
+  agentSilentSince: part29.impFields.agentSilentSince,
+  keptMemory: part29.impFields.keptMemory,
 };

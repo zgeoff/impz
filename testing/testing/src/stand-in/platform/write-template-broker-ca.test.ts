@@ -3,7 +3,7 @@ import { X509Certificate } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadOrCreateBrokerCa } from '@impz/daemon/host/network/broker/tls/broker-ca';
+import { loadOrCreateBrokerCa } from '@impz/daemon/host/features/credential-broker/tls/broker-ca';
 import { writeTemplateBrokerCa } from './write-template-broker-ca';
 
 function setupTest() {

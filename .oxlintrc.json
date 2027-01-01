@@ -30,10 +30,10 @@
         "platform/telemetry/",
         "identity/auth/",
         "network/egress/",
-        "network/networks/"
+        "network/networks/",
+        "network/broker/"
       ],
       "oldPaths": {
-        "network/broker/": 15,
         "imp-ops/moves/": 16,
         "surface/moves/": 16,
         "identity/": 17,
@@ -820,7 +820,7 @@
           ],
           "daemon-legacy-backups": [
             "services/daemon/src/imp-ops/imp-ops-config.ts",
-            "services/daemon/src/network/broker/identity/load-or-create-identity.test.ts",
+            "services/daemon/src/features/credential-broker/identity/load-or-create-identity.test.ts",
             "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-host-parts,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
             "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts"
           ],
@@ -875,11 +875,32 @@
           "daemon-vm-memory": ["services/daemon/src/vm/memory/**"],
           "daemon-vm-host": ["services/daemon/src/vm/host/**"],
           // the broker's folders from the bottom up, with broker-service.ts above them all
-          "daemon-broker": ["services/daemon/src/network/broker/**"],
-          "daemon-broker-identity": ["services/daemon/src/network/broker/identity/**"],
-          "daemon-broker-guest": ["services/daemon/src/network/broker/guest/**"],
-          "daemon-broker-tls": ["services/daemon/src/network/broker/tls/**"],
-          "daemon-broker-proxy": ["services/daemon/src/network/broker/proxy/**"],
+          "daemon-broker": ["services/daemon/src/features/credential-broker/**"],
+          "daemon-broker-inputs": [
+            "services/daemon/src/host-net/{attribution,leases}/types.ts",
+            "services/daemon/src/host-net/net/{derive-slot-address,reach-policy,resolve-tunnel-target}.ts",
+            "services/daemon/src/platform/db/{list-imps,list-visible-rows,open-database,read-broker-peer,write-audit-entry}.ts",
+            "services/daemon/src/platform/errors/impd-error.ts",
+            "services/daemon/src/platform/http/{no-idle-timeout-s,open-upstream-socket,send-or-close,send-upstream-or-close,send-with-ca,to-sendable-close-code,types}.ts",
+            "services/daemon/src/platform/process/{build-exit-error,counted-limit,get-impd-logger,start-real-timer,start-timer,tap-stream,ticker}.ts",
+            "services/daemon/src/vm/agent-client/exec-stream.ts",
+            "services/daemon/src/vm/guest-channels/broker-exec-env.ts",
+            "services/daemon/src/vm/imps-contract/agent-dial.ts"
+          ],
+          "daemon-broker-config": [
+            "services/daemon/src/features/credential-broker/broker-config.ts"
+          ],
+          "daemon-broker-service": [
+            "services/daemon/src/features/credential-broker/broker-service.ts"
+          ],
+          "daemon-broker-test-users": [
+            "services/daemon/src/imp-ops/moves/read-warm-header.test.ts",
+            "services/daemon/src/test-utils/network/{run-cut-broker-stream,send-stub-broker-raw-request.test,start-stub-broker-socket-upstream,start-stub-broker-tls-upstream,start-stub-broker-tls-upstream.test}.ts"
+          ],
+          "daemon-broker-identity": ["services/daemon/src/features/credential-broker/identity/**"],
+          "daemon-broker-guest": ["services/daemon/src/features/credential-broker/guest/**"],
+          "daemon-broker-tls": ["services/daemon/src/features/credential-broker/tls/**"],
+          "daemon-broker-proxy": ["services/daemon/src/features/credential-broker/proxy/**"],
           "daemon-below-surface": [
             "services/daemon/src/api/**",
             "services/daemon/src/{features,services}/*/**",
@@ -1466,9 +1487,7 @@
               "daemon-host-net",
               "daemon-vm",
               "daemon-imps",
-              "daemon-network",
-              "daemon-secret-types",
-              "daemon-tunnel-rules"
+              "daemon-network"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
@@ -1509,6 +1528,7 @@
               "services/daemon/src/features/host-upkeep/**",
               "services/daemon/src/features/sign-in/**",
               "services/daemon/src/features/public-exposure/**",
+              "services/daemon/src/features/credential-broker/**",
               "services/daemon/src/features/tailnet-names/**",
               "services/daemon/src/features/moves/{check-send-offer,move-header,move-header.test,parse-set-header,read-send-index,require-parsed-header}.ts",
               "services/daemon/src/features/moves/{claim-and-halt,move-claims,remove-staged-imp,remove-staged-imp.test}.ts",
@@ -1624,12 +1644,23 @@
             "reason": "Network policy keeps its rows in tables of its own, and reads the host's routes and addresses through host-net. The composition root passes the firewall commands, the grants and the open tunnels in."
           },
           {
-            "name": "daemon-secret-callers",
-            "from": ["daemon-network"],
+            "name": "daemon-credential-broker-dependencies",
+            "from": ["daemon-broker"],
             "ignore": ["**/*.test.ts"],
-            "to": ["daemon-secrets"],
-            "allow": ["daemon-secret-types"],
-            "reason": "The broker takes a finished credential from the secrets service. Import its types only, and take the service from the composition root."
+            "allow": [
+              "daemon-broker",
+              "daemon-broker-inputs",
+              "daemon-secret-types",
+              "daemon-tunnel-rules"
+            ],
+            "reason": "The broker takes a finished credential from the secrets service. Import its types only, and take the service, the leases and the policy from the composition root."
+          },
+          {
+            "name": "daemon-broker-test-imports",
+            "from": ["daemon-broker-test-users"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-broker", "daemon-secret-types"],
+            "reason": "These tests and helpers stand in for the far side of the broker, or for a guest. They need nothing else of a feature or a service."
           },
           {
             "name": "daemon-programs-drivers",
@@ -1823,11 +1854,13 @@
               "services/daemon/src/test-utils/disk/seed-disk-retention.test.ts",
               "services/daemon/src/test-utils/imp-ops/{build-mock-checkpoint-record,create-test-checkpoint-pins,seed-adopted-checkpoint,seed-legacy-checkpoint,seed-legacy-checkpoint.test}.ts",
               "services/daemon/src/vm/storage/zfs/create-zfs-moves.test.ts",
-              "services/daemon/src/network/broker/broker-service.test.ts",
               "services/daemon/src/test-utils/identity/build-mock-oauth-state-file.ts",
               "services/daemon/src/test-utils/network/{build-stub-policy-calls,create-stub-egress-service,create-test-policy-core}.ts",
               "services/daemon/src/test-utils/vm/create-test-prepared-sessions.ts",
               "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts",
+              // may import only the broker, by daemon-broker-test-imports
+              "services/daemon/src/test-utils/network/{run-cut-broker-stream,send-stub-broker-raw-request.test,start-stub-broker-socket-upstream,start-stub-broker-tls-upstream}.ts",
+              "services/daemon/src/test-utils/network/start-stub-broker-tls-upstream.test.ts",
               "services/daemon/src/impd/create-move-{claims,file-holds}.ts",
               "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-impd-tables,create-parts}.ts",
               "services/daemon/src/impd/programs/{add-broker-set-up,types,wire-program-opener}.ts",
@@ -1840,7 +1873,6 @@
               "services/daemon/src/test-utils/imps/{build-stub-client-opener,create-test-image-builds}.ts",
               "services/daemon/src/imp-ops/moves/**",
               "services/daemon/src/impd/start-impd-tickers.ts",
-              "services/daemon/src/network/broker/identity/load-or-create-identity.test.ts",
               "services/daemon/src/features/backups/{create-backup-service,run-restore}.test.ts",
               "services/daemon/src/imp-ops/imp-ops-config.ts",
               "services/daemon/src/impd/{build-image-rules,create-image-service}.{test.,}ts",
@@ -1862,7 +1894,10 @@
               "services/daemon/src/identity/identity-config.ts",
               "services/daemon/src/api/public-listener.test.ts",
               "services/daemon/src/platform/db/migrations/migration-046-move-grants-to-mcp-auth.test.ts",
-              "services/daemon/src/network/broker/proxy/{create-broker-proxy.test,is-same-grant}.ts",
+              // may import only what daemon-legacy-backup-imports lists
+              "services/daemon/src/features/credential-broker/identity/load-or-create-identity.test.ts",
+              "services/daemon/src/features/credential-broker/broker-service.test.ts",
+              "services/daemon/src/features/credential-broker/proxy/create-broker-proxy.test.ts",
               "services/daemon/src/services/access/{auth/token-store.test,create-access-procedures.test,storage/resolve-access-tables}.ts",
               "services/daemon/src/services/secrets-and-grants/grants/create-grants.test.ts",
               "services/daemon/src/core/definition/define-copy-part.test.ts",
@@ -1885,10 +1920,11 @@
             "allow": [
               "daemon-access-contract",
               "daemon-access-surface-entries",
+              "daemon-broker-service",
               "daemon-network-policy-entries",
               "daemon-secret-types"
             ],
-            "reason": "The router uses Access and network policy until each answers its own calls."
+            "reason": "The router uses Access, network policy and the broker until each answers its own calls."
           },
           {
             "name": "daemon-feature-config-imports",
@@ -1903,7 +1939,7 @@
             "to": ["daemon-parts"],
             "ignore": [
               "services/daemon/src/impd/create-impd.test.ts",
-              "services/daemon/src/imp-ops/moves/{create-send-tickets,create-set-move-receive,create-set-move-start,move-sender}.test.ts"
+              "services/daemon/src/imp-ops/moves/{create-send-tickets,create-set-move-receive,create-set-move-start,move-sender,read-warm-header}.test.ts"
             ],
             "allow": [
               "daemon-checkpoint-record",
@@ -1997,6 +2033,7 @@
             "name": "daemon-legacy-backup-imports",
             "from": ["daemon-legacy-backups"],
             "to": ["daemon-parts"],
+            "allowWithin": "services/daemon/src/{features,services}/*",
             "allow": [
               "daemon-access-entries",
               "daemon-backups",
@@ -2236,6 +2273,7 @@
               "daemon-core-create",
               "daemon-core-host-memory",
               "daemon-api",
+              "daemon-broker-service",
               "daemon-image-service",
               "daemon-part-contracts",
               "daemon-stop-refusal",
@@ -2511,6 +2549,13 @@
             "reason": "a broker folder imports only itself and the folders below it: identity, guest, tls, proxy"
           },
           {
+            "name": "daemon-broker-folder-config",
+            "from": ["daemon-broker-config"],
+            "to": ["daemon-broker"],
+            "allow": ["daemon-broker-config"],
+            "reason": "a broker folder imports only itself and the folders below it: broker-config.ts, identity, guest, tls, proxy"
+          },
+          {
             "name": "daemon-broker-folder-tls",
             "from": ["daemon-broker-tls"],
             "ignore": [
@@ -2532,12 +2577,13 @@
             ],
             "to": ["daemon-broker"],
             "allow": [
+              "daemon-broker-config",
               "daemon-broker-identity",
               "daemon-broker-guest",
               "daemon-broker-tls",
               "daemon-broker-proxy"
             ],
-            "reason": "a broker folder imports only itself and the folders below it: identity, guest, tls, proxy"
+            "reason": "a broker folder imports only itself and the folders below it: broker-config.ts, identity, guest, tls, proxy"
           }
         ],
         "unzoned": [

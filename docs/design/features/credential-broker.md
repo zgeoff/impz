@@ -371,34 +371,5 @@ has the same bundle.
 
 ## Done when
 
-A ticked line names the test that proves it. The others stay open. Each path starts in
-`services/daemon/src/`, except those in `services/daemon/e2e/`.
-
-- [ ] `it sends nothing for a guest whose address passed to another imp during a wait`
-- [x] A tunnel that was dialling when the policy got narrower is closed:
-      `it closes the connection to the tunnel target when the guest is cut off as the target connects`
-      in `network/broker/proxy/broker-front.test.ts`
-- [ ] `it installs this host's certificate in a granted guest that arrives with its memory`
-- [ ] `it installs again in a new VM after a checkpoint restore`
-- [ ] `it leaves the imp running and stores an event when the install fails`
-- [ ] `it installs once more after a kill between the install and its row`
-- [ ] `it keeps a slot taken while a connection of its old guest is open`
-- [ ] `it closes a websocket when its grant goes, before the revoke answers`
-- [x] At most 1000 rows of a kind are kept for one imp: `it keeps the newest audit rows of each imp`
-      and `it keeps the newest refused rows of each imp` in `network/broker/broker-service.test.ts`
-- [ ] `it ends a sleeping guest's connections, and none of the guest that wakes`
-- [x] `audit.list` for all imps shows a removed imp's rows to a caller whose grant selects only the
-      imp's project, or only the name of an imp in no project:
-      `#audit.list keeps showing the broker entries of a destroyed project imp to a grant naming that project only`
-      and
-      `#audit.list keeps showing the broker entries of a destroyed plain imp to a names grant matching its name`
-      in `surface/create-audit-routes.test.ts`
-- [x] `#audit.list keeps showing the broker entries of a destroyed imp to a grant on its labels` in
-      `surface/create-audit-routes.test.ts`
-- [x] `#audit.list keeps showing the broker entries of a destroyed imp to a grant on its owner` in
-      `surface/create-audit-routes.test.ts`
-- [ ] `it names IMP_IDENTITY_ISSUER when no issuer is set`
-- [ ] The listed tests that are kept pass against the new folder.
-- [x] On real Firecracker, `scripts/test-e2e.sh --only connectors` passes: both tests in
-      `services/daemon/e2e/journey-connectors-github.test.ts` and the one in
-      `services/daemon/e2e/journey-connectors-custom.test.ts`
+The list is in the feature's
+[`DESIGN.md`](../../../services/daemon/src/features/credential-broker/DESIGN.md#done-when).

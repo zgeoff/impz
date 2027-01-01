@@ -1,6 +1,6 @@
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { createForwarder } from '../../network/broker/tls/create-forwarder';
+import { createForwarder } from '../../features/credential-broker/tls/create-forwarder';
 import { createSendWithCA } from '../../platform/http/send-with-ca';
 import { setupLogging } from '../../platform/process/setup-logging';
 import { buildMockCredential } from './build-mock-credential';
