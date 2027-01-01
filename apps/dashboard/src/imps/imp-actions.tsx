@@ -1,5 +1,6 @@
 import { formatImpRef } from '@impz/client';
-import type { Imp } from '@impz/client';
+import type { Changed, Imp } from '@impz/client';
+import { waitForImpChange } from '@impz/client/internal';
 import { useMutation } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -34,14 +35,17 @@ const START_BY_STATE: Readonly<Record<Imp['state'], LifecycleAction>> = {
   error: 'restart',
 };
 
+// the longest that impd keeps one call waiting for the end of its work
+const WAITS = { waitSeconds: 25 } as const;
+
 const RUN_ACTION: Readonly<
-  Record<LifecycleAction, (client: Impd['client'], id: string) => Promise<Imp>>
+  Record<LifecycleAction, (client: Impd['client'], id: string) => Promise<Changed<Imp>>>
 > = {
-  sleep: (client, id) => client.imps.sleep({ name: id }),
-  wake: (client, id) => client.imps.wake({ name: id }),
-  restart: (client, id) => client.imps.wake({ name: id, restartError: true }),
-  start: (client, id) => client.imps.start({ name: id }),
-  stop: (client, id) => client.imps.stop({ name: id }),
+  sleep: (client, id) => client.imps.sleep({ name: id, ...WAITS }),
+  wake: (client, id) => client.imps.wake({ name: id, ...WAITS }),
+  restart: (client, id) => client.imps.wake({ name: id, restartError: true, ...WAITS }),
+  start: (client, id) => client.imps.start({ name: id, ...WAITS }),
+  stop: (client, id) => client.imps.stop({ name: id, ...WAITS }),
 };
 
 export function ImpActions(props: ImpActionsProps) {
@@ -52,7 +56,11 @@ export function ImpActions(props: ImpActionsProps) {
   const id = props.imp.id;
 
   const lifecycle = useMutation({
-    mutationFn: (action: LifecycleAction) => RUN_ACTION[action](impd.client, id),
+    mutationFn: async (action: LifecycleAction) => {
+      const changed = await RUN_ACTION[action](impd.client, id);
+
+      return waitForImpChange(impd.client, changed);
+    },
     onSettled: refresh,
   });
 

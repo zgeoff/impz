@@ -504,11 +504,7 @@ test('it keeps the disk to a woken VM with the wrong agent that will not stop', 
 
   await expect(waking).rejects.toMatchObject({
     code: 'PARKED',
-    cause: { response: { status: 409 } },
-    data: {
-      operationId: expect.any(String),
-      why: `launch: firecracker ${survivedPid} survived SIGKILL`,
-    },
+    message: expect.stringContaining(`launch: firecracker ${survivedPid} survived SIGKILL`),
   });
 
   expect(ctx.fake.alive.size).toBe(1);

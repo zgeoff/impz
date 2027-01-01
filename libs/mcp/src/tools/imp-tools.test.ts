@@ -123,7 +123,7 @@ test('it lists the imps with their state', async () => {
   await createReadyImp(ctx.rootClient, { name: 'dev' });
   await createReadyImp(ctx.rootClient, { name: 'off' });
 
-  await ctx.rootClient.imps.stop({ name: 'off' });
+  await ctx.rootClient.imps.stop({ name: 'off', waitSeconds: 25 });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -205,7 +205,7 @@ test('it filters by project, name and state and returns the qualified reference'
   await createReadyImp(ctx.rootClient, { name: 'sample', project: 'garden' });
   await createReadyImp(ctx.rootClient, { name: 'sample-off', project: 'tools' });
 
-  await ctx.rootClient.imps.sleep({ name: 'tools/sample-off' });
+  await ctx.rootClient.imps.sleep({ name: 'tools/sample-off', waitSeconds: 25 });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -691,7 +691,7 @@ test('it forks a sleeping imp from a checkpoint', async () => {
   await createReadyImp(ctx.rootClient, { name: 'asleep' });
 
   await ctx.rootClient.checkpoints.create({ name: 'asleep', label: 'before' });
-  await ctx.rootClient.imps.sleep({ name: 'asleep' });
+  await ctx.rootClient.imps.sleep({ name: 'asleep', waitSeconds: 25 });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -734,7 +734,7 @@ test('it forks a stopped imp as it is now', async () => {
 
   await createReadyImp(ctx.rootClient, { name: 'off' });
 
-  await ctx.rootClient.imps.stop({ name: 'off' });
+  await ctx.rootClient.imps.stop({ name: 'off', waitSeconds: 25 });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -1438,7 +1438,7 @@ test('it answers a memory fork of a stopped imp with the refusal code', async ()
 
   await createReadyImp(ctx.rootClient, { name: 'off' });
 
-  await ctx.rootClient.imps.stop({ name: 'off' });
+  await ctx.rootClient.imps.stop({ name: 'off', waitSeconds: 25 });
   await ctx.callFork({ source: 'off', name: 'off-live', mode: 'memory' });
 
   expect(ctx.sent).toStrictEqual([

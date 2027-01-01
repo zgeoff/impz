@@ -4,6 +4,8 @@ import type { Config } from '../config';
 import { formatSubnet } from '../core/drivers/network/derive-slot-address';
 import type { Ipv6Plan } from '../core/drivers/network/types';
 import type { VmDriver } from '../core/drivers/vm/types';
+import { createBeginner } from '../core/events/create-beginner';
+import type { Beginner } from '../core/events/create-beginner';
 import { createArtifactOperation } from '../core/files/artifacts/create-artifact-operation';
 import { createArtifactSealer } from '../core/files/artifacts/create-artifact-sealer';
 import type { ArtifactSealer } from '../core/files/artifacts/create-artifact-sealer';
@@ -47,6 +49,7 @@ import { createImpdVmRunner } from './create-impd-vm-runner';
 import { createMemoryReadings } from './create-memory-readings';
 import { createTemplateOperation } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
+import { makeCallerRunner } from './make-caller-runner';
 import { NO_HOTPLUG } from './no-hotplug';
 import { createImpdOperations } from './register-reconcilers';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
@@ -81,6 +84,9 @@ export interface GovernedImps {
 
   // the runner of every operation
   readonly operations: OperationRunner<ImpTransaction>;
+
+  // the work on an imp that a caller asked for
+  readonly beginner: Beginner;
   readonly capture: ReturnType<ImpdStorage['createCapture']>;
   readonly templateOperation: ReturnType<typeof createTemplateOperation>;
   readonly governor: ReturnType<typeof createRamGovernor>;
@@ -247,21 +253,26 @@ export function createImpdImps(
 
   runtimeHolder.vms = vms;
 
-  const operations = createImpdOperations({
-    db: deps.db,
-    now,
-    pause: deps.clock.sleep,
-    ids: deps.operationIds,
-    stopping: parts.stopping,
-    definitions: [
-      ...saves.definitions,
-      ...boots.definitions,
-      ...loads.definitions,
-      ...capture.definitions,
-      ...createsLink.definitions,
-      templateOperation.definition,
-    ],
-  });
+  const beginner = createBeginner(now);
+
+  const operations = makeCallerRunner(
+    createImpdOperations({
+      db: deps.db,
+      now,
+      pause: deps.clock.sleep,
+      ids: deps.operationIds,
+      stopping: parts.stopping,
+      definitions: [
+        ...saves.definitions,
+        ...boots.definitions,
+        ...loads.definitions,
+        ...capture.definitions,
+        ...createsLink.definitions,
+        templateOperation.definition,
+      ],
+    }),
+    beginner,
+  );
 
   operationsHolder.runner = operations;
 
@@ -396,7 +407,7 @@ export function createImpdImps(
     host,
     readLockedMib: () => imps.bootTemplates?.readLockedMib() ?? 0,
     isBusy,
-    trySleep: (id, why) => imps.trySleep({ id, why, lastUseMs: null }),
+    trySleep: (id, why) => beginner.runApart(() => imps.trySleep({ id, why, lastUseMs: null })),
     readDiskFullError: imps.readDiskFullError,
     tryUnplug: memory.tryUnplug,
     reclaimPool: memory.reclaimIdlePool,
@@ -421,6 +432,7 @@ export function createImpdImps(
     loads,
     vms,
     operations,
+    beginner,
     capture,
     templateOperation,
     governor,

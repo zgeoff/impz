@@ -102,9 +102,9 @@ test('it refuses one call with a defined error and lets the next reach impd', as
     defined: true,
   });
 
-  const slept = await ctx.impd.client.imps.sleep({ name: 'box' });
+  const slept = await ctx.impd.client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
-  expect(slept.name).toBe('box');
+  expect(slept.result?.name).toBe('box');
 });
 
 test('it narrows a fault to the calls whose input the predicate accepts', async () => {
@@ -125,9 +125,9 @@ test('it narrows a fault to the calls whose input the predicate accepts', async 
 
   await expect(refused).rejects.toMatchObject({ code: 'CONFLICT' });
 
-  const slept = await ctx.impd.client.imps.sleep({ name: 'other' });
+  const slept = await ctx.impd.client.imps.sleep({ name: 'other', waitSeconds: 25 });
 
-  expect(slept.name).toBe('other');
+  expect(slept.result?.name).toBe('other');
 });
 
 test('it answers a raw body that is no oRPC error', async () => {

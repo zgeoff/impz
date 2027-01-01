@@ -458,7 +458,7 @@ test("it boots a young-wake imp cold before each round's sleep, and its timed st
 
   const created = await createReadyImp(ctx.box.client, { name: 'bench-young', image: 'base' });
 
-  await ctx.box.client.imps.sleep({ name: 'bench-young', force: true });
+  await ctx.box.client.imps.sleep({ name: 'bench-young', force: true, waitSeconds: 25 });
 
   const young = BENCH_SCENARIOS.find((scenario) => scenario.name === 'wake-young');
 

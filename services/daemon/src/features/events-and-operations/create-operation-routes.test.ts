@@ -23,6 +23,7 @@ import {
   removeTokenRecord,
   writeTokenRecord,
 } from '../../services/access/storage/list-token-records';
+import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
@@ -137,6 +138,165 @@ test('#operations.get hides the work that impd starts itself', async () => {
   await expect(ctx.client.operations.get({ id: boot.id })).rejects.toMatchObject({
     code: 'NOT_FOUND',
   });
+});
+
+test.each([
+  { action: 'start', from: 'stop', kind: 'vm.boot' },
+  { action: 'wake', from: 'sleep', kind: 'vm.wake' },
+  { action: 'sleep', from: null, kind: 'vm.sleep' },
+  { action: 'stop', from: null, kind: 'imp.stop' },
+] as const)(
+  '#operations.list shows the $action that a caller asked for to its readers',
+  async (row) => {
+    const ctx = await setupTest();
+    const imp = await createReadyImp(ctx.client, { name: 'dev' });
+    const reader = await ctx.createCaller('reader', 'read', ['dev']);
+    const stranger = await ctx.createCaller('stranger', 'manage', ['web']);
+
+    if (row.from !== null) {
+      await ctx.client.imps[row.from]({ name: 'dev' });
+    }
+
+    const changed = await ctx
+      .buildRawClient('test-token')
+      .imps[row.action]({ name: 'dev', waitSeconds: 25 });
+
+    const listed = await reader.operations.list();
+    const hidden = await stranger.operations.list();
+
+    const shown = listed.find((entry) => entry.id === changed.operationID);
+
+    expect(shown).toMatchObject({ kind: row.kind, impId: imp.id, state: 'succeeded' });
+    expect(hidden).toStrictEqual([]);
+  },
+);
+
+test('#operations.list hides a sleep that impd did on its own', async () => {
+  const ctx = await setupTest();
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.imps.sleepAllImps();
+
+  const slept = await ctx.db
+    .selectFrom('operations')
+    .select('id')
+    .where('kind', '=', 'vm.sleep')
+    .execute();
+
+  const listed = await ctx.client.operations.list();
+
+  expect(slept).toHaveLength(1);
+  expect(listed.map((entry) => entry.kind)).toStrictEqual(['imp.create']);
+});
+
+test('#operations.list hides the sleep of an idle imp that made room for a start, which answers with its boot', async () => {
+  const ctx = await setupTest({
+    env: { IMP_RAM_BUDGET_MIB: '1000', IMP_BOOT_RESERVE_PERCENT: '100' },
+  });
+
+  const big = await createReadyImp(ctx.client, { name: 'big', memoryMib: 720 });
+
+  await ctx.client.imps.stop({ name: 'big' });
+
+  await createReadyImp(ctx.client, { name: 'idle', memoryMib: 512 });
+
+  const changed = await ctx
+    .buildRawClient('test-token')
+    .imps.start({ name: 'big', waitSeconds: 25 });
+
+  const started = await ctx.client.operations.get({ id: changed.operationID ?? '' });
+  const listed = await ctx.client.operations.list();
+  const idle = await ctx.client.imps.get({ name: 'idle' });
+
+  expect([started.kind, started.impId, idle.state]).toStrictEqual(['vm.boot', big.id, 'sleeping']);
+  expect(listed.map((entry) => entry.kind)).not.toContain('vm.sleep');
+});
+
+test('#operations.cancel refuses a sleep that a caller asked for, and the imp sleeps', async () => {
+  const ctx = await setupTest();
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const held = ctx.fake.hold('sleep');
+
+  const changed = await ctx.buildRawClient('test-token').imps.sleep({ name: 'dev' });
+
+  const id = changed.operationID ?? '';
+
+  await held.reached;
+
+  await expect(ctx.client.operations.cancel({ id })).rejects.toMatchObject({ code: 'TOO_LATE' });
+
+  held.release();
+
+  await waitForOperation(ctx.client, id);
+
+  const imp = await ctx.client.imps.get({ name: 'dev' });
+
+  expect(imp.state).toBe('sleeping');
+});
+
+test('#operations.wait lasts until the cold boot that follows a wake whose memory did not load', async () => {
+  const ctx = await setupTest();
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  ctx.fake.queue('load', 'fail');
+
+  const held = ctx.fake.hold('boot');
+
+  const changed = await ctx.buildRawClient('test-token').imps.wake({ name: 'dev' });
+
+  const id = changed.operationID ?? '';
+  const waiting = ctx.client.operations.wait({ id });
+
+  await held.reached;
+
+  const whileBooting = await ctx.client.operations.get({ id });
+  const outcome = await waitForOutcome(waiting, 200);
+
+  ctx.advance(1000);
+  held.release();
+
+  const ended = await waiting;
+  const imp = await ctx.client.imps.get({ name: 'dev' });
+
+  expect([whileBooting.state, outcome, imp.state]).toStrictEqual(['running', 'hung', 'running']);
+
+  expect([ended.state, ended.error, ended.endedAt?.getTime()]).toStrictEqual([
+    'succeeded',
+    null,
+    ctx.now(),
+  ]);
+});
+
+test('#operations.get gives no detail of a start that failed unexpectedly, after a restart too', async () => {
+  const ctx = await setupTest();
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.stop({ name: 'dev' });
+
+  ctx.fake.queue('boot', 'fail');
+
+  const changed = await ctx
+    .buildRawClient('test-token')
+    .imps.start({ name: 'dev', waitSeconds: 25 });
+
+  const id = changed.operationID ?? '';
+
+  const before = await ctx.client.operations.get({ id });
+
+  await ctx.restartImpd();
+
+  const after = await ctx.client.operations.get({ id });
+
+  const failure = { code: 'INTERNAL_SERVER_ERROR', message: 'Internal server error' };
+
+  expect([changed.error, before.error, after.error]).toStrictEqual([failure, failure, failure]);
 });
 
 test('#operations.list returns the newest operations first, and only those the caller may see', async () => {

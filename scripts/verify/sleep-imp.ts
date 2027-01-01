@@ -1,3 +1,4 @@
+import { waitForImpChange } from '@impz/client/internal';
 import type { Endpoints } from '@wringer/core';
 import { createRunClient } from './create-run-client.ts';
 
@@ -6,7 +7,8 @@ export async function sleepImp(
   name: string,
 ): Promise<{ readonly name: string; readonly state: string }> {
   const client = await createRunClient(endpoints);
-  const imp = await client.imps.sleep({ name });
+  const changed = await client.imps.sleep({ name, waitSeconds: 25 });
+  const imp = await waitForImpChange(client, changed);
 
   return { name: imp.name, state: imp.state };
 }

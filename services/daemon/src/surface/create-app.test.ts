@@ -2061,7 +2061,7 @@ test('it records a dashboard session’s calls in the audit log as the dashboard
     }),
   );
 
-  await dashboard.imps.stop({ name: 'dev' });
+  await dashboard.imps.stop({ name: 'dev', waitSeconds: 25 });
 
   // each audit row lands after its call's answer
   const calls = await waitFor(async () => {

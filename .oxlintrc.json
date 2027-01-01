@@ -775,7 +775,7 @@
             "services/daemon/src/core/life/stop/types.ts",
             "services/daemon/src/core/tables/{refused,tables,types}.ts",
             "services/daemon/src/core/write-imp/{ask,claim,imp,imp-writer}.ts",
-            "services/daemon/src/core/events/events.ts",
+            "services/daemon/src/core/events/{events,types}.ts",
             "services/daemon/src/core/uses/types.ts",
             "services/daemon/src/services/programs/types.ts"
           ],

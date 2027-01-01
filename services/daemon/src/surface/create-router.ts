@@ -12,7 +12,7 @@ export interface RouterDeps {
   readonly now: () => number;
 }
 
-export function createRouter(deps: RouterDeps) {
+export function createRouter(deps: RouterDeps, logFailure: (failure: unknown) => void) {
   const parts = deps.apiParts.parts;
 
   const registry = createProcedureRegistry(
@@ -24,5 +24,8 @@ export function createRouter(deps: RouterDeps) {
 
   const viewer = parts.find((part) => part.showImp !== undefined);
 
-  return createImplementer(registry, callerContract, { deps, showImp: viewer?.showImp });
+  return createImplementer(registry, callerContract, {
+    deps: { ...deps, logFailure },
+    showImp: viewer?.showImp,
+  });
 }

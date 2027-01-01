@@ -869,7 +869,7 @@ test('#proxyCommand forwards both mappings to the advertised guest ports', async
 
   await createReadyImp(ctx.client, { name: 'box' });
 
-  await ctx.client.imps.sleep({ name: 'box' });
+  await ctx.client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
   ctx.greetings.set(9002, 'north ');
   ctx.greetings.set(9003, 'south ');
@@ -914,7 +914,7 @@ test('#startProxy says that a sleep lost the connection, and wakes the imp for t
 
   await createReadyImp(ctx.client, { name: 'box' });
 
-  await ctx.client.imps.sleep({ name: 'box' });
+  await ctx.client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
   ctx.greetings.set(9002, 'north ');
   ctx.greetings.set(9003, 'south ');
@@ -952,7 +952,7 @@ test('#startProxy says that a sleep lost the connection, and wakes the imp for t
 
   await once(socket, 'data');
 
-  await ctx.client.imps.sleep({ name: 'box' });
+  await ctx.client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
   await waitFor(() => {
     expect(socket.closed).toBe(true);

@@ -361,7 +361,7 @@ export const GUEST_SESSION_CONTRACT: readonly GuestContractCase[] = [
 
       await waitForOutput(exec, 'before');
 
-      await guest.client.imps.sleep({ name: guest.name });
+      await guest.client.imps.sleep({ name: guest.name, waitSeconds: 25 });
 
       const attach = await guest.client.openAttach(guest.name, 'work', {
         resumeFrom: { executionGeneration: before.executionGeneration, offset: 0 },
@@ -387,8 +387,8 @@ export const GUEST_SESSION_CONTRACT: readonly GuestContractCase[] = [
 
       const anotherBoot: unknown = expect.not.stringContaining(before.bootId);
 
-      await guest.client.imps.stop({ name: guest.name });
-      await guest.client.imps.start({ name: guest.name });
+      await guest.client.imps.stop({ name: guest.name, waitSeconds: 25 });
+      await guest.client.imps.start({ name: guest.name, waitSeconds: 25 });
 
       const attach = await guest.client.openAttach(guest.name, 'work');
 

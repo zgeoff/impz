@@ -2,6 +2,7 @@ import type { Imp, ImpContract } from '@impz/api';
 import { ORPCError } from '@orpc/client';
 import type { RouterContractClient } from '@orpc/contract';
 import pRetry from 'p-retry';
+import { waitForImpChange } from './operations/wait-for-imp-change';
 
 export interface RequireAwakeOptions {
   readonly restartError?: boolean;
@@ -17,13 +18,15 @@ export async function requireAwake(
   const signal = options.signal;
   const callOptions = signal === undefined ? {} : { signal };
   const retry = options.retryUnavailable ?? { attempts: 0, delayMs: 0 };
-  const input = { name, restartError: options.restartError === true };
+  const input = { name, restartError: options.restartError === true, waitSeconds: 25 };
 
   // p-retry gives up on a TypeError it does not know as a network failure,
   // and Bun's is one of those, so each failure travels wrapped.
   const wake = async (): Promise<Imp> => {
     try {
-      return await rpc.imps.wake(input, callOptions);
+      const changed = await rpc.imps.wake(input, callOptions);
+
+      return await waitForImpChange(rpc, changed, { signal });
     } catch (error) {
       throw new WakeFailureError(error);
     }

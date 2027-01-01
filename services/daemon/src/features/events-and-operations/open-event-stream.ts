@@ -8,6 +8,7 @@ import type { StartTimer } from '../../platform/process/start-timer';
 import { startTimerAt } from '../../platform/process/start-timer-at';
 import { buildCursorEvent } from './build-cursor-event';
 import { isCursorInLog } from './is-cursor-in-log';
+import { raceAbort } from './race-abort';
 import { readIsAccepted } from './read-is-accepted';
 
 export interface EventLogReads {
@@ -138,30 +139,6 @@ async function* presentPages(
     return step.value;
   } finally {
     await pages.return(null);
-  }
-}
-
-// The work's result, or null when the signal aborts first. The work never starts after an abort,
-// and one that an abort cuts off runs on unobserved.
-async function raceAbort<T>(start: () => Promise<T>, signal: AbortSignal): Promise<T | null> {
-  if (signal.aborted) {
-    return null;
-  }
-
-  const aborted = Promise.withResolvers<null>();
-
-  const onAbort = (): void => {
-    aborted.resolve(null);
-  };
-
-  signal.addEventListener('abort', onAbort, { once: true });
-
-  const work = start();
-
-  try {
-    return await Promise.race([work, aborted.promise]);
-  } finally {
-    signal.removeEventListener('abort', onAbort);
   }
 }
 

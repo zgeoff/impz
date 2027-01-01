@@ -40,7 +40,7 @@ export function createApp(deps: AppDeps) {
       getImpdLogger('api').error('rpc failed: {failure}', { failure });
     });
 
-  const routers = createRouter(deps);
+  const routers = createRouter(deps, logRpcFailure);
   const router = routers.router;
 
   const handler = new RPCHandler(router, {

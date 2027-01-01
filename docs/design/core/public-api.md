@@ -235,6 +235,8 @@ The type is [`Changed`](../contract/api/changed.ts).
   first operation that the work stores, and hands the outcome to `call.answer`. `startedBy` is the
   caller's issuer and subject. Whoever started work may read how it ended, even after the imp has
   gone.
+- That operation reads as the whole work does. A wake whose memory doesn't load goes on to a cold
+  boot, so its operation is `running` until the boot has ended, and then `succeeded`.
 - A fork answers after its copy, since its operation is that of the new imp.
 - The same retry key gives the same operation, for 24 hours after it ended.
 - Clean-up is stored work of [`features/host-upkeep`](../features/host-upkeep.md), so one that runs
@@ -388,6 +390,11 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] "it refuses each call on a claimed imp that says so" walks the whole contract.
 - [x] A silent call with a limit in hours may answer late, for every such call:
       `it lets a silent call answer late for every hour limit` in `surface/create-app.test.ts`
+- [x] "it answers with the operation before the work ends" and "it answers with the result when the
+      work ends within the wait" pass for a start, a wake, a sleep and a stop:
+      `it answers a $action with its operation before the work ends` and
+      `it answers a $action with the imp when the work ends within the wait` in
+      `features/imps-api/create-imps-api.test.ts`
 - [ ] "it answers with the operation before the work ends" and "it answers with the result when the
       work ends within the wait" pass for each call in the first row that stores work, but for a
       fork.
