@@ -269,7 +269,7 @@ test('it gives the operation a UUIDv7 ID', async () => {
   );
 });
 
-test('it writes an event for each change of the operation, in order', async () => {
+test('it takes no room in the event log for the work itself', async () => {
   const ctx = await setupTest();
 
   const shelf = buildRecordingOperation('shelf.build', [buildRecordingStep({ name: 'cut' })], []);
@@ -287,51 +287,7 @@ test('it writes an event for each change of the operation, in order', async () =
 
   const events = await ctx.readEvents();
 
-  expect(events).toStrictEqual({
-    kind: 'events',
-    events: [
-      {
-        seq: expect.any(Number),
-        at: 1_800_000_000_000,
-        kind: 'operation.queued',
-        targetId: 'shelf-1',
-        operationId: started.operationId,
-        payload: { kind: 'shelf.build' },
-      },
-      {
-        seq: expect.any(Number),
-        at: 1_800_000_000_000,
-        kind: 'operation.started',
-        targetId: 'shelf-1',
-        operationId: started.operationId,
-        payload: { kind: 'shelf.build', state: 'running', step: null, error: null },
-      },
-      {
-        seq: expect.any(Number),
-        at: 1_800_000_000_000,
-        kind: 'operation.step',
-        targetId: 'shelf-1',
-        operationId: started.operationId,
-        payload: { kind: 'shelf.build', state: 'running', step: 'cut', error: null },
-      },
-      {
-        seq: expect.any(Number),
-        at: 1_800_000_000_000,
-        kind: 'operation.step',
-        targetId: 'shelf-1',
-        operationId: started.operationId,
-        payload: { kind: 'shelf.build', state: 'succeeded', step: 'cut', error: null },
-      },
-      {
-        seq: expect.any(Number),
-        at: 1_800_000_000_000,
-        kind: 'operation.ended',
-        targetId: 'shelf-1',
-        operationId: started.operationId,
-        payload: { kind: 'shelf.build', state: 'succeeded', step: null, error: null },
-      },
-    ],
-  });
+  expect(events).toStrictEqual({ kind: 'events', events: [] });
 });
 
 test('it commits a step’s write with the step’s success', async () => {
@@ -359,14 +315,7 @@ test('it commits a step’s write with the step’s success', async () => {
 
   expect(events).toStrictEqual({
     kind: 'events',
-    events: [
-      expect.objectContaining({ kind: 'operation.queued' }),
-      expect.objectContaining({ kind: 'operation.started' }),
-      expect.objectContaining({ kind: 'operation.step' }),
-      expect.objectContaining({ kind: 'shelf.cut' }),
-      expect.objectContaining({ kind: 'operation.step' }),
-      expect.objectContaining({ kind: 'operation.ended' }),
-    ],
+    events: [expect.objectContaining({ kind: 'shelf.cut' })],
   });
 });
 
@@ -509,22 +458,7 @@ test('it rolls back a step’s write and fails the step when the write throws', 
   const operation = await ctx.readOperation(started.operationId);
 
   expect({ events, steps: operation?.steps }).toStrictEqual({
-    events: {
-      kind: 'events',
-      events: [
-        expect.objectContaining({ kind: 'operation.queued' }),
-        expect.objectContaining({ kind: 'operation.started' }),
-        expect.objectContaining({
-          kind: 'operation.step',
-          payload: expect.objectContaining({ state: 'running' }),
-        }),
-        expect.objectContaining({
-          kind: 'operation.step',
-          payload: expect.objectContaining({ state: 'failed' }),
-        }),
-        expect.objectContaining({ kind: 'operation.ended' }),
-      ],
-    },
+    events: { kind: 'events', events: [] },
     steps: [expect.objectContaining({ name: 'cut', state: 'failed' })],
   });
 });
@@ -1038,16 +972,10 @@ test('it commits a start write with the step’s move to running', async () => {
 
   const events = await ctx.readEvents();
 
-  const kinds = events.kind === 'events' ? events.events.map((event) => event.kind) : [];
-
-  expect(kinds).toStrictEqual([
-    'operation.queued',
-    'operation.started',
-    'operation.step',
-    'start.cut',
-    'operation.step',
-    'operation.ended',
-  ]);
+  expect(events).toStrictEqual({
+    kind: 'events',
+    events: [expect.objectContaining({ kind: 'start.cut' })],
+  });
 });
 
 test('it leaves the step queued and fails the operation when a start write throws', async () => {

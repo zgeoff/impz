@@ -716,6 +716,31 @@ test('it fails a snapshot with an imp that fails the schema, as a list of the im
   expect(listed).toMatchObject({ status: 'rejected', reason: { code: 'INTERNAL_SERVER_ERROR' } });
 });
 
+test('it fills a page with facts, each of them once, and with none of the work behind them', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const before = await ctx.client.events.snapshot();
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const page = await ctx.client.events.list({ ...before.position, limit: 3 });
+  const head = await ctx.readHead();
+
+  expect({ events: page.events, rows: head - before.position.after }).toStrictEqual({
+    events: [
+      expect.objectContaining({ ev: 'ImpChanged', reason: 'slept' }),
+      expect.objectContaining({ ev: 'GovernorDecision' }),
+      expect.objectContaining({ ev: 'ImpChanged', reason: 'woke' }),
+    ],
+    rows: 3,
+  });
+});
+
 test('it sends a stream that resumes across an impd restart every event it missed', async () => {
   const ctx = await setupTest();
 
@@ -731,7 +756,6 @@ test('it sends a stream that resumes across an impd restart every event it misse
   await ctx.restartImpd();
   await ctx.client.imps.wake({ name: 'dev' });
 
-  // the log also holds the events of the durable operations, which no stream or list carries
   const missed = await ctx.client.events.list({
     after: seen.after,
     logId: seen.logId,
@@ -1043,10 +1067,11 @@ test('it lists the events after a cursor a page at a time', async () => {
 
   const page = await ctx.client.events.list({ after: seen.after, logId: seen.logId, limit: 3 });
 
-  // the create's operation and the core's own event each take one position, and show as no event
   expect(page).toStrictEqual({
     events: [
-      expect.objectContaining({ ev: 'ImpAdded', reason: 'created', seq: expect.any(Number) }),
+      expect.objectContaining({ ev: 'ImpAdded', reason: 'created', seq: seen.after + 1 }),
+      expect.objectContaining({ ev: 'GovernorDecision', seq: seen.after + 2 }),
+      expect.objectContaining({ ev: 'ImpChanged', reason: 'booted', seq: seen.after + 3 }),
     ],
     after: seen.after + 3,
     logId: seen.logId,

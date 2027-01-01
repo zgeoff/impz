@@ -26,11 +26,7 @@ export async function writeFailedFinalStep<TTrx extends DurableTransaction>(
     step,
     output,
     now,
-    writes: [
-      { kind: 'end-step', state: 'failed', error },
-      { kind: 'run-step-write' },
-      { kind: 'append-event', state: 'failed', error },
-    ],
+    writes: [{ kind: 'end-step', state: 'failed', error }, { kind: 'run-step-write' }],
   });
 
   await writeOperationEnd(trx, {

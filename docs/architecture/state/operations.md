@@ -29,12 +29,12 @@ the state that operations change. To learn how readers see committed changes, se
 
 ## Operation records
 
-The runner commits the request, its ordered step records, and the queue event together so it can
-recover the operation even if impd exits before the background run begins. If you ask one runner to
-run an operation that is already running, the calls share the active run. Keep stored parameters
-readable and preserve the names and positions of steps in open operations across upgrades. When the
-runner looks up a step by its saved position, it requires a matching name. The runner fails open
-operations with `unknown_kind` if their kind is missing.
+The runner commits the request and its ordered step records together so it can recover the operation
+even if impd exits before the background run begins. If you ask one runner to run an operation that
+is already running, the calls share the active run. Keep stored parameters readable and preserve the
+names and positions of steps in open operations across upgrades. When the runner looks up a step by
+its saved position, it requires a matching name. The runner fails open operations with
+`unknown_kind` if their kind is missing.
 
 Reuse the retry key when you retry a submission. With an unexpired key, the runner returns the
 existing operation if the kind, target, principal, and canonical parameters match. If they differ,
@@ -49,11 +49,10 @@ running step. For example, impd checks the guest lease again before resuming the
 If preparation or its database write fails, the runner begins failure handling with the step still
 queued. If the database is too busy to record the start, the step can stay queued for a later run.
 
-Commit the effect handler's returned write and result with the step's success and event so the
-runner can use that state in later steps. The runner can commit success with the next step's start
-when there is no result, database write, or pending cancellation. If the next start fails in that
-transaction, the runner saves the previous success separately so it can find the completed effect
-during undo.
+Commit the effect handler's returned write and result with the step's success so the runner can use
+that state in later steps. The runner can commit success with the next step's start when there is no
+result, database write, or pending cancellation. If the next start fails in that transaction, the
+runner saves the previous success separately so it can find the completed effect during undo.
 
 ## Restart rules and undo
 

@@ -1,5 +1,4 @@
 import type { DurableTransaction } from '../durable-tables';
-import { appendEvent } from '../events/append-event';
 import type { JsonValue } from '../json-value';
 import { toCanonicalJson } from '../to-canonical-json';
 import type { OperationDefinition } from './define-operation';
@@ -138,14 +137,6 @@ async function insertOperation<TParams extends JsonValue, TTrx>(
       })),
     )
     .execute();
-
-  await appendEvent(trx, {
-    at: input.now,
-    kind: 'operation.queued',
-    targetId: input.targetId,
-    operationId: id,
-    payload: { kind: definition.kind },
-  });
 
   return id;
 }

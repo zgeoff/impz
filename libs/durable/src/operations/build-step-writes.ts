@@ -28,11 +28,6 @@ export type StepWrite =
       readonly kind: 'set-ending';
       readonly ending: OperationEnding;
       readonly error: OperationError;
-    }
-  | {
-      readonly kind: 'append-event';
-      readonly state: 'succeeded' | 'failed';
-      readonly error: OperationError | null;
     };
 
 export function buildStepWrites(outcome: StepOutcome): StepWrite[] {
@@ -41,16 +36,12 @@ export function buildStepWrites(outcome: StepOutcome): StepWrite[] {
       { kind: 'end-step', state: 'succeeded', error: null },
       ...(ran.hasWrite ? [{ kind: 'run-step-write' } as const] : []),
       ...(ran.result === undefined ? [] : [{ kind: 'save-result', result: ran.result } as const]),
-      { kind: 'append-event', state: 'succeeded', error: null },
     ])
     .with({ kind: 'start-failed' }, (failed): StepWrite[] => {
       // the step never started, so it stays queued and only the operation ends
       const error = toStepError(failed);
 
-      return [
-        { kind: 'set-ending', ending: failed.isAborted ? 'cancelled' : 'failed', error },
-        { kind: 'append-event', state: 'failed', error },
-      ];
+      return [{ kind: 'set-ending', ending: failed.isAborted ? 'cancelled' : 'failed', error }];
     })
     .with({ kind: 'effect-failed' }, { kind: 'commit-failed' }, (failed): StepWrite[] => {
       const error = toStepError(failed);
@@ -59,7 +50,6 @@ export function buildStepWrites(outcome: StepOutcome): StepWrite[] {
         ...(failed.kind === 'commit-failed' ? [{ kind: 'mark-effect-done' } as const] : []),
         { kind: 'end-step', state: 'failed', error },
         { kind: 'set-ending', ending: failed.isAborted ? 'cancelled' : 'failed', error },
-        { kind: 'append-event', state: 'failed', error },
       ];
     })
     .exhaustive();

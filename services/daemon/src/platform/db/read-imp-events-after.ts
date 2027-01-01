@@ -36,7 +36,8 @@ export async function readImpEventsAfter(
   const events: LoggedImpEvent[] = [];
 
   for (const stored of read.events) {
-    // the work of a durable operation shares the log, and is no imp event
+    // An event of the core's own has no form for the API. Nor has a row that v9.0.0-rc.16 logged
+    // for a step of an operation.
     if (stored.kind === 'core.event' || stored.kind.startsWith(OPERATION_EVENT_PREFIX)) {
       continue;
     }

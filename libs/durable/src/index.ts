@@ -25,7 +25,6 @@ export type {
 export type { JsonValue } from './json-value';
 export { toCanonicalJson } from './to-canonical-json';
 export { durableMigrations } from './migrations/durable-migrations';
-export type { OperationEventKind } from './operations/append-operation-event';
 export { createChangeSignal } from './operations/create-change-signal';
 export type { ChangeSignal } from './operations/create-change-signal';
 export { createOperationRunner } from './operations/create-operation-runner';

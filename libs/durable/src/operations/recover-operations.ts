@@ -3,7 +3,6 @@ import { match } from 'ts-pattern';
 import type { DurableTransaction } from '../durable-tables';
 import type { JsonValue } from '../json-value';
 import type { DurableLog } from '../types';
-import { appendOperationEvent } from './append-operation-event';
 import type { ChangeSignal } from './create-change-signal';
 import { decideRecovery } from './decide-recovery';
 import type { OperationDefinition, RunnableStep } from './define-operation';
@@ -214,9 +213,7 @@ async function writeRecoveryMove<TTrx extends DurableTransaction>(
       deps.withTransaction((trx) => writeInterruptedStep(trx, operation, found.step, deps.now())),
     )
     .with({ kind: 'fail-between-steps' }, (found) =>
-      deps.withTransaction((trx) =>
-        writeInterruptedBetweenSteps(trx, operation, found.step, deps.now()),
-      ),
+      deps.withTransaction((trx) => writeInterruptedBetweenSteps(trx, operation, found.step)),
     )
     .with({ kind: 'unknown-step' }, (found) =>
       deps.withTransaction((trx) => writeUnknownStep(trx, operation, found.step, deps.now())),
@@ -238,14 +235,6 @@ async function writeSucceededStep(
     from: 'running',
     to: 'succeeded',
     set: { ended_at: at },
-  });
-
-  await appendOperationEvent(trx, operation, {
-    kind: 'operation.step',
-    at,
-    state: 'succeeded',
-    step: step.name,
-    error: null,
   });
 }
 
@@ -276,14 +265,6 @@ async function writeInterruptedStep(
     to: 'running',
     set: { ending: 'failed', error_code: error.code, error_message: error.message },
   });
-
-  await appendOperationEvent(trx, operation, {
-    kind: 'operation.step',
-    at,
-    state: 'failed',
-    step: step.name,
-    error,
-  });
 }
 
 // the step never started, so it stays queued and only the operation ends
@@ -291,7 +272,6 @@ async function writeInterruptedBetweenSteps(
   trx: DurableTransaction,
   operation: Operation,
   step: OperationStep,
-  at: number,
 ): Promise<void> {
   const error: OperationError = {
     code: 'interrupted',
@@ -303,14 +283,6 @@ async function writeInterruptedBetweenSteps(
     from: 'running',
     to: 'running',
     set: { ending: 'failed', error_code: error.code, error_message: error.message },
-  });
-
-  await appendOperationEvent(trx, operation, {
-    kind: 'operation.step',
-    at,
-    state: 'failed',
-    step: step.name,
-    error,
   });
 }
 
@@ -338,21 +310,5 @@ async function writeUnknownStep(
     from: 'running',
     to: 'unknown',
     set: { ended_at: at, error_code: error.code, error_message: error.message },
-  });
-
-  await appendOperationEvent(trx, operation, {
-    kind: 'operation.step',
-    at,
-    state: 'unknown',
-    step: step.name,
-    error,
-  });
-
-  await appendOperationEvent(trx, operation, {
-    kind: 'operation.ended',
-    at,
-    state: 'unknown',
-    step: step.name,
-    error,
   });
 }

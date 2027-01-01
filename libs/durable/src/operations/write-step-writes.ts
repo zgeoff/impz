@@ -1,6 +1,5 @@
 import { match } from 'ts-pattern';
 import type { DurableTransaction } from '../durable-tables';
-import { appendOperationEvent } from './append-operation-event';
 import type { StepWrite } from './build-step-writes';
 import type { StepOutput } from './define-operation';
 import { moveOperation } from './move-operation';
@@ -63,15 +62,6 @@ export async function writeStepWrites<TTrx extends DurableTransaction>(
             error_code: set.error.code,
             error_message: set.error.message,
           },
-        }),
-      )
-      .with({ kind: 'append-event' }, (event) =>
-        appendOperationEvent(trx, input.operation, {
-          kind: 'operation.step',
-          at: input.now,
-          state: event.state,
-          step: input.step.name,
-          error: event.error,
         }),
       )
       .exhaustive();
