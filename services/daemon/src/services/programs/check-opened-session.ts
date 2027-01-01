@@ -1,13 +1,12 @@
 import type { SessionInfo } from '@impz/agent-protocol';
 import type { Refused } from '../../core/tables/refused';
-import type { ExecStream } from '../../vm/agent-client/exec-stream';
 import { checkRecordedSession } from './check-recorded-session';
-import type { SessionCheckDeps } from './types';
+import type { GuestStream, SessionCheckDeps } from './types';
 
 interface CheckOpenedSessionOptions {
   readonly impId: string;
   readonly name: string;
-  readonly stream: Pick<ExecStream, 'created' | 'output'>;
+  readonly stream: Pick<GuestStream, 'created' | 'output'>;
   readonly sessions: readonly SessionInfo[];
   readonly signal: AbortSignal;
 }

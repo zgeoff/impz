@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { exportImp } from '../../core/definition/export-imp';
 import { buildBackupPorts } from '../../impd/build-backup-ports';
-import type { ImageArtifactRecord } from '../../services/images/storage/create-image';
+import type { ImageArtifactRecord } from '../../impd/images/create-image';
 import { buildMockCheckpointRecord } from '../../test-utils/imp-ops/build-mock-checkpoint-record';
 import { buildMockDefinition } from '../../test-utils/imps/build-mock-definition';
 import { buildDigestTag } from '../../vm/storage/build-digest-tag';

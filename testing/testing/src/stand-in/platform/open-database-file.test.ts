@@ -2,8 +2,8 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createImage, listImages } from '@impz/daemon/host/impd/images/create-image';
 import { openHostDatabase } from '@impz/daemon/host/impd/open-host-database';
-import { createImage, listImages } from '@impz/daemon/host/services/images/storage/create-image';
 import { buildMockNewImage } from '@impz/daemon/test-utils/imps/build-mock-new-image';
 import { openDatabaseFile } from './open-database-file';
 

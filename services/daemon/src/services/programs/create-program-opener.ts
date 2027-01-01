@@ -1,7 +1,5 @@
 import { isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
-import type { AgentAttachRequest, ConnectedExecStream } from '../../vm/agent-client/exec-stream';
-import type { StreamGuest } from '../../vm/agent-client/types';
 import { checkJoinedSession } from './check-joined-session';
 import { checkOpenedSession } from './check-opened-session';
 import type { createPrograms } from './create-programs';
@@ -10,6 +8,9 @@ import { readPreparedGeneration } from './read-prepared-generation';
 import { toAgentStart } from './to-agent-start';
 import type {
   AgentStart,
+  AttachRequest,
+  ConnectedGuestStream,
+  DialedGuest,
   OpenProgram,
   ProgramDrivers,
   ProgramGuest,
@@ -25,7 +26,7 @@ interface ProgramOpenerDeps extends ProgramDrivers, SessionCheckDeps {
 
 export function createProgramOpener(deps: Readonly<ProgramOpenerDeps>): OpenProgram {
   return async (id, by, opening) => {
-    const start = toAgentStart(opening.start);
+    const start = toAgentStart(opening.start, deps.systemAgentPath);
     const required = opening.needsSetUp;
 
     const plan =
@@ -48,7 +49,7 @@ type ProgramPlan = Omit<ProgramRequest, 'guests' | 'ask' | 'wakes'>;
 
 function planAttach(
   deps: ProgramOpenerDeps,
-  request: AgentAttachRequest,
+  request: AttachRequest,
   required: boolean,
 ): ProgramPlan {
   return {
@@ -57,7 +58,7 @@ function planAttach(
     setUp: required ? 'required' : 'skip',
     env: [],
     open: (opened, _env, signal) => {
-      const guest = toStreamGuest(opened);
+      const guest = toDialedGuest(opened);
 
       return required
         ? openPreparedAttach(deps, guest, { request, signal })
@@ -66,20 +67,20 @@ function planAttach(
   };
 }
 
-function toStreamGuest(guest: ProgramGuest): StreamGuest {
+function toDialedGuest(guest: ProgramGuest): DialedGuest {
   return { id: guest.imp.id, name: guest.imp.name, dial: guest.dial };
 }
 
 interface PreparedAttach {
-  readonly request: AgentAttachRequest;
+  readonly request: AttachRequest;
   readonly signal: AbortSignal;
 }
 
 async function openPreparedAttach(
   deps: Pick<ProgramOpenerDeps, 'openCheckedAttach' | 'readSessions' | keyof SessionCheckDeps>,
-  guest: StreamGuest,
+  guest: DialedGuest,
   options: PreparedAttach,
-): Promise<ConnectedExecStream | Refused> {
+): Promise<ConnectedGuestStream | Refused> {
   const request = options.request;
   const signal = options.signal;
 
@@ -148,14 +149,14 @@ function planExec(
     },
     open: (guest, env, signal) =>
       deps.openStream(
-        toStreamGuest(guest),
+        toDialedGuest(guest),
         { kind: 'exec', request: { ...request, ...(env.length > 0 && { env }) } },
         signal,
       ),
     ...(required &&
       session !== undefined && {
         beforeStart: async (guest, signal) => {
-          const sessions = await deps.readSessions(toStreamGuest(guest), { op: 'exec', signal });
+          const sessions = await deps.readSessions(toDialedGuest(guest), { op: 'exec', signal });
 
           if (isRefused(sessions)) {
             return sessions;

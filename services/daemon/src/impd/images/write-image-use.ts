@@ -1,4 +1,4 @@
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { readImageByName, updateImageUse } from './create-image';
 import type { ImageRecord } from './image-record';
 

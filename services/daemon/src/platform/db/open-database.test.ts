@@ -9,7 +9,7 @@ import { buildSQLiteDialect } from '@zgeoff/kysely-bun-sqlite';
 import { waitFor } from '@zgeoff/testing';
 import { Kysely, sql } from 'kysely';
 import invariant from 'tiny-invariant';
-import { createImage } from '../../services/images/storage/create-image';
+import { createImage } from '../../impd/images/create-image';
 import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-checkpoint';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';

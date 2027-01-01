@@ -24,13 +24,13 @@ import { requireLiveCredential } from '../services/access/auth/require-live-cred
 import { canGiveSecret } from '../services/access/principal/can-give-secret';
 import { toImpOwner } from '../services/access/principal/to-imp-owner';
 import { requireCreateAccess } from '../services/access/require-create-access';
-import { readImageArtifact } from '../services/images/storage/create-image';
 import type { PolicyStore } from '../services/network-policy/types';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import type { CheckpointCore } from './build-checkpoint-deps';
 import { buildForkInput } from './build-fork-input';
 import type { createGrantCopies } from './create-grant-copies';
 import type { ForkDeps } from './create-parts';
+import { readImageArtifact } from './images/create-image';
 
 type AskedFork = Parameters<ForkDeps['requireCreatable']>[0];
 

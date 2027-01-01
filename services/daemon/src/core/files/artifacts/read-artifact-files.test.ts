@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { rm } from 'node:fs/promises';
-import { createImage } from '../../../services/images/storage/create-image';
+import { createImage } from '../../../impd/images/create-image';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { createNamedImageArtifact } from '../../../test-utils/vm/create-named-image-artifact';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';

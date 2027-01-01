@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
 import { runChecked } from '@impz/shared/commands/run-checked';
 import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
-import { readImageByName } from '../../services/images/storage/create-image';
+import { readImageByName } from '../../impd/images/create-image';
 import { createFilesTar } from './create-files-tar';
 import { startBuilderImpd } from './start-builder-impd';
 

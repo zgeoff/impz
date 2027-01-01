@@ -25,11 +25,11 @@ import invariant from 'tiny-invariant';
 import packageJson from '../../package.json' with { type: 'json' };
 import { readPeerResponse } from '../features/moves/peers/read-peer-response';
 import { signPeerRequest } from '../features/moves/peers/sign-peer-request';
+import { createImage } from '../impd/images/create-image';
 import type { ImpdDeps } from '../impd/impd-deps';
 import { readImpByName } from '../platform/db/list-imps';
 import { ImpdError } from '../platform/errors/impd-error';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
-import { createImage } from '../services/images/storage/create-image';
 import {
   buildTrustedRecord,
   createStubPeerHost,

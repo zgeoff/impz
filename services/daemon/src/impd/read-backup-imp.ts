@@ -3,8 +3,8 @@ import * as z from 'zod';
 import { toImpDefinition } from '../core/definition/to-imp-definition';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpQueries } from '../platform/db/open-database';
-import { readImageArtifact } from '../services/images/storage/create-image';
 import type { BackupImp } from './create-parts';
+import { readImageArtifact } from './images/create-image';
 
 const DiskBytesSchema = z.int().positive();
 

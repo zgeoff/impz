@@ -8,13 +8,13 @@ import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { buildTargetCaller } from '../services/access/build-target-caller';
 import { requireAllowed } from '../services/access/principal/require-allowed';
-import type { ImageRecord } from '../services/images/storage/image-record';
 import { toApiImage } from '../services/images/to-api-image';
 import type { Images } from '../services/images/types';
 import type { createImpdCapture } from './create-impd-capture';
 import type { ImpdStorage } from './create-impd-storage';
 import { createTemplates } from './create-parts';
 import type { TemplateDeps } from './create-parts';
+import type { ImageRecord } from './images/image-record';
 
 type ImpCapture = ReturnType<ReturnType<ReturnType<typeof createImpdCapture>>['forImps']>;
 

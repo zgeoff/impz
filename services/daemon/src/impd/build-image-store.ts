@@ -1,19 +1,19 @@
 import type { ImpQueries } from '../platform/db/open-database';
-import { countImpsUsingImage } from '../services/images/storage/count-imps-using-image';
+import type { ImageStore } from '../services/images/types';
+import { countImpsUsingImage } from './images/count-imps-using-image';
 import {
   listImages,
   readImageArtifactByDigest,
   readImageByDigest,
   readImageByName,
   updateImageUse,
-} from '../services/images/storage/create-image';
-import { listEvictableImages } from '../services/images/storage/list-evictable-images';
-import { listImageAliases } from '../services/images/storage/list-image-aliases';
-import { listNamelessImages } from '../services/images/storage/list-nameless-images';
-import { probeImageAlias } from '../services/images/storage/probe-image-alias';
-import { readImageByAlias } from '../services/images/storage/read-image-by-alias';
-import { updateImpImageUse } from '../services/images/storage/update-imp-image-use';
-import type { ImageStore } from '../services/images/types';
+} from './images/create-image';
+import { listEvictableImages } from './images/list-evictable-images';
+import { listImageAliases } from './images/list-image-aliases';
+import { listNamelessImages } from './images/list-nameless-images';
+import { probeImageAlias } from './images/probe-image-alias';
+import { readImageByAlias } from './images/read-image-by-alias';
+import { updateImpImageUse } from './images/update-imp-image-use';
 
 // The rows that the images service reads through one connection
 export function buildImageStore(db: ImpQueries): ImageStore {

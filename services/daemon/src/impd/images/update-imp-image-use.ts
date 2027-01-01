@@ -1,4 +1,4 @@
-import type { ImpQueries } from '../../../platform/db/open-database';
+import type { ImpQueries } from '../../platform/db/open-database';
 
 // An imp uses the image that it names, so a pass records each as just used.
 export async function updateImpImageUse(db: ImpQueries, at: number): Promise<void> {

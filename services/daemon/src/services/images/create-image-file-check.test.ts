@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
 import { buildImageStore } from '../../impd/build-image-store';
 import { buildImpdLog } from '../../impd/build-impd-log';
+import { createImage } from '../../impd/images/create-image';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
@@ -12,7 +13,6 @@ import { seedImageUnnamed } from '../../test-utils/platform/seed-image-unnamed';
 import { buildImagePaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createImageFileCheck } from './create-image-file-check';
-import { createImage } from './storage/create-image';
 
 async function setupTest() {
   const database = await createTestDatabase();

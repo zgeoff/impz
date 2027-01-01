@@ -1,5 +1,4 @@
 import { expect, test } from 'bun:test';
-import { createImage } from '../services/images/storage/create-image';
 import { buildMockCheckpointRecord } from '../test-utils/imp-ops/build-mock-checkpoint-record';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
@@ -8,6 +7,7 @@ import { createTestDatabase } from '../test-utils/platform/create-test-database'
 import { seedImageContent } from '../test-utils/platform/seed-image-content';
 import { seedImageUnnamed } from '../test-utils/platform/seed-image-unnamed';
 import { seedUnsettledPort } from '../test-utils/platform/seed-unsettled-port';
+import { createImage } from './images/create-image';
 import { readBackupImp } from './read-backup-imp';
 
 test('it reads the settings of an imp, and keeps the grants and the policy that it is given', async () => {

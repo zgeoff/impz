@@ -554,17 +554,11 @@
             "services/daemon/src/core/host-memory/ram-budget-error.ts"
           ],
           "daemon-program-contract": ["services/daemon/src/services/programs/types.ts"],
-          "daemon-programs": ["services/daemon/src/services/programs/**"],
           "daemon-images": ["services/daemon/src/services/images/**"],
           "daemon-images-contract": [
             "services/daemon/src/services/images/{constants,image-error,saved-images-schema,to-api-image,types}.ts"
           ],
-          "daemon-image-record": [
-            "services/daemon/src/services/images/storage/{create-image,image-record,read-image-in-use}.ts"
-          ],
-          "daemon-image-name-write": [
-            "services/daemon/src/services/images/storage/write-image-name.ts"
-          ],
+          "daemon-image-name-write": ["services/daemon/src/impd/images/write-image-name.ts"],
           "daemon-images-entry": ["services/daemon/src/services/images/create-images.ts"],
           "daemon-image-tar-writer": [
             "services/daemon/src/services/images/rootfs/write-tar-rootfs.ts"
@@ -580,12 +574,6 @@
           ],
           "daemon-image-service": [
             "services/daemon/src/impd/{build-image-hold-deps,build-image-rules,build-image-storage,build-image-store,build-image-writes,create-image-builders,create-image-service,to-image-failure}.ts"
-          ],
-          "daemon-image-storage": ["services/daemon/src/services/images/storage/**"],
-          "daemon-image-storage-inputs": [
-            "services/daemon/src/platform/db/{open-database,with-imp-transaction}.ts",
-            "services/daemon/src/platform/arch/read-host-guest-arch.ts",
-            "services/daemon/src/platform/errors/build-not-found-error.ts"
           ],
           "daemon-secret-files": [
             "services/daemon/src/services/secrets-and-grants/secrets/secret-files.ts"
@@ -608,20 +596,11 @@
           "daemon-tunnel-rules": [
             "services/daemon/src/services/network-policy/{build-allow-rules,create-reach-policy,refused-ranges4,resolve-tunnel-target}.ts"
           ],
-          "daemon-program-adapters": [
-            "services/daemon/src/vm/agent-client/{build-agent-outdated-error,exec-stream,types}.ts",
-            "services/daemon/src/core/drivers/vm/system-agent-path.ts"
-          ],
-          "daemon-program-type-sources": ["services/daemon/src/vm/agent-client/**"],
-          "daemon-sessions": ["services/daemon/src/features/sessions/**"],
           "daemon-session-logs": ["services/daemon/src/drivers/session-logs/**"],
           "daemon-session-log-limits": ["services/daemon/src/features/sessions/types.ts"],
           "daemon-session-log-port": [
             "services/daemon/src/features/sessions/types.ts",
             "services/daemon/src/features/sessions/logs/{count-log-bytes,get-generation-bounds,plan-log-read}.ts"
-          ],
-          "daemon-session-log-test-inputs": [
-            "services/daemon/src/features/sessions/test-utils/build-mock-generation-meta.ts"
           ],
           "daemon-imp-operation-kinds": ["services/daemon/src/core/events/constants.ts"],
           "daemon-rpc-router": ["services/daemon/src/api/create-router.ts"],
@@ -1518,8 +1497,8 @@
               "services/daemon/src/features/moves/**/*.test.ts",
               "services/daemon/src/services/guest-activity/*.test.ts",
               "services/daemon/src/services/host-identity/*.test.ts",
-              "services/daemon/src/services/images/{storage/**,**/*.test.ts}",
-              "services/daemon/src/services/programs/**",
+              "services/daemon/src/services/images/**/*.test.ts",
+              "services/daemon/src/services/programs/*.test.ts",
               "services/daemon/src/services/network-policy/**/*.test.ts",
               "services/daemon/src/services/secrets-and-grants/**/*.test.ts",
               "services/daemon/src/services/wake-proxy/*.test.ts"
@@ -1562,20 +1541,6 @@
             "reason": "The tests of the old paths of sign-in seed its grants and service files."
           },
           {
-            "name": "daemon-programs-dependencies",
-            "from": ["daemon-programs"],
-            "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-programs", "daemon-part-contracts", "daemon-program-adapters"],
-            "reason": "Programs opens streams through functions it is given. The composition root supplies the guest agent, guest admission, setup and session listeners."
-          },
-          {
-            "name": "daemon-image-storage-dependencies",
-            "from": ["daemon-image-storage"],
-            "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-images", "daemon-image-storage-inputs"],
-            "reason": "The statements that read and name images run over the platform tables. The composition root builds the store of the images service from them, and older code of imps and backups calls them."
-          },
-          {
             "name": "daemon-broker-test-imports",
             "from": ["daemon-broker-test-users"],
             "to": ["daemon-parts"],
@@ -1583,34 +1548,18 @@
             "reason": "These tests and helpers stand in for the far side of the broker, or for a guest. They need nothing else of a feature or a service."
           },
           {
-            "name": "daemon-programs-drivers",
-            "from": ["daemon-programs"],
-            "ignore": ["**/*.test.ts"],
-            "to": ["daemon-program-type-sources"],
-            "allowTypeOnly": true,
-            "reason": "Take the guest agent as ProgramDrivers from the composition root."
-          },
-          {
             "name": "daemon-session-logs-imports",
             "from": ["daemon-session-logs"],
             "to": ["daemon-parts"],
-            "ignore": ["**/*.test.ts"],
             "allow": ["daemon-session-log-port"],
             "reason": "The driver keeps the files behind the LogStore that sessions declares. Take what else it needs through an option of that port."
-          },
-          {
-            "name": "daemon-session-logs-test-imports",
-            "from": ["daemon-session-logs"],
-            "to": ["daemon-parts"],
-            "allow": ["daemon-session-log-port", "daemon-session-log-test-inputs"],
-            "reason": "The driver's tests build the metadata of a log as the tests of sessions do."
           },
           {
             "name": "daemon-checkpoints-test-parts",
             "from": ["daemon-checkpoints"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-checkpoints", "daemon-access-entries", "daemon-image-record"],
-            "reason": "The tests of checkpoints also test the credential of a caller, and seed the image of an imp."
+            "allow": ["daemon-checkpoints", "daemon-access-entries"],
+            "reason": "The tests of checkpoints also test the credential of a caller."
           },
           {
             "name": "daemon-access-dependencies",
@@ -1668,7 +1617,7 @@
             "from": ["repository"],
             "to": ["daemon-image-name-write"],
             "ignore": [
-              "services/daemon/src/{services/images,test-utils}/**",
+              "services/daemon/src/{impd/images,test-utils}/**",
               "services/daemon/src/impd/build-image-writes.ts",
               "**/*.test.ts"
             ],
@@ -1683,13 +1632,14 @@
               "daemon-access-contract",
               "daemon-access-entries",
               "daemon-enforcement-contract",
-              "daemon-image-name-write",
-              "daemon-image-record",
+              "daemon-feature-config",
               "daemon-images-contract",
               "daemon-network-policy-entries",
               "daemon-program-contract",
               "daemon-secret-files",
               "daemon-secret-types",
+              "daemon-session-log-limits",
+              "daemon-session-log-port",
               "daemon-tunnel-rules",
               "daemon-wake-proxy-contract",
               "daemon-wake-proxy-peers"
@@ -1703,7 +1653,6 @@
               "services/daemon/src/features/forks/create-forks.test.ts",
               // test the records of public exposure on the Cloudflare provider of HTTPS
               "services/daemon/src/features/public-exposure/{create-public-exposure,create-public-records}.test.ts",
-              "services/daemon/src/config.ts",
               // may import only the checkpoint record, by daemon-checkpoint-test-imports
               "services/daemon/src/core/capture/create-synced-disk-capture.test.ts",
               "services/daemon/src/core/life/remove/create-parked-removals.test.ts",
@@ -1718,10 +1667,9 @@
               "services/daemon/src/test-utils/network/{run-cut-broker-stream,send-stub-broker-raw-request.test,start-stub-broker-socket-upstream,start-stub-broker-tls-upstream}.ts",
               "services/daemon/src/test-utils/network/{create-test-broker-core,start-stub-broker-tls-upstream.test}.ts",
               "services/daemon/src/test-utils/platform/build-mock-new-audit-entry.ts",
-              "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,build-image-store,build-image-writes,create-backup-parts,create-impd-tables,create-parts,open-standalone-secret-tables}.ts",
+              "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-impd-tables,create-parts,open-standalone-secret-tables}.ts",
               "services/daemon/src/impd/create-program-access.ts",
               "services/daemon/src/impd/programs/{add-broker-set-up,types,with-program-overrides}.ts",
-              "services/daemon/src/drivers/session-logs/**",
               "services/daemon/src/impd/wire-core.ts",
               "services/daemon/src/impd/generated-parts/part-migrations.ts",
               "services/daemon/src/impd/impd-deps.ts",
@@ -1729,7 +1677,7 @@
               "services/daemon/src/test-utils/identity/create-test-access.ts",
               "services/daemon/src/test-utils/imps/{build-stub-client-opener,create-test-image-builds}.ts",
               "services/daemon/src/impd/start-impd-tickers.ts",
-              "services/daemon/src/features/backups/{create-backup-service,run-restore}.test.ts",
+              "services/daemon/src/features/backups/create-backup-service.test.ts",
               "services/daemon/src/impd/{build-image-rules,create-image-builders,create-image-service}.{test.,}ts",
               "services/daemon/src/impd/create-image-build-deps.test.ts",
               "services/daemon/src/impd/create-impd-storage.ts",
@@ -1740,7 +1688,7 @@
               "services/daemon/src/impd/create-impd.ts",
               "services/daemon/src/test-utils/imps/create-stub-docker-cli.{test.,}ts",
               "services/daemon/src/test-utils/vm/{create-image-artifact-deps,create-test-artifacts}.ts",
-              "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-host-parts,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
+              "services/daemon/src/test-utils/imp-ops/{build-stub-host-parts,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
               "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts",
               "services/daemon/src/test-utils/imp-ops/{create-move-hosts,create-stub-move-source,create-stub-peer-host}.ts",
               "services/daemon/src/impd/create-impd-{app,broker,firewall}.ts",
@@ -1788,22 +1736,22 @@
             "name": "daemon-core-wiring-imports",
             "from": ["daemon-core-wiring"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-image-record", "daemon-image-tar-writer"],
-            "reason": "The composition root hands the core the row of an image's files and the writer of its disk. Take any other part from create-parts.ts."
+            "allow": ["daemon-image-tar-writer"],
+            "reason": "The composition root hands the core the writer of an image's disk. Take any other part from create-parts.ts."
           },
           {
             "name": "daemon-move-peer-test-imports",
             "from": ["daemon-move-peer-tests"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-access-entries", "daemon-image-record", "daemon-moves"],
+            "allow": ["daemon-access-entries", "daemon-moves"],
             "reason": "These tests and stand-ins play the other host of a move."
           },
           {
             "name": "daemon-checkpoint-test-imports",
             "from": ["daemon-checkpoint-tests"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-checkpoint-record", "daemon-image-record"],
-            "reason": "These tests and seeds read checkpoints and images through the modules that write them."
+            "allow": ["daemon-checkpoint-record"],
+            "reason": "These tests and seeds read checkpoints through the module that writes them."
           },
           {
             "name": "daemon-image-service-imports",
@@ -1813,8 +1761,7 @@
               "daemon-access-entries",
               "daemon-images-contract",
               "daemon-images-entry",
-              "daemon-image-service-inputs",
-              "daemon-image-storage"
+              "daemon-image-service-inputs"
             ],
             "reason": "The composition root joins the images service with the builds, until create-parts.ts builds both."
           },
@@ -1843,12 +1790,10 @@
               "daemon-backups",
               "daemon-checkpoint-record",
               "daemon-credential-gone-error",
-              "daemon-image-name-write",
-              "daemon-image-record",
               "daemon-public-exposure-test-utils",
               "daemon-secret-storage"
             ],
-            "reason": "The tests read the secrets, the checkpoints, the images and the exposures that a restore wrote."
+            "reason": "The tests read the secrets, the checkpoints and the exposures that a restore wrote."
           },
           {
             "name": "daemon-layer-api",

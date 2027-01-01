@@ -1,5 +1,5 @@
 import { faker } from '@faker-js/faker';
-import type { NewImage } from '../../services/images/storage/create-image';
+import type { NewImage } from '../../impd/images/create-image';
 
 export function buildMockNewImage(overrides: Partial<NewImage> = {}): NewImage {
   return {

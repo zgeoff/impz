@@ -15,8 +15,8 @@ const image = await images.findImage('web-base');
 
 In impd, [`Images`](../../../services/daemon/src/services/images/types.ts) reads an image with
 `resolveCallerImage`, which records no use.
-[`writeImageUse`](../../../services/daemon/src/services/images/storage/write-image-use.ts) runs in
-the transaction of the create that uses the image, so the use commits with the imp or not at all.
+[`writeImageUse`](../../../services/daemon/src/impd/images/write-image-use.ts) runs in the
+transaction of the create that uses the image, so the use commits with the imp or not at all.
 
 | Who uses it                                            | For what                                                                     |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------- |

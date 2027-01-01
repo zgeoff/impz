@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { createImage } from '../../services/images/storage/create-image';
+import { createImage } from '../../impd/images/create-image';
 import { buildImagePaths, buildTemplatesDir } from '../../vm/storage/build-imp-paths';
 import type { LiveStorage, RemovedCheckpoint } from '../../vm/storage/storage-backend';
 import { seedAdoptedCheckpoint } from '../imp-ops/seed-adopted-checkpoint';

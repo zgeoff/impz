@@ -11,7 +11,6 @@ import { getPoolChargeMib } from '../core/life/start/get-pool-charge-mib';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { writeTarRootfs } from '../services/images/rootfs/write-tar-rootfs';
-import { readImageArtifact } from '../services/images/storage/create-image';
 import { createFirecrackerBackend } from '../vm/backends/firecracker/create-firecracker-backend';
 import { createUsageStarts } from '../vm/host/create-usage-starts';
 import { createVmRuntime } from '../vm/runtime/create-vm-runtime';
@@ -27,6 +26,7 @@ import {
   createCleanUpOperation,
   createTemplateOperation,
 } from './create-parts';
+import { readImageArtifact } from './images/create-image';
 import type { ImpdDeps } from './impd-deps';
 import { makeImageCall } from './make-image-call';
 import { readImpdErrorCode } from './read-impd-error-code';

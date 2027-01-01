@@ -1,3 +1,4 @@
+import { SYSTEM_AGENT_PATH } from '../../core/drivers/vm/system-agent-path';
 import { withRefusal } from '../../core/fits/with-refusal';
 import { isRefused } from '../../core/tables/refused';
 import { toAgentStart } from '../../services/programs/to-agent-start';
@@ -13,7 +14,7 @@ export function withProgramOverrides(
   }
 
   return async (id, by, opening) => {
-    const start = toAgentStart(opening.start);
+    const start = toAgentStart(opening.start, SYSTEM_AGENT_PATH);
 
     const stream = await withRefusal(async () => {
       const opened =

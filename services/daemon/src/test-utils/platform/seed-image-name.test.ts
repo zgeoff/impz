@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { createImage, listImages } from '../../services/images/storage/create-image';
+import { createImage, listImages } from '../../impd/images/create-image';
 import { buildMockNewImage } from '../imps/build-mock-new-image';
 import { createTestDatabase } from './create-test-database';
 import { seedImageName } from './seed-image-name';

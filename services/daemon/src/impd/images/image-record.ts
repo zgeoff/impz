@@ -1,8 +1,8 @@
 import type { GuestArch } from '@impz/api';
-import type { ImpQueries } from '../../../platform/db/open-database';
-import type { ImageArtifactRecord, ImageRecord } from '../types';
+import type { ImpQueries } from '../../platform/db/open-database';
+import type { ImageArtifactRecord, ImageRecord } from '../../services/images/types';
 
-export type { AbsentImage, ImageArtifactRecord, ImageRecord } from '../types';
+export type { AbsentImage, ImageArtifactRecord, ImageRecord } from '../../services/images/types';
 
 export function selectImageArtifacts(db: ImpQueries) {
   return db
