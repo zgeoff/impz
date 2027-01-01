@@ -95,6 +95,7 @@ import { MIGRATION_099_MOVE_EXPOSURE_TO_ITS_OWN_TABLE } from './migrations/migra
 import { MIGRATION_100_MOVE_PREPARED_SESSIONS } from './migrations/migration-100-move-prepared-sessions';
 import { MIGRATION_102_ADD_BROKER_TRUST } from './migrations/migration-102-add-broker-trust';
 import { MIGRATION_103_DROP_ARTIFACT_VIEWS } from './migrations/migration-103-drop-artifact-views';
+import { MIGRATION_104_DROP_UNREAD_DATA } from './migrations/migration-104-drop-unread-data';
 
 export const GENERATED_CORE_MIGRATIONS = Object.fromEntries([
   ['001_create_initial_schema', MIGRATION_001_CREATE_INITIAL_SCHEMA],
@@ -196,4 +197,5 @@ export const GENERATED_CORE_MIGRATIONS = Object.fromEntries([
   ['100_move_prepared_sessions', MIGRATION_100_MOVE_PREPARED_SESSIONS],
   ['102_add_broker_trust', MIGRATION_102_ADD_BROKER_TRUST],
   ['103_drop_artifact_views', MIGRATION_103_DROP_ARTIFACT_VIEWS],
+  ['104_drop_unread_data', MIGRATION_104_DROP_UNREAD_DATA],
 ]);

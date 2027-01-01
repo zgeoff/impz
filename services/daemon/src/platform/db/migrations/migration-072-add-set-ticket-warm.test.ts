@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
-import { runMigrations, runMigrationsTo } from '../run-migrations';
+import { runMigrationsTo } from '../run-migrations';
 
 test('it keeps a ticket from migration 071 with no warm record', async () => {
   const db = createUnmigratedDatabase();
@@ -24,7 +24,7 @@ test('it keeps a ticket from migration 071 with no warm record', async () => {
 test('it refuses a warm record that is not a JSON object', async () => {
   const db = createUnmigratedDatabase();
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '072_add_set_ticket_warm');
 
   const insert = runSql(
     db,

@@ -210,7 +210,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmDriver {
       resume,
       hasStrays: strays.length > 0,
       hasLiveStrays: hasLiveStrays || pausedOnSharedSocket,
-      isNamedByLegacyRow: known?.legacyPid === primary,
       adoptCgroup: (placement) => {
         deps.cgroups.adopt(
           impId,

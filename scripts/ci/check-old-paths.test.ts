@@ -539,7 +539,6 @@ test('it allows disk reads and updates to other columns with the database update
     }
 
     await db.updateTable('imps').set((eb) => ({ error: eb.cast<string>('disk_bytes', 'text') })).execute();
-    await db.updateTable('move_tickets').set({ disk_bytes: 1 }).execute();
   `);
 
   expect(result).toStrictEqual({ exitCode: 0, output: '' });
@@ -564,7 +563,7 @@ test('it permits imp disk updates in the writer and migrations and initial value
   writeFileSync(
     join(ctx.daemon, 'platform/db/list-imps.ts'),
     'await sql`INSERT INTO imps (disk_bytes, disk_grow_pending, disk_changed_at_ms) VALUES (1, 0, 1)`.execute(db);\n' +
-      'await sql`UPDATE move_tickets SET disk_bytes = 1`.execute(db);',
+      'await sql`UPDATE parcels SET disk_bytes = 1`.execute(db);',
   );
 
   const result = await ctx.runCheck();

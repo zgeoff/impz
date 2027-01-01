@@ -6,13 +6,13 @@ import type { ImpID, Trx } from './types';
 
 function setupTest() {
   return {
-    checkpoints: {
+    unsettled_addresses: {
       impID: 'imp_id',
-      id: 'id',
-      label: 'label',
-      diskBytes: 'disk_bytes',
-      sizeBytes: 'size_bytes',
-      createdAtMs: 'created_at',
+      service: 'service',
+      attempt: 'attempt',
+      kind: 'kind',
+      formerPort: 'former_port',
+      mayHaveSent: 'may_have_sent',
     },
   } as const;
 }
@@ -88,63 +88,60 @@ test('it rejects core tables and conflicting ownership and requires retained row
   expectTypeOf<Owner['own']['receipt']>().toEqualTypeOf<'outlives'>();
 });
 
-test('it derives the checkpoint row shape from the migrated SQLite column types', () => {
+test('it derives the address row shape from the migrated SQLite column types', () => {
   const ctx = setupTest();
 
   type Rows = TableRows<typeof ctx>;
 
-  expectTypeOf<Rows['checkpoints']>().toEqualTypeOf<{
+  expectTypeOf<Rows['unsettled_addresses']>().toEqualTypeOf<{
     readonly impID: ImpID;
-    readonly id: string;
-    readonly label: string | null;
-    readonly diskBytes: number;
-    readonly createdAtMs: number;
-    readonly sizeBytes: number | null;
+    readonly service: string;
+    readonly attempt: string;
+    readonly kind: string;
+    readonly formerPort: number | null;
+    readonly mayHaveSent: number;
   }>();
 });
 
-test('it binds the opened checkpoint catalog to the exact generated row type', () => {
+test('it binds the opened address catalog to the exact generated row type', () => {
   const ctx = setupTest();
 
   type Rows = TableRows<typeof ctx>;
 
-  interface CheckpointTables {
+  interface AddressTables {
     own: object;
     perImp: Rows;
   }
 
   interface Expected {
     readonly impID: ImpID;
-    readonly id: string;
-    readonly label: string | null;
-    readonly diskBytes: number;
-    readonly sizeBytes: number | null;
-    readonly createdAtMs: number;
+    readonly service: string;
+    readonly attempt: string;
+    readonly kind: string;
+    readonly formerPort: number | null;
+    readonly mayHaveSent: number;
   }
 
   interface Correct {
     own: object;
-    perImp: { checkpoints: Expected };
+    perImp: { unsettled_addresses: Expected };
   }
 
-  interface WrongSize {
+  interface WrongPort {
     own: object;
-    perImp: { checkpoints: Omit<Expected, 'sizeBytes'> & { sizeBytes: string } };
+    perImp: { unsettled_addresses: Omit<Expected, 'formerPort'> & { formerPort: string } };
   }
 
   interface MissingID {
     own: object;
-    perImp: { checkpoints: Omit<Expected, 'impID'> };
+    perImp: { unsettled_addresses: Omit<Expected, 'impID'> };
   }
 
   const check = (open: OpenTables<Rows>) => {
-    expectTypeOf<Parameters<typeof open<Correct>>[0]>().toEqualTypeOf<
-      TablesSpec<CheckpointTables>
-    >();
-
-    expectTypeOf<Parameters<typeof open<WrongSize>>[0]>().toBeNever();
+    expectTypeOf<Parameters<typeof open<Correct>>[0]>().toEqualTypeOf<TablesSpec<AddressTables>>();
+    expectTypeOf<Parameters<typeof open<WrongPort>>[0]>().toBeNever();
     expectTypeOf<Parameters<typeof open<MissingID>>[0]>().toBeNever();
-    expectTypeOf<{ checkpoints: true }>().not.toExtend<TablesSpec<CheckpointTables>['own']>();
+    expectTypeOf<{ unsettled_addresses: true }>().not.toExtend<TablesSpec<AddressTables>['own']>();
   };
 
   expectTypeOf(check).toBeFunction();

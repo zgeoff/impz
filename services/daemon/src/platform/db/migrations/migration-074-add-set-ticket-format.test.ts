@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
-import { runMigrations, runMigrationsTo } from '../run-migrations';
+import { runMigrationsTo } from '../run-migrations';
 
 test('it reads a ticket from migration 073 as one for a disk file, with no stream bound', async () => {
   const db = createUnmigratedDatabase();
@@ -24,7 +24,7 @@ test('it reads a ticket from migration 073 as one for a disk file, with no strea
 test('it refuses a ticket of a format it does not know', async () => {
   const db = createUnmigratedDatabase();
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '074_add_set_ticket_format');
 
   const insert = runSql(
     db,

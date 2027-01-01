@@ -314,5 +314,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it keeps the host stopped on $fault` and
       `it refuses an unreadable current database without replacing it` in
       `deploy/restore-db.test.ts`
-- [ ] The upgrade test of [step 1 of the route](../route.md#1-tests-that-judge-the-rest) passes from
-      `v9.0.0-rc.16`, there and back, with `upgrade.sh` and `restore-db.sh`.
+- [x] The upgrade test of [step 1 of the route](../route.md#1-tests-that-judge-the-rest) passes from
+      `v9.0.0-rc.16`, there and back, with `restore-db.sh`: `testing/e2e-harness/upgrade.sh`, which
+      the `upgrade` job of the Main workflow runs
+- [ ] The same test passes from `v9.0.0-rc.16` with `upgrade.sh` on the way there. The test runs
+      `upgrade.sh` only for a refusal, and starts the new image itself.

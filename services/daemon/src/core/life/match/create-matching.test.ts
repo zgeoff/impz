@@ -8,11 +8,9 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { REGISTERED_MIGRATIONS } from '../../../impd/registered-migrations';
 import { readImpByName } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { readImpEventsAfter } from '../../../platform/db/read-imp-events-after';
-import { runMigrations } from '../../../platform/db/run-migrations';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
@@ -22,7 +20,6 @@ import { seedAwakeUntil } from '../../../test-utils/platform/seed-awake-until';
 import { seedImpFact } from '../../../test-utils/platform/seed-imp-fact';
 import { seedNoOperations } from '../../../test-utils/platform/seed-no-operations';
 import { seedOperation } from '../../../test-utils/platform/seed-operation';
-import { seedPidReleaseImp } from '../../../test-utils/platform/seed-pid-release-imp';
 import { buildMockWakeParams } from '../../../test-utils/vm/build-mock-wake-params';
 import { buildStubCpuCgroups } from '../../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
@@ -41,7 +38,6 @@ import { buildSleepTag } from '../../files/build-sleep-tag';
 import { WAKE_KIND } from '../load/wake-params';
 import { createSleepMemory } from '../saved-memory/create-sleep-memory';
 import { SLEEP_KIND } from '../sleep/sleep-params';
-import { readLegacyVmPids } from './read-legacy-vm-pids';
 
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
@@ -439,146 +435,12 @@ test('it stops the imp with its out-of-memory error when the memory limit killed
   });
 });
 
-test('it writes the ID of a running imp that an older impd started into its row, and finds the same ID on the disk at the next start', async () => {
+test('it adds one adopted event for a running imp at each start', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
 
   const created = await createReadyImp(ctx.client, { name: 'dev' });
-  const booted = await readImpByName(ctx.db, 'dev');
-
-  invariant(typeof booted?.vmId === 'string');
-
-  const bootedPid = getStubPid(ctx.fake, booted);
-  const paths = buildTestVmPaths(ctx.dataDir, created.id);
-
-  const clearVmId = async () => {
-    await seedPidReleaseImp(ctx.db, { id: created.id, pid: bootedPid });
-    await runMigrations(ctx.db, REGISTERED_MIGRATIONS);
-  };
-
-  // an imp that an older impd booted has a pid in its row, and neither an ID nor a group record
-  await clearVmId();
-
-  rmSync(paths.groupFile);
-
-  expect(readGroupRecord(paths)).toBeNull();
-
-  await ctx.restartImpd();
-
-  const first = await readImpByName(ctx.db, 'dev');
-
-  const written = readGroupRecord(paths);
-
-  // a row that holds no ID again leaves only the disk to say which ID the VM has
-  await clearVmId();
-
-  await ctx.restartImpd();
-
-  const second = await readImpByName(ctx.db, 'dev');
-
-  invariant(first?.vmId !== null && first?.vmId !== undefined);
-
-  expect(ctx.fake.findPid(first.vmId)).toBe(bootedPid);
-  expect(written?.vmId).toBe(first.vmId);
-  expect(second?.vmId).toBe(first.vmId);
-});
-
-test('it adopts a running imp from a release with a pid column and no VM ID in the one start that drops the column', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const created = await createReadyImp(ctx.client, { name: 'dev' });
-  const booted = await readImpByName(ctx.db, 'dev');
-
-  invariant(typeof booted?.vmId === 'string');
-
-  const bootedPid = getStubPid(ctx.fake, booted);
-  const paths = buildTestVmPaths(ctx.dataDir, created.id);
-
-  // the database as that release left it, before the migration that drops the column
-  await seedPidReleaseImp(ctx.db, { id: created.id, pid: bootedPid });
-
-  rmSync(paths.groupFile);
-
-  // impd migrates the database, then adopts the VMs, in the one start
-  await runMigrations(ctx.db, REGISTERED_MIGRATIONS);
-
-  await ctx.restartImpd();
-
-  const imp = await readImpByName(ctx.db, 'dev');
-
-  invariant(typeof imp?.vmId === 'string');
-
-  expect({ state: imp.state, pidOfVm: ctx.fake.findPid(imp.vmId) }).toStrictEqual({
-    state: 'running',
-    pidOfVm: bootedPid,
-  });
-});
-
-test('it adopts no VM for a row from a release with a pid column whose pid is not the pid of its VM', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const created = await createReadyImp(ctx.client, { name: 'dev' });
-  const booted = await readImpByName(ctx.db, 'dev');
-
-  invariant(typeof booted?.vmId === 'string');
-
-  const bootedPid = getStubPid(ctx.fake, booted);
-  const paths = buildTestVmPaths(ctx.dataDir, created.id);
-
-  await seedPidReleaseImp(ctx.db, { id: created.id, pid: bootedPid + 4242 });
-
-  rmSync(paths.groupFile);
-
-  await runMigrations(ctx.db, REGISTERED_MIGRATIONS);
-
-  await ctx.restartImpd();
-
-  const imp = await readImpByName(ctx.db, 'dev');
-
-  expect({
-    state: imp?.state,
-    vmId: imp?.vmId,
-    isBootedAlive: ctx.fake.alive.has(bootedPid),
-  }).toStrictEqual({ state: 'running', vmId: null, isBootedAlive: false });
-});
-
-test('it keeps no pid of an older release after the start that adopts its VMs', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const created = await createReadyImp(ctx.client, { name: 'dev' });
-  const booted = await readImpByName(ctx.db, 'dev');
-
-  invariant(typeof booted?.vmId === 'string');
-
-  await seedPidReleaseImp(ctx.db, { id: created.id, pid: getStubPid(ctx.fake, booted) });
-  await runMigrations(ctx.db, REGISTERED_MIGRATIONS);
-
-  await ctx.restartImpd();
-
-  const legacyPids = await readLegacyVmPids(ctx.db);
-
-  expect(legacyPids).toStrictEqual(new Map());
-});
-
-test('it adds one adopted event for a running imp that an older impd started, at each start', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const created = await createReadyImp(ctx.client, { name: 'dev' });
-  const booted = await readImpByName(ctx.db, 'dev');
-
-  invariant(typeof booted?.vmId === 'string');
-
-  await seedPidReleaseImp(ctx.db, { id: created.id, pid: getStubPid(ctx.fake, booted) });
-  await runMigrations(ctx.db, REGISTERED_MIGRATIONS);
 
   const countAdopted = async () => {
     const read = await readImpEventsAfter(ctx.db, { after: 0, limit: 10_000 });

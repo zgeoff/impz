@@ -2126,6 +2126,7 @@ test('it keeps log bytes through an 086 restore, 087 readoption and undo', async
       { name: '101_add_move_tickets' },
       { name: '102_add_broker_trust' },
       { name: '103_drop_artifact_views' },
+      { name: '104_drop_unread_data' },
     ],
     schema: [{ name: 'image_file_metadata' }],
     legacyOutput: 'before upgrade',

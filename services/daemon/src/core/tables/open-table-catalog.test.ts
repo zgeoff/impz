@@ -7,13 +7,13 @@ async function setupTest() {
   const ctx = await createTestDatabase();
 
   const columns = {
-    checkpoints: {
+    unsettled_addresses: {
       impID: 'imp_id',
-      id: 'id',
-      label: 'label',
-      diskBytes: 'disk_bytes',
-      sizeBytes: 'size_bytes',
-      createdAtMs: 'created_at',
+      service: 'service',
+      attempt: 'attempt',
+      kind: 'kind',
+      formerPort: 'former_port',
+      mayHaveSent: 'may_have_sent',
     },
   } as const;
 
@@ -25,9 +25,9 @@ async function setupTest() {
 test('it rejects a second owner of a table', async () => {
   const ctx = await setupTest();
 
-  ctx.catalog.register('checkpoints', {}, { checkpoints: 'stays' });
+  ctx.catalog.register('services', {}, { unsettled_addresses: 'stays' });
 
-  expect(() => ctx.catalog.register('other', {}, { checkpoints: 'right' })).toThrow(
+  expect(() => ctx.catalog.register('other', {}, { unsettled_addresses: 'right' })).toThrow(
     'already owned',
   );
 });
@@ -35,9 +35,9 @@ test('it rejects a second owner of a table', async () => {
 test('it rejects duplicate registrations even for different tables', async () => {
   const ctx = await setupTest();
 
-  ctx.catalog.register('checkpoints', {}, {});
+  ctx.catalog.register('services', {}, {});
 
-  expect(() => ctx.catalog.register('checkpoints', {}, { checkpoints: 'stays' })).toThrow(
+  expect(() => ctx.catalog.register('services', {}, { unsettled_addresses: 'stays' })).toThrow(
     'already opened',
   );
 });
@@ -46,22 +46,26 @@ test('it rejects a table assigned to both groups without claiming it', async () 
   const ctx = await setupTest();
 
   expect(() =>
-    ctx.catalog.register('checkpoints', { checkpoints: 'outlives' }, { checkpoints: 'right' }),
+    ctx.catalog.register(
+      'services',
+      { unsettled_addresses: 'outlives' },
+      { unsettled_addresses: 'right' },
+    ),
   ).toThrow();
 
-  expect(ctx.catalog.register('checkpoints', {}, { checkpoints: 'stays' }).size).toBe(1);
+  expect(ctx.catalog.register('services', {}, { unsettled_addresses: 'stays' }).size).toBe(1);
 });
 
 test('it rejects ownership of a core table', async () => {
   const ctx = await setupTest();
 
-  expect(() => ctx.catalog.register('checkpoints', { imps: true }, {})).toThrow('already owned');
+  expect(() => ctx.catalog.register('services', { imps: true }, {})).toThrow('already owned');
 });
 
 test('it refuses an existing owner before registering a feature', async () => {
   const ctx = await setupTest();
 
-  await expect(openTableCatalog(ctx.db, ctx.columns, ['checkpoints'])).rejects.toThrow(
+  await expect(openTableCatalog(ctx.db, ctx.columns, ['unsettled_addresses'])).rejects.toThrow(
     'already registered',
   );
 });
@@ -79,11 +83,11 @@ test('it rejects multiple fields mapped to one column', async () => {
 
   const catalog = await openTableCatalog(
     ctx.db,
-    { checkpoints: { ...ctx.columns.checkpoints, alias: 'imp_id' } },
+    { unsettled_addresses: { ...ctx.columns.unsettled_addresses, alias: 'imp_id' } },
     [],
   );
 
-  expect(() => catalog.register('checkpoints', {}, { checkpoints: 'stays' })).toThrow(
+  expect(() => catalog.register('services', {}, { unsettled_addresses: 'stays' })).toThrow(
     'Invalid columns',
   );
 });
@@ -91,11 +95,15 @@ test('it rejects multiple fields mapped to one column', async () => {
 test('it refuses to scope a per-imp table without the impID mapping', async () => {
   const ctx = await setupTest();
 
-  const { impID, ...rest } = ctx.columns.checkpoints;
+  const { impID, ...rest } = ctx.columns.unsettled_addresses;
 
-  const catalog = await openTableCatalog(ctx.db, { checkpoints: { ...rest, other: impID } }, []);
+  const catalog = await openTableCatalog(
+    ctx.db,
+    { unsettled_addresses: { ...rest, other: impID } },
+    [],
+  );
 
-  expect(() => catalog.register('checkpoints', {}, { checkpoints: 'stays' })).toThrow('impID');
+  expect(() => catalog.register('services', {}, { unsettled_addresses: 'stays' })).toThrow('impID');
 });
 
 test('it checks the reference and cascade rather than accepting a field named impID', async () => {
@@ -103,18 +111,29 @@ test('it checks the reference and cascade rather than accepting a field named im
 
   const catalog = await openTableCatalog(
     ctx.db,
-    { checkpoints: { ...ctx.columns.checkpoints, impID: 'label', label: 'imp_id' } },
+    {
+      unsettled_addresses: {
+        ...ctx.columns.unsettled_addresses,
+        impID: 'service',
+        service: 'imp_id',
+      },
+    },
     [],
   );
 
-  expect(() => catalog.register('checkpoints', {}, { checkpoints: 'stays' })).toThrow('impID');
+  expect(() => catalog.register('services', {}, { unsettled_addresses: 'stays' })).toThrow('impID');
 });
 
 test('it rejects undeclared secret columns', async () => {
   const ctx = await setupTest();
 
   expect(() =>
-    ctx.catalog.register('checkpoints', {}, { checkpoints: 'stays' }, { checkpoints: ['missing'] }),
+    ctx.catalog.register(
+      'services',
+      {},
+      { unsettled_addresses: 'stays' },
+      { unsettled_addresses: ['missing'] },
+    ),
   ).toThrow('secret');
 });
 
@@ -129,7 +148,7 @@ test('it reserves cold boot history to the core', async () => {
 test('it refuses an owner that is not in the part list', async () => {
   const ctx = await setupTest();
 
-  ctx.catalog.register('scores', {}, { checkpoints: 'stays' });
+  ctx.catalog.register('scores', {}, { unsettled_addresses: 'stays' });
 
   expect(() => {
     ctx.catalog.requireOwners(new Set(['awards']));
@@ -140,11 +159,11 @@ test('it refuses a claim by a different part even if the declared owner has yet 
   const ctx = await setupTest();
 
   const catalog = await openTableCatalog(ctx.db, ctx.columns, [], {
-    declaredOwners: { checkpoints: { feature: 'checkpoints', rule: 'stays' } },
+    declaredOwners: { unsettled_addresses: { feature: 'services', rule: 'stays' } },
   });
 
-  expect(() => catalog.register('costs', {}, { checkpoints: 'stays' })).toThrow(
-    'Wrong table owner: checkpoints',
+  expect(() => catalog.register('costs', {}, { unsettled_addresses: 'stays' })).toThrow(
+    'Wrong table owner: unsettled_addresses',
   );
 });
 
@@ -152,11 +171,11 @@ test('it refuses revocation rights when a part declares that its rows stay', asy
   const ctx = await setupTest();
 
   const catalog = await openTableCatalog(ctx.db, ctx.columns, [], {
-    declaredOwners: { checkpoints: { feature: 'checkpoints', rule: 'stays' } },
+    declaredOwners: { unsettled_addresses: { feature: 'services', rule: 'stays' } },
   });
 
-  expect(() => catalog.register('checkpoints', {}, { checkpoints: 'right' })).toThrow(
-    'Wrong table rule: checkpoints',
+  expect(() => catalog.register('services', {}, { unsettled_addresses: 'right' })).toThrow(
+    'Wrong table rule: unsettled_addresses',
   );
 });
 
@@ -177,11 +196,11 @@ test('it refuses an unowned physical table even when running with no parts', asy
   const ctx = await setupTest();
   const layout = await readTableLayout(ctx.db, 'imps');
 
-  const existing = [...layout.keys()].filter((name) => name !== 'checkpoints');
+  const existing = [...layout.keys()].filter((name) => name !== 'unsettled_addresses');
 
   const catalog = await openTableCatalog(ctx.db, ctx.columns, existing, { parts: 'none' });
 
   expect(() => {
     catalog.requireOwners(new Set());
-  }).toThrowWithMessage(Error, /: checkpoints\. .*drop it/v);
+  }).toThrowWithMessage(Error, /: unsettled_addresses\. .*drop it/v);
 });

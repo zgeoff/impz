@@ -168,7 +168,7 @@ test.each([
 
   const expected = await ctx.readState(direct);
 
-  expect(expected.history.slice(-16)).toStrictEqual([
+  expect(expected.history.slice(-17)).toStrictEqual([
     { name: '087_add_session_storage' },
     { name: '088_add_backup_and_watchdog_files' },
     { name: '089_add_guest_services' },
@@ -185,6 +185,7 @@ test.each([
     { name: '101_add_move_tickets' },
     { name: '102_add_broker_trust' },
     { name: '103_drop_artifact_views' },
+    { name: '104_drop_unread_data' },
   ]);
 
   const retried = await ctx.readState(reopened);
@@ -271,6 +272,7 @@ test('it keeps recorded feature rows on reopen and refuses the same database wit
       { name: '101_add_move_tickets' },
       { name: '102_add_broker_trust' },
       { name: '103_drop_artifact_views' },
+      { name: '104_drop_unread_data' },
     ],
     schema: before.schema,
     violations: [],

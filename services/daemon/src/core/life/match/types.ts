@@ -86,10 +86,6 @@ export interface LivenessDependencies extends Pick<StartDependencies, 'db'> {
     'readKernelFault' | 'readVMFault' | 'sampleKernelFault'
   >;
 
-  // the VMs that the match found, by imp ID: a row that an older impd wrote has no VM ID until its
-  // match ends, so its liveness reads the handle here
-  readonly adoptedHandles: ReadonlyMap<string, VmHandle>;
-
   // ends the uses that were counted on a VM that is gone
   readonly tracker: { readonly endVm: (impID: string, vmID: string) => void };
 

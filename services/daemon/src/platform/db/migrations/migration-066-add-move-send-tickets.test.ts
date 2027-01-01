@@ -29,7 +29,7 @@ function setupTest() {
 test('it adds the three send tables to a fresh database', async () => {
   const ctx = setupTest();
 
-  await runMigrations(ctx.db);
+  await runMigrationsTo(ctx.db, '066_add_move_send_tickets');
 
   const tables = await ctx.readTables();
 
@@ -44,7 +44,7 @@ test('it adds the three send tables to a database from migration 065', async () 
   const ctx = setupTest();
 
   await runMigrationsTo(ctx.db, '065_add_set_indexes_and_part_digests');
-  await runMigrations(ctx.db);
+  await runMigrationsTo(ctx.db, '066_add_move_send_tickets');
 
   const tables = await ctx.readTables();
 

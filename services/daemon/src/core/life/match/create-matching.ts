@@ -15,7 +15,6 @@ import { failCutCreate } from './fail-cut-create';
 import { matchImp } from './match-imp';
 import { readKnownImps } from './read-known-imps';
 import { readOperationVMs } from './read-operation-vms';
-import { removeLegacyVmPids } from './remove-legacy-vm-pids';
 import { stopOrphan } from './stop-orphan';
 import { takeOverGuest } from './take-over-guest';
 import type {
@@ -139,9 +138,6 @@ async function runMatch(deps: PassDependencies): Promise<void> {
 
   await stopUnknownVMs(deps, adopted, { held: operationVMs.held, parked, removing: work.removing });
 
-  // every row an older impd wrote now holds a VM ID or no VM, so a later start needs no pid
-  await removeLegacyVmPids(deps.db);
-
   if (deps.config.guestNetns === null) {
     await deps.guestNetwork.ensureSlots();
     await Promise.all(counts.map((startCounting) => startCounting()));
@@ -221,23 +217,18 @@ async function readAfterReboot(deps: PassDependencies, held: HeldRecord): Promis
   return found;
 }
 
-// Writes that the imp goes on under this impd. A guest that waits for its RAM isn't up yet, the
-// adoption of a cut wake's guest has said so already, and a row from an older impd takes its VM ID
-// here.
+// Writes that the imp goes on under this impd. A guest that waits for its RAM isn't up yet, and the
+// adoption of a cut wake's guest has said so already.
 function writeTakeOver(
   deps: PassDependencies,
   found: HeldRecord,
   imp: HeldRecord,
 ): Promise<HeldRecord> {
-  const isWaiting = deps.pausedVMs.isWaiting(imp.id) && found.vmId !== null;
-
-  if (isWaiting || found.state === 'sleeping') {
+  if (deps.pausedVMs.isWaiting(imp.id) || found.state === 'sleeping') {
     return Promise.resolve(imp);
   }
 
-  const stored = found.vmId === null ? found : imp;
-
-  return deps.updateState(stored, { kind: 'running', how: 'adopted', vmID: imp.vmId });
+  return deps.updateState(imp, { kind: 'running', how: 'adopted', vmID: imp.vmId });
 }
 
 async function checkDisk(

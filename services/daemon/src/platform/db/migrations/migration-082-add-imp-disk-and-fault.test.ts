@@ -58,13 +58,14 @@ test('it starts the disk clock once and copies known boot IDs without inventing 
 
   expect(first.disk_changed_at_ms).toBeWithin(start, end + 1);
 
-  for (const [index, row] of before.entries()) {
-    expect(rows[index]).toStrictEqual({
-      ...row,
-      disk_changed_at_ms: first.disk_changed_at_ms,
-      host_fault_boot_id: row.oops_boot_id,
-    });
-  }
+  expect(rows).toStrictEqual(
+    before.map((row) =>
+      Object.assign(row, {
+        disk_changed_at_ms: first.disk_changed_at_ms,
+        host_fault_boot_id: row.id === 'c' ? 'boot-8' : null,
+      }),
+    ),
+  );
 
   await runMigrationsTo(ctx.db, '082_add_imp_disk_and_fault');
 

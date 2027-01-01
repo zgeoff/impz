@@ -1443,6 +1443,7 @@ test.each([
   { from: '101_add_move_tickets', to: '100_move_prepared_sessions' },
   { from: '102_add_broker_trust', to: '101_add_move_tickets' },
   { from: '103_drop_artifact_views', to: '102_add_broker_trust' },
+  { from: '104_drop_unread_data', to: '103_drop_artifact_views' },
 ])('it rolls back $from to a verified $to copy', (row) => {
   const ctx = setupTest();
 
@@ -1485,6 +1486,7 @@ test.each([
   { from: '101_add_move_tickets', to: '100_move_prepared_sessions' },
   { from: '102_add_broker_trust', to: '101_add_move_tickets' },
   { from: '103_drop_artifact_views', to: '102_add_broker_trust' },
+  { from: '104_drop_unread_data', to: '103_drop_artifact_views' },
 ])('it undoes a rollback to $to using the $from database the restore saved', (row) => {
   const ctx = setupTest();
 
@@ -2029,6 +2031,7 @@ test.each([
   { side: 'both', name: '101_add_move_tickets_extra' },
   { side: 'both', name: '102_add_broker_trust_extra' },
   { side: 'both', name: '103_drop_artifact_views_extra' },
+  { side: 'both', name: '104_drop_unread_data_extra' },
   { side: 'both', name: '086_add_image_file_metadata_extra' },
 ] as const)('it refuses an unrecognized migration $name in $side', (row) => {
   const ctx = setupTest();
@@ -2240,6 +2243,16 @@ test.each([
     reason: 'the copy has migration 091 without 090',
     side: 'copy',
     missing: '090_claim_image_builders',
+  },
+  {
+    reason: 'the current database has migration 104 without 103',
+    side: 'current',
+    missing: '103_drop_artifact_views',
+  },
+  {
+    reason: 'the copy has migration 104 without 103',
+    side: 'copy',
+    missing: '103_drop_artifact_views',
   },
 ] as const)('it leaves the current database in place when $reason', (row) => {
   const ctx = setupTest();

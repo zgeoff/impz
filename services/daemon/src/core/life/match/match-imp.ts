@@ -3,7 +3,6 @@ import { match } from 'ts-pattern';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { AdoptedVm } from '../../drivers/vm/types';
 import type { FilesID } from '../../tables/types';
-import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
 import { adoptWokenVM } from './adopt-woken-vm';
 import { discardSleep } from './discard-sleep';
@@ -22,13 +21,11 @@ interface ImpMatchDependencies extends MatchDependencies {
 // record as it is then.
 export function matchImp(
   deps: ImpMatchDependencies,
-  found: HeldRecord,
+  imp: HeldRecord,
   vm: AdoptedVm | undefined,
   work: OperationVMs,
 ): Promise<HeldRecord> {
-  deps.pausedVMs.forget(found.id);
-
-  const imp = toNamedRecord(found, vm);
+  deps.pausedVMs.forget(imp.id);
 
   removePartialFiles(deps.findPaths(imp.id));
 
@@ -38,7 +35,7 @@ export function matchImp(
 
   return match(pickImpMatch(imp, vm, work))
     .with({ kind: 'settle' }, { kind: 'leave' }, () => Promise.resolve(imp))
-    .with({ kind: 'hold' }, (hold) => holdFoundVM(deps, found, vm, hold.error))
+    .with({ kind: 'hold' }, (hold) => holdFoundVM(deps, imp, vm, hold.error))
     .with({ kind: 'resume' }, async () => {
       await deps.pausedVMs.resume(imp, vm);
 
@@ -62,17 +59,6 @@ export function matchImp(
         : holdFoundVM(deps, stamped, vm, discard.error);
     })
     .exhaustive();
-}
-
-// A row that an older impd wrote for a running VM has no VM ID. A VM that the row does not name is
-// none that the row's imp started. The row takes the ID of its group record in the write that ends
-// the match.
-function toNamedRecord(imp: HeldRecord, vm: AdoptedVm | undefined): HeldRecord {
-  if (imp.state !== 'running' || imp.vmId !== null || vm?.isNamedByLegacyRow !== true) {
-    return imp;
-  }
-
-  return toHeldRecord(imp, { ...imp, vmId: vm.handle.vmId });
 }
 
 // Settles the memory of an imp that has no VM beside it any more. The ID is the VM that impd just

@@ -167,7 +167,7 @@ const COLUMN_PLACES: Record<keyof ImpRow, Place> = {
 | `id`, `slot`, `created_at`, `last_active_at`, `last_request_at`, `slept_at`, `wake_count`, `awake_ms` | `Imp`, written by the core                                                                                                                |
 | `awake_since`, `next_boot_cause`                                                                      | the core only                                                                                                                             |
 | `firecracker_version`                                                                                 | `Imp.madeWith`                                                                                                                            |
-| the `oops` hold, boot ID and new `host_fault_boot_id`                                                 | the core keeps the hold separately from `Imp.hostFaultBootID`                                                                             |
+| the `oops` hold and its boot ID, now `host_fault_boot_id`                                             | the core keeps the hold separately from `Imp.hostFaultBootID`                                                                             |
 | `identity_reset_pending`, `disk_grow_pending`                                                         | the definition, still columns                                                                                                             |
 | `move_state`, `move_ticket_id`, `kind`                                                                | a [claim](./holding-an-imp.md#claims)                                                                                                     |
 | `ip`, `guest_link`, `jail_uid`                                                                        | the slot lease, the notes of saved memory and the VM driver: see [drivers](./drivers.md)                                                  |
@@ -175,7 +175,8 @@ const COLUMN_PLACES: Record<keyof ImpRow, Place> = {
 | `egress_policy`, `egress_allow`                                                                       | [network policy](../services/network-policy.md)                                                                                           |
 | `exposure`, the `public_*` columns                                                                    | [`features/public-exposure`](../features/public-exposure.md)                                                                              |
 | `trust_pending`                                                                                       | a column of [`features/credential-broker`](../features/credential-broker.md)                                                              |
-| `image_artifact_id`, `image_id`, `memory_fork_pending`                                                | dropped: a hold on [saved files](./files-and-checkpoints.md) keeps the image, and a memory fork is a create from files that already exist |
+| `image_artifact_id`                                                                                   | the core only: a start, a fork and a backup read which image the disk was cloned from                                                     |
+| `image_id`, `memory_fork_pending`                                                                     | dropped: a hold on [saved files](./files-and-checkpoints.md) keeps the image, and a memory fork is a create from files that already exist |
 
 When an older imp's row has no image name, its definition takes the image's digest as the name. The
 API shows the image of that imp as `unknown`.

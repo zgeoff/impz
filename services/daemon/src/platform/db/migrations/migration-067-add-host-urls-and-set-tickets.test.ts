@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
-import { runMigrations, runMigrationsTo } from '../run-migrations';
+import { runMigrationsTo } from '../run-migrations';
 
 test('it keeps a trusted host and its ticket from migration 066 with no URL and a stream kind', async () => {
   const db = createUnmigratedDatabase();
@@ -34,7 +34,7 @@ test('it keeps a trusted host and its ticket from migration 066 with no URL and 
 test('it refuses a ticket kind that is neither stream nor set', async () => {
   const db = createUnmigratedDatabase();
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '067_add_host_urls_and_set_tickets');
 
   const insert = runSql(
     db,

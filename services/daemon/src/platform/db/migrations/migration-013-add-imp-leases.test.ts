@@ -21,22 +21,15 @@ test('it moves a live hold to a legacy lease', async () => {
     [1, Date.now() - 1000],
     [2, null],
   ] as const) {
-    await db
-      .insertInto('imps')
-      .values({
-        id: `imp-${String(slot)}`,
-        name: `imp-${String(slot)}`,
-        image_id: 'i',
-        state: 'running',
-        vcpus: 1,
-        memory_mib: 512,
-        slot,
-        ip: `10.66.0.${String(slot * 4 + 2)}`,
-        created_at: 0,
-        last_active_at: 0,
-        hold_until: holdUntil,
-      })
-      .execute();
+    const id = `imp-${String(slot)}`;
+
+    await runSql(
+      db,
+      `INSERT INTO imps (id, name, image_id, state, vcpus, memory_mib, slot, ip, created_at,
+         last_active_at, hold_until)
+       VALUES (?, ?, 'i', 'running', 1, 512, ?, ?, 0, 0, ?)`,
+      [id, id, slot, `10.66.0.${String(slot * 4 + 2)}`, holdUntil],
+    );
   }
 
   const startedMs = Date.now();
@@ -77,22 +70,15 @@ test('it clears every hold but a live one', async () => {
     [1, Date.now() - 1000],
     [2, null],
   ] as const) {
-    await db
-      .insertInto('imps')
-      .values({
-        id: `imp-${String(slot)}`,
-        name: `imp-${String(slot)}`,
-        image_id: 'i',
-        state: 'running',
-        vcpus: 1,
-        memory_mib: 512,
-        slot,
-        ip: `10.66.0.${String(slot * 4 + 2)}`,
-        created_at: 0,
-        last_active_at: 0,
-        hold_until: holdUntil,
-      })
-      .execute();
+    const id = `imp-${String(slot)}`;
+
+    await runSql(
+      db,
+      `INSERT INTO imps (id, name, image_id, state, vcpus, memory_mib, slot, ip, created_at,
+         last_active_at, hold_until)
+       VALUES (?, ?, 'i', 'running', 1, 512, ?, ?, 0, 0, ?)`,
+      [id, id, slot, `10.66.0.${String(slot * 4 + 2)}`, holdUntil],
+    );
   }
 
   await runMigrations(db);

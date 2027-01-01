@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 import { sql } from 'kysely';
-import { readLegacyVmPids } from '../../../core/life/match/read-legacy-vm-pids';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { readImpById } from '../list-imps';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
@@ -29,7 +28,7 @@ test('it drops the pid column and keeps the vm_id of a stored imp', async () => 
   expect(read).toMatchObject({ state: 'running', vmId: 'v_0123' });
 });
 
-test('it adds the vm_id and drops the pid in one run for an imp that has a pid and no vm_id', async () => {
+test('it upgrades a running imp that has a pid and no vm_id, with its image and a backup revision', async () => {
   const db = createUnmigratedDatabase();
 
   await runMigrationsTo(db, '048_add_image_arch');
@@ -46,12 +45,29 @@ test('it adds the vm_id and drops the pid in one run for an imp that has a pid a
 
   await runMigrations(db);
 
-  const read = await readImpById(db, 'imp-old');
+  const columns = await sql`SELECT name FROM pragma_table_info('imps') WHERE name = 'pid'`.execute(
+    db,
+  );
 
-  expect(read).toMatchObject({ state: 'running', vmId: null });
+  const read = await readImpById(db, 'imp-old');
+  const revisions = await db.selectFrom('backup_disk_revisions').selectAll().execute();
+
+  expect({
+    pidColumns: columns.rows,
+    state: read?.state,
+    vmId: read?.vmId,
+    imageArtifactId: read?.imageArtifactId,
+    revisions,
+  }).toStrictEqual({
+    pidColumns: [],
+    state: 'running',
+    vmId: null,
+    imageArtifactId: 'img-old',
+    revisions: [{ imp_id: 'imp-old', revision: 1 }],
+  });
 });
 
-test('it keeps the pid of each running imp with no vm_id for the startup adoption, and no other', async () => {
+test('it keeps the pid of each running imp with no vm_id, and no other', async () => {
   const db = createUnmigratedDatabase();
 
   await runMigrationsTo(db, '049_add_imp_vm_id');
@@ -69,9 +85,9 @@ test('it keeps the pid of each running imp with no vm_id for the startup adoptio
       ('imp-asleep', 'asleep', 'img-old', 'sha256:aaaa', 'sleeping', 1, 256, 3, '10.66.0.4', 1, 1, 6262, NULL)
   `.execute(db);
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '050_drop_imp_pid');
 
-  const legacyPids = await readLegacyVmPids(db);
+  const kept = await sql`SELECT imp_id, pid FROM imp_legacy_vms`.execute(db);
 
-  expect(legacyPids).toStrictEqual(new Map([['imp-legacy', 4242]]));
+  expect(kept.rows).toStrictEqual([{ imp_id: 'imp-legacy', pid: 4242 }]);
 });
