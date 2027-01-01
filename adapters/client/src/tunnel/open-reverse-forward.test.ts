@@ -95,15 +95,15 @@ test('it relays each client in the imp that it accepts', async () => {
   await forward.listening;
 
   const first = await guest.connect('/tmp/app.sock');
-  const [askedFirst] = await once(first, 'data');
+  const toFirst: unknown[] = await once(first, 'data');
   const second = await guest.connect('/tmp/app.sock');
-  const [askedSecond] = await once(second, 'data');
+  const toSecond: unknown[] = await once(second, 'data');
 
-  second.end(`second got ${String(askedSecond)}`);
+  second.end(`second got ${toSecond.join('')}`);
 
   await finished(second);
 
-  first.end(`first got ${String(askedFirst)}`);
+  first.end(`first got ${toFirst.join('')}`);
 
   await finished(first);
 
