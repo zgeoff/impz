@@ -9,10 +9,11 @@ export async function readHeldArtifacts(
   kind: ArtifactKind,
 ): Promise<Artifact[]> {
   const rows = await db
-    .selectFrom('artifact_holders')
-    .innerJoin('artifacts', 'artifacts.id', 'artifact_holders.artifact_id')
+    .selectFrom('file_holds')
+    .innerJoin('artifacts', 'artifacts.id', 'file_holds.artifact_id')
     .selectAll('artifacts')
-    .where('artifact_holders.holder', '=', holder)
+    .where('file_holds.holder', '=', holder)
+    .where('file_holds.label', 'is', null)
     .where('artifacts.kind', '=', kind)
     .where('artifacts.state', '=', 'ready')
     .orderBy('artifacts.created_at', 'asc')

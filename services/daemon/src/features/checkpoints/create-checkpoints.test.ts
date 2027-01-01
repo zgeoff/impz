@@ -916,7 +916,7 @@ test('it keeps a checkpoint that a restored zfs disk was cloned from until the i
   await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
 
   const afterDestroy = await ctx.db
-    .selectFrom('artifact_holders')
+    .selectFrom('file_holds')
     .select('holder')
     .where('artifact_id', '=', checkpoint.id)
     .execute();

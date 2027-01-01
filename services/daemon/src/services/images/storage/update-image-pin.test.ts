@@ -98,7 +98,7 @@ test('it reads the caller first in the transaction that writes the pin', async (
     },
   });
 
-  expect(log.readWriteTransaction('artifact_holders').slice(0, 2)).toStrictEqual([
+  expect(log.readWriteTransaction('file_holds').slice(0, 2)).toStrictEqual([
     'begin',
     expect.stringMatching(/^select \* from "tokens" where "id" in/u),
   ]);
@@ -181,9 +181,10 @@ test('it pins the artifact with a holder of the caller’s own', async () => {
   await updateImagePin(ctx.db, 'kept', { isPinned: true, subject: 'tester' });
 
   const holders = await ctx.db
-    .selectFrom('artifact_holders')
+    .selectFrom('file_holds')
     .select('holder')
     .where('artifact_id', '=', image.id)
+    .where('label', 'is', null)
     .execute();
 
   expect(holders).toStrictEqual([{ holder: 'pin:tester' }]);

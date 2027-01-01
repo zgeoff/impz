@@ -20,10 +20,8 @@ export async function removeImpRow(trx: ImpTransaction, id: string, at: number):
 
   // the imp's labels and its holds go with its row, so retention takes each artifact that
   // nothing else keeps
-  await trx.deleteFrom('artifact_tags').where('scope', '=', `imp:${id}`).execute();
-
   await trx
-    .deleteFrom('artifact_holders')
+    .deleteFrom('file_holds')
     .where('holder', 'in', [`imp:${id}`, buildImpDiskHolder(id)])
     .execute();
 

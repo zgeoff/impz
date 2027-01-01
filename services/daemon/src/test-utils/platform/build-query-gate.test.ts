@@ -16,31 +16,31 @@ test('it holds nothing before it is armed', async () => {
     buildMockNewImage({ name: 'ubuntu', ref: 'imp/ubuntu:24.04' }),
   );
 
-  const gate = buildQueryGate('artifact_tags');
+  const gate = buildQueryGate('file_holds');
 
   const rows = await testDatabase.db
     .withPlugin(gate.plugin)
-    .selectFrom('artifact_tags')
-    .select('name')
-    .where('name', '=', 'ubuntu')
+    .selectFrom('file_holds')
+    .select('label')
+    .where('label', '=', 'ubuntu')
     .execute();
 
-  expect(rows).toStrictEqual([{ name: 'ubuntu' }]);
+  expect(rows).toStrictEqual([{ label: 'ubuntu' }]);
   expect(Bun.peek.status(gate.reached)).toBe('pending');
 });
 
 test('it holds the first select naming it once armed', async () => {
   const testDatabase = await createTestDatabase();
 
-  const gate = buildQueryGate('artifact_tags');
+  const gate = buildQueryGate('file_holds');
 
   gate.arm();
 
   const held = testDatabase.db
     .withPlugin(gate.plugin)
-    .selectFrom('artifact_tags')
-    .select('name')
-    .where('name', '=', 'ubuntu')
+    .selectFrom('file_holds')
+    .select('label')
+    .where('label', '=', 'ubuntu')
     .execute();
 
   await gate.reached;
@@ -51,22 +51,22 @@ test('it holds the first select naming it once armed', async () => {
 test('it holds the first select naming the name it was armed with', async () => {
   const testDatabase = await createTestDatabase();
 
-  const gate = buildQueryGate('artifact_tags');
+  const gate = buildQueryGate('file_holds');
 
   gate.arm('ubuntu');
 
   const passed = await testDatabase.db
     .withPlugin(gate.plugin)
-    .selectFrom('artifact_tags')
-    .select('name')
-    .where('name', '=', 'debian')
+    .selectFrom('file_holds')
+    .select('label')
+    .where('label', '=', 'debian')
     .execute();
 
   const held = testDatabase.db
     .withPlugin(gate.plugin)
-    .selectFrom('artifact_tags')
-    .select('name')
-    .where('name', '=', 'ubuntu')
+    .selectFrom('file_holds')
+    .select('label')
+    .where('label', '=', 'ubuntu')
     .execute();
 
   await gate.reached;
@@ -83,22 +83,22 @@ test('it lets the held select finish with its rows after release', async () => {
     buildMockNewImage({ name: 'ubuntu', ref: 'imp/ubuntu:24.04' }),
   );
 
-  const gate = buildQueryGate('artifact_tags');
+  const gate = buildQueryGate('file_holds');
 
   gate.arm();
 
   const held = testDatabase.db
     .withPlugin(gate.plugin)
-    .selectFrom('artifact_tags')
-    .select('name')
-    .where('name', '=', 'ubuntu')
+    .selectFrom('file_holds')
+    .select('label')
+    .where('label', '=', 'ubuntu')
     .execute();
 
   await gate.reached;
 
   gate.release();
 
-  await expect(held).resolves.toStrictEqual([{ name: 'ubuntu' }]);
+  await expect(held).resolves.toStrictEqual([{ label: 'ubuntu' }]);
 });
 
 test('it holds only the first matching select', async () => {
@@ -109,19 +109,19 @@ test('it holds only the first matching select', async () => {
     buildMockNewImage({ name: 'ubuntu', ref: 'imp/ubuntu:24.04' }),
   );
 
-  const gate = buildQueryGate('artifact_tags');
+  const gate = buildQueryGate('file_holds');
   const gated = testDatabase.db.withPlugin(gate.plugin);
 
   gate.arm();
 
-  const held = gated.selectFrom('artifact_tags').select('name').execute();
+  const held = gated.selectFrom('file_holds').select('label').execute();
 
   await gate.reached;
 
   const rows = await gated
-    .selectFrom('artifact_tags')
+    .selectFrom('file_holds')
     .select('artifact_id')
-    .where('name', '=', 'ubuntu')
+    .where('label', '=', 'ubuntu')
     .execute();
 
   expect(rows).toStrictEqual([{ artifact_id: image.id }]);
@@ -142,26 +142,26 @@ test('it ignores a select that does not name it', async () => {
 
   const rows = await testDatabase.db
     .withPlugin(gate.plugin)
-    .selectFrom('artifact_tags')
-    .select('name')
-    .where('name', '=', 'ubuntu')
+    .selectFrom('file_holds')
+    .select('label')
+    .where('label', '=', 'ubuntu')
     .execute();
 
-  expect(rows).toStrictEqual([{ name: 'ubuntu' }]);
+  expect(rows).toStrictEqual([{ label: 'ubuntu' }]);
   expect(Bun.peek.status(gate.reached)).toBe('pending');
 });
 
 test('it stays armed past a select that does not name it', async () => {
   const testDatabase = await createTestDatabase();
 
-  const gate = buildQueryGate('artifact_tags');
+  const gate = buildQueryGate('file_holds');
   const gated = testDatabase.db.withPlugin(gate.plugin);
 
   gate.arm();
 
   await gated.selectFrom('imps').select('name').execute();
 
-  const held = gated.selectFrom('artifact_tags').select('name').execute();
+  const held = gated.selectFrom('file_holds').select('label').execute();
 
   await gate.reached;
 
@@ -171,12 +171,12 @@ test('it stays armed past a select that does not name it', async () => {
 test('it holds a select through the database it wraps', async () => {
   const testDatabase = await createTestDatabase();
 
-  const gate = buildQueryGate('artifact_tags');
+  const gate = buildQueryGate('file_holds');
   const gated = gate.wrap(testDatabase.db);
 
   gate.arm();
 
-  const held = gated.selectFrom('artifact_tags').select('name').execute();
+  const held = gated.selectFrom('file_holds').select('label').execute();
 
   await gate.reached;
 
@@ -186,7 +186,7 @@ test('it holds a select through the database it wraps', async () => {
 test('it keeps the wrapped database’s event log', async () => {
   const testDatabase = await createTestDatabase();
 
-  const gate = buildQueryGate('artifact_tags');
+  const gate = buildQueryGate('file_holds');
   const gated = gate.wrap(testDatabase.db);
 
   expect(gated.log).toBe(testDatabase.db.log);
@@ -206,10 +206,10 @@ test('it releases a held select when the test finishes', async () => {
       `import { createTestDatabase } from ${JSON.stringify(join(import.meta.dir, 'create-test-database.ts'))};`,
       'const left: { held: Promise<unknown> | null } = { held: null };',
       "test('it holds', async () => {",
-      "  const gate = buildQueryGate('artifact_tags');",
+      "  const gate = buildQueryGate('file_holds');",
       '  const testDatabase = await createTestDatabase();',
       '  gate.arm();',
-      "  left.held = testDatabase.db.withPlugin(gate.plugin).selectFrom('artifact_tags').select('name').execute();",
+      "  left.held = testDatabase.db.withPlugin(gate.plugin).selectFrom('file_holds').select('label').execute();",
       '  await gate.reached;',
       '});',
       "test('it finds it released', async () => { await expect(left.held).resolves.toStrictEqual([]); });",

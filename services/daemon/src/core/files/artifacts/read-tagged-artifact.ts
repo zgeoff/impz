@@ -7,11 +7,11 @@ export async function readTaggedArtifact(db: ImpQueries, tag: Tag): Promise<Arti
   const stored = toStoredTag(tag);
 
   const row = await db
-    .selectFrom('artifact_tags')
-    .innerJoin('artifacts', 'artifacts.id', 'artifact_tags.artifact_id')
+    .selectFrom('file_holds')
+    .innerJoin('artifacts', 'artifacts.id', 'file_holds.artifact_id')
     .selectAll('artifacts')
-    .where('artifact_tags.scope', '=', stored.scope)
-    .where('artifact_tags.name', '=', stored.name)
+    .where('file_holds.holder', '=', stored.scope)
+    .where('file_holds.label', '=', stored.name)
     .where('artifacts.state', '=', 'ready')
     .executeTakeFirst();
 

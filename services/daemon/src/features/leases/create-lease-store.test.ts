@@ -432,7 +432,7 @@ test('it skips a blocker that expires while the forced clear waits for SQLite', 
         watchLookup &&
         lookupQueries.size === 0 &&
         args.node.kind === 'SelectQueryNode' &&
-        JSON.stringify(args.node).includes('"artifact_tags"')
+        JSON.stringify(args.node).includes('"file_holds"')
       ) {
         lookupQueries.add(args.queryId);
         requested.resolve(ctx.now());

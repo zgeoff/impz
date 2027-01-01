@@ -15,7 +15,7 @@ export async function seedCheckpointForkHeld(
   input: Readonly<CheckpointForkHeldInput>,
 ): Promise<void> {
   await deps.db
-    .insertInto('artifact_holders')
+    .insertInto('file_holds')
     .values({ artifact_id: input.checkpointId, holder: `imp:${input.forkId}:disk` })
     .execute();
 

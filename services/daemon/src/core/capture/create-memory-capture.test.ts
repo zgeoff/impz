@@ -127,7 +127,7 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
     },
     readOperationHolders: async () => {
       const rows = await ctx.db
-        .selectFrom('artifact_holders')
+        .selectFrom('file_holds')
         .select('holder')
         .where('holder', 'like', 'operation:%')
         .execute();

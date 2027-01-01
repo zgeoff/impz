@@ -73,9 +73,10 @@ export function createArtifactRetention(
 
       if (row.parent_id !== null) {
         await trx
-          .deleteFrom('artifact_holders')
+          .deleteFrom('file_holds')
           .where('artifact_id', '=', row.parent_id)
           .where('holder', '=', `artifact:${row.id}`)
+          .where('label', 'is', null)
           .execute();
       }
     });

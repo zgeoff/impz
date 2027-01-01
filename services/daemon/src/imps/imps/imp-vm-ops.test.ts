@@ -20,6 +20,7 @@ import { readTaggedArtifact } from '../../core/files/artifacts/read-tagged-artif
 import { writeTag } from '../../core/files/artifacts/write-tag';
 import { buildSleepTag } from '../../core/files/build-sleep-tag';
 import { listSlotLeases } from '../../core/life/leases/list-slot-leases';
+import { WAKE_KIND } from '../../core/life/load/wake-params';
 import { REMOVE_KIND } from '../../core/life/remove/read-open-removals';
 import { SLEEP_KIND, SleepParamsSchema } from '../../core/life/sleep/sleep-params';
 import { BOOT_KIND } from '../../core/life/start/boot-params';
@@ -3282,11 +3283,11 @@ test.each([
     updateEnv('IMP_HUGE_PAGES', '2M');
     updateEnv('IMP_ELASTIC_POOL_PAGES', row.elasticPool);
 
-    // the sleep tags the imp's memory, and the resume step's start takes the tag off
+    // the commit that starts the resume step takes the imp's memory off its tag
     const killer = buildOperationKiller({
-      stopAt: 2,
+      stopAt: 1,
       moment: 'after-commit',
-      table: 'artifact_tags',
+      step: { kind: WAKE_KIND, name: 'resume', state: 'running' },
     });
 
     const ctx = await setupTest({ wrapDatabase: killer.wrap });
@@ -3332,11 +3333,11 @@ test('it counts the pool pages that a loaded VM holds once when it replays a wak
   updateEnv('IMP_HUGE_PAGES', '2M');
   updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
 
-  // the sleep tags the imp's memory, and the resume step's start takes the tag off
+  // the commit that starts the resume step takes the imp's memory off its tag
   const killer = buildOperationKiller({
-    stopAt: 2,
+    stopAt: 1,
     moment: 'after-commit',
-    table: 'artifact_tags',
+    step: { kind: WAKE_KIND, name: 'resume', state: 'running' },
   });
 
   const ctx = await setupTest({ wrapDatabase: killer.wrap });
@@ -3368,11 +3369,11 @@ test('it counts the pool pages that a loaded VM holds once when it replays a wak
 });
 
 test('it keeps an imp asleep with its memory when the RAM budget refuses a wake that a restart cut before its resume', async () => {
-  // the sleep tags the imp's memory, and the resume step's start takes the tag off
+  // the commit that starts the resume step takes the imp's memory off its tag
   const killer = buildOperationKiller({
-    stopAt: 2,
+    stopAt: 1,
     moment: 'after-commit',
-    table: 'artifact_tags',
+    step: { kind: WAKE_KIND, name: 'resume', state: 'running' },
   });
 
   const ctx = await setupTest({ wrapDatabase: killer.wrap });
@@ -3404,9 +3405,9 @@ test('it takes the memory off its tag again when a replayed wake resumes a guest
   updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
 
   const killer = buildOperationKiller({
-    stopAt: 2,
+    stopAt: 1,
     moment: 'after-commit',
-    table: 'artifact_tags',
+    step: { kind: WAKE_KIND, name: 'resume', state: 'running' },
   });
 
   const ctx = await setupTest({ wrapDatabase: killer.wrap });
@@ -3606,11 +3607,11 @@ test('it wakes an imp that a restart cut, beside a running elastic pool imp coun
   updateEnv('IMP_HUGE_PAGES', '2M');
   updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
 
-  // the sleep tags the imp's memory, and the resume step's start takes the tag off
+  // the commit that starts the resume step takes the imp's memory off its tag
   const killer = buildOperationKiller({
-    stopAt: 2,
+    stopAt: 1,
     moment: 'after-commit',
-    table: 'artifact_tags',
+    step: { kind: WAKE_KIND, name: 'resume', state: 'running' },
   });
 
   const ctx = await setupTest({
@@ -3718,9 +3719,9 @@ test('it starts and recovers a cut wake beside an imp whose VM is gone and whose
   updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
 
   const killer = buildOperationKiller({
-    stopAt: 2,
+    stopAt: 1,
     moment: 'after-commit',
-    table: 'artifact_tags',
+    step: { kind: WAKE_KIND, name: 'resume', state: 'running' },
   });
 
   const ctx = await setupTest({
@@ -3918,7 +3919,7 @@ test('it frees uses when the committed sleep cannot reread its artifact', async 
 
   await gate.reached;
 
-  fault.armRead('artifact_tags');
+  fault.armRead('file_holds');
   gate.release();
 
   await expect(sleeping).rejects.toThrow('the database failed');
@@ -4249,7 +4250,7 @@ test('it retries OOM cleanup after the first attempt fails to read the sleep mem
   await seedSleepMemory(ctx, created.id, 600, ctx.readIdentity());
 
   ctx.fake.alive.clear();
-  failure.armRead('artifact_tags');
+  failure.armRead('file_holds');
 
   const first = await toSettledResult(
     ctx.imps.wakeDependencies.stopOomKilledImp(created.id, running.vmId),

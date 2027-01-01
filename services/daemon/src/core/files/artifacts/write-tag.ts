@@ -38,15 +38,15 @@ export async function writeTag(
 
   if (write.kind === 'insert') {
     await trx
-      .insertInto('artifact_tags')
-      .values({ artifact_id: artifactId, scope: stored.scope, name: stored.name })
+      .insertInto('file_holds')
+      .values({ artifact_id: artifactId, holder: stored.scope, label: stored.name })
       .execute();
   } else {
     await trx
-      .updateTable('artifact_tags')
+      .updateTable('file_holds')
       .set({ artifact_id: artifactId })
-      .where('scope', '=', stored.scope)
-      .where('name', '=', stored.name)
+      .where('holder', '=', stored.scope)
+      .where('label', '=', stored.name)
       .execute();
   }
 
