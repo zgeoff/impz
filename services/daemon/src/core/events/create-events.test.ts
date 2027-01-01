@@ -368,7 +368,7 @@ test('it tells a follower nothing when the row of an event fails and the rest of
     "CREATE TRIGGER break_event BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'event failed'); END",
   );
 
-  const follower = mock();
+  const follower = mock<() => void>();
   const stop = ctx.core.events.follow(follower);
 
   onTestFinished(() => {
