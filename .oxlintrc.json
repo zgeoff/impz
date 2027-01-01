@@ -604,19 +604,8 @@
           "daemon-session-log-test-inputs": [
             "services/daemon/src/features/sessions/test-utils/build-mock-generation-meta.ts"
           ],
-          "daemon-events-and-operations": ["services/daemon/src/features/events-and-operations/**"],
           "daemon-imp-operation-kinds": ["services/daemon/src/core/events/constants.ts"],
           "daemon-rpc-router": ["services/daemon/src/surface/create-router.ts"],
-          "daemon-event-and-operation-contracts": [
-            "services/daemon/src/api/{to-api-checkpoint,to-api-operation,to-create-answer,types}.ts",
-            "services/daemon/src/core/create/to-visible-create.ts",
-            "services/daemon/src/core/life/restore/pick-restore-reason.ts",
-            "services/daemon/src/platform/db/{create-imp-event-log,imp-log-entry,list-imps,open-database,read-imp-events-after,tail-imp-events,to-imp-attributes,types,with-imp-transaction}.ts",
-            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/services/access/build-credential-gone-error.ts",
-            "services/daemon/src/platform/process/{get-impd-logger,start-timer,start-timer-at}.ts",
-            "services/daemon/src/services/access/types.ts"
-          ],
           "daemon-checkpoints": ["services/daemon/src/features/checkpoints/**"],
           "daemon-checkpoint-record": [
             "services/daemon/src/features/checkpoints/{append-captured-checkpoint,build-imp-holder,checkpoint-record,create-checkpoint-pins}.ts",
@@ -1516,13 +1505,12 @@
             "ignore": [
               // a migration's test runs the whole list of migrations against a database
               "services/daemon/src/{features,services}/*/migrations/migration-*.test.ts",
-              "services/daemon/src/features/{commands,host-upkeep,imps-api,leases,mcp,tailnet-names}/*.test.ts",
+              "services/daemon/src/features/{commands,events-and-operations,host-upkeep,imps-api,leases,mcp,tailnet-names}/*.test.ts",
               "services/daemon/src/features/{sessions,ssh}/**/{*.test,test-utils/*}.ts",
               "services/daemon/src/features/https/**/*.test.ts",
               "services/daemon/src/services/access/**",
               "services/daemon/src/features/backups/**",
               "services/daemon/src/features/checkpoints/**",
-              "services/daemon/src/features/events-and-operations/**",
               "services/daemon/src/features/forks/*.test.ts",
               "services/daemon/src/features/sign-in/**/{*.test,test-utils/*}.ts",
               "services/daemon/src/features/public-exposure/{*.test,test-utils/*}.ts",
@@ -1620,20 +1608,6 @@
             "to": ["daemon-program-type-sources"],
             "allowTypeOnly": true,
             "reason": "Take the guest agent as ProgramDrivers from the composition root."
-          },
-          {
-            "name": "daemon-event-and-operation-dependencies",
-            "from": ["daemon-events-and-operations"],
-            "ignore": ["**/*.test.ts"],
-            "allow": [
-              "daemon-operation-starter-parse",
-              "daemon-open-captures",
-              "daemon-open-removals",
-              "daemon-events-and-operations",
-              "daemon-event-and-operation-contracts",
-              "daemon-imp-operation-kinds"
-            ],
-            "reason": "Events and operations read the shared log and journal, and use the existing access and recovery descriptions."
           },
           {
             "name": "daemon-session-logs-imports",
@@ -2560,7 +2534,7 @@
         "services/daemon/src/platform/db/{db,dump-schema,generated-core-migrations}.ts",
         "services/daemon/src/platform/db/migrations/**",
         // the exceptions, by the part that takes each: delete a name with its move. core/events
-        "services/daemon/src/platform/db/{append-imp-change,append-imp-event,create-imp-event-log,imp-log-entry,read-imp-events-after,tail-imp-events}.ts",
+        "services/daemon/src/platform/db/{append-imp-change,append-imp-event,create-imp-event-log,imp-log-entry,read-imp-events-after}.ts",
         // the rows of an imp, in the core
         "services/daemon/src/platform/db/{build-address-refusal-error,find-address-refusal,imp-clash-error,list-imps,read-address-refusal,read-imp-by-ref,read-imp-by-target,require-free-host-label,service-ports-schema,to-imp-attributes,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,to-move-claim,types,update-imp-settings}.ts",
         "services/daemon/src/platform/errors/{address-taken-error,build-not-found-error}.ts",

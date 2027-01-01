@@ -1,12 +1,8 @@
 import { ImpEventSchema } from '@impz/api';
 import type { ImpEvent } from '@impz/api';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { EventRouteDeps } from './types';
 
 const LOG_INTERVAL_MS = 5 * 60_000;
-
-interface EventCheckDeps {
-  readonly now: () => number;
-}
 
 interface DropLog {
   loggedAt: number | null;
@@ -15,7 +11,9 @@ interface DropLog {
 
 // oRPC ends a stream on an event that fails the schema, so such an event
 // stays off the wire; impd's own followers still read it from the log.
-export function createEventCheck(deps: EventCheckDeps): (event: Readonly<ImpEvent>) => boolean {
+export function createEventCheck(
+  deps: Pick<EventRouteDeps, 'log' | 'now'>,
+): (event: Readonly<ImpEvent>) => boolean {
   const checked = new WeakMap<Readonly<ImpEvent>, boolean>();
   const drops = new Map<string, DropLog>();
 
@@ -32,7 +30,7 @@ export function createEventCheck(deps: EventCheckDeps): (event: Readonly<ImpEven
       return;
     }
 
-    getImpdLogger('events').info(
+    deps.log.info(
       'dropped {count} {ev} event(s) that fail the event schema; the latest at {issue}',
       { count: drop.count, ev, issue },
     );

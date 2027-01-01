@@ -6,21 +6,13 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import { isRefused } from '../tables/refused';
 import type { Refused } from '../tables/refused';
 import { requireOutsideTransaction } from '../tables/require-outside-transaction';
-import type { Begun } from './types';
+import type { Begun, WorkOutcome, WorkState } from './types';
 
 interface Listening {
   readonly startedBy: Readonly<PrincipalId>;
   readonly note: (operationID: string) => void;
   isOver: boolean;
 }
-
-// how a caller's work ended, with a failure in the words of the API
-type WorkOutcome =
-  | { readonly state: 'succeeded' }
-  | { readonly state: 'failed'; readonly code: string; readonly message: string };
-
-// how work stands that a caller asked for
-type WorkState = { readonly state: 'running' } | (WorkOutcome & { readonly endedAtMs: number });
 
 // The ends that stay known. An older one reads as its first operation ended.
 const KEPT_ENDS = 1000;

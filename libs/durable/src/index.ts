@@ -9,6 +9,8 @@ export { removeLogID } from './events/remove-log-id';
 export { createOutsideWriteTriggers } from './events/create-outside-write-triggers';
 export { removeLogIDAfterOutsideWrites } from './events/remove-log-id-after-outside-writes';
 export { writeNewLogID } from './events/write-new-log-id';
+export { tailEvents } from './events/tail-events';
+export type { EventLogPage, EventLogReset } from './events/tail-events';
 
 export type {
   DurableQueries,
