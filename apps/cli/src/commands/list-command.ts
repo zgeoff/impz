@@ -29,17 +29,11 @@ export const listCommand = defineCommand({
       type: 'boolean',
       description: 'list the imps on every saved host (see impz hosts list)',
     },
-    builders: {
-      type: 'boolean',
-      description: 'list the image builders impd runs for builds too',
-    },
   },
   run: async (ctx) => {
     if (ctx.values.all !== true) {
       await runAction(ctx.extensions.impz, async (client) => {
-        const input = ctx.values.builders === true ? { builders: true } : undefined;
-
-        const imps = await client.imps.list(input);
+        const imps = await client.imps.list();
 
         ctx.extensions.impz.print(imps, formatImps);
       });
@@ -51,21 +45,17 @@ export const listCommand = defineCommand({
       throw new UsageError('--all lists every saved host; drop --host');
     }
 
-    await listAllImps(ctx.extensions.impz, ctx.values.builders === true);
+    await listAllImps(ctx.extensions.impz);
   },
 });
 
 /* @internal */
-async function listAllImps(
-  impz: Pick<ImpzExtension, 'io' | 'print'>,
-  hasBuilders: boolean,
-): Promise<void> {
-  const input = hasBuilders ? { builders: true } : undefined;
+async function listAllImps(impz: Pick<ImpzExtension, 'io' | 'print'>): Promise<void> {
   const io = impz.io;
 
   const answers = await runOnHosts(
     listSavedTargets(io.env, io.printError),
-    (client, signal) => client.imps.list(input, { signal }),
+    (client, signal) => client.imps.list(undefined, { signal }),
     io.clock.schedule,
   );
 

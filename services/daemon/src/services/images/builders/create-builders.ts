@@ -9,7 +9,6 @@ import type { Claim, ClaimToken, OpenClaims } from '../../../core/write-imp/clai
 import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import { isInventoryBuilder } from '../../../platform/db/to-imp-claim';
 import { isImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
@@ -74,12 +73,8 @@ export interface BuildersDeps {
 
 type RemovalOutcome = 'removed' | 'stale' | 'retry';
 
-type BuilderOwner = Builders & {
-  readonly readRemovalToken: (imp: ImpRecord) => ClaimToken | undefined;
-};
-
 /* @internal */
-export function createBuilders(deps: BuildersDeps): BuilderOwner {
+export function createBuilders(deps: BuildersDeps): Builders {
   const startTimer: StartTimer =
     deps.startTimer ?? ((fire, durationMs) => startRealTimer(fire, durationMs, { isUnref: true }));
 
@@ -188,8 +183,6 @@ export function createBuilders(deps: BuildersDeps): BuilderOwner {
   });
 
   return {
-    readRemovalToken: (imp) =>
-      isInventoryBuilder(imp) ? claims.buildToken(`builder/${imp.id}`) : undefined,
     withBuilder: async (builderRequest, run) => {
       const signal = builderRequest.signal;
 
@@ -223,7 +216,7 @@ export function createBuilders(deps: BuildersDeps): BuilderOwner {
               refusal: {
                 kind: 'refused',
                 code: 'PRECONDITION_FAILED',
-                message: `${name} is an image builder that impd made for one build; only remove reaches it`,
+                message: `${name} is an image builder that impd made for one build; impd removes it when the build ends`,
               },
             },
             priorityName: builderRequest.imageName,
@@ -272,7 +265,7 @@ export function wireBuilders(
   config: BuildersDeps['config'],
   deps: BuilderWiring,
   runtime: BuilderRuntime,
-): BuilderOwner {
+): Builders {
   return createBuilders({
     ...runtime,
     config,

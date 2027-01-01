@@ -85,12 +85,6 @@ export function buildMovingError(name: string) {
   });
 }
 
-export function buildBuilderError(name: string) {
-  return new ImpdError('PRECONDITION_FAILED', {
-    message: `${name} is an image builder that impd made for one build; only remove reaches it`,
-  });
-}
-
 export function buildRebootNeededError(name: string) {
   return new ImpdError('PRECONDITION_FAILED', {
     message: `the host needs a reboot: a kernel oops holds the disk of ${name}; reboot the host, then start it`,

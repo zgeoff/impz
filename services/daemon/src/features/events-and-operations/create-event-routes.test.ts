@@ -1190,24 +1190,33 @@ test('it lists an imp that left sight as it was then, however late the read', as
   expect(late.events).toStrictEqual(early.events);
 });
 
-test('it lists the removal of an image builder after a snapshot', async () => {
+test('it shows an image builder in neither a snapshot nor the events after one', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
+
+  const before = await ctx.client.events.snapshot();
+
   await ctx.impd.imps.createImp({ name: 'imp-build-x', image: 'ubuntu', kind: 'builder' });
 
-  const snapshot = await ctx.client.events.snapshot();
+  const after = await ctx.client.events.snapshot();
+  const page = await ctx.client.events.list(before.position);
 
-  await ctx.client.imps.remove({ name: 'imp-build-x' });
+  expect({ imps: after.imps, events: page.events }).toStrictEqual({ imps: [], events: [] });
+});
 
-  const after = await ctx.client.events.list(snapshot.position);
+test('it leaves out an old event of an image builder that had no claim yet', async () => {
+  const ctx = await setupTest();
+  const after = await ctx.readHead();
+  const logId = await ctx.readLogID();
 
-  expect(after.events.at(-1)).toStrictEqual(
-    expect.objectContaining({
-      ev: 'ImpRemoved',
-      imp: expect.objectContaining({ name: 'imp-build-x' }),
-    }),
-  );
+  const imp = buildMockImpRecord({ name: 'imp-build-old', kind: 'builder' });
+
+  await ctx.impd.db.log.write({ ev: 'ImpRemoved', imp }, Date.UTC(2026, 0, 1));
+
+  const page = await ctx.client.events.list({ after, logId });
+
+  expect(page).toStrictEqual({ events: [], after: after + 1, logId, hasMore: false });
 });
 
 test('it lists a reset alone for a cursor from another log', async () => {

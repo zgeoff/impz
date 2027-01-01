@@ -2034,7 +2034,7 @@ test('it restarts the idle clock of a session each time it is used', async () =>
 test('it still answers a cancelled create in a session, so the agent learns what it made', async () => {
   const ctx = await setupTest();
 
-  ctx.gate.arm();
+  ctx.gate.arm('artifacts');
   ctx.principals.set('Bearer alice', buildMockMcpPrincipal({ key: 'alice', client: ctx.client }));
 
   const opened = await ctx.transport.respond(
@@ -2478,7 +2478,7 @@ test.each([
     expect(JSON.stringify(read)).toContain('building');
   });
 
-  ctx.gate.arm();
+  ctx.gate.arm('artifacts');
 
   // the close cuts this call, which fails before the test awaits it
   const slow = Promise.allSettled([
@@ -2628,7 +2628,7 @@ test('it waits at close for a 2026-07-28 create whose request the client aborted
   });
 
   ctx.stack.defer(() => transport.close());
-  ctx.gate.arm();
+  ctx.gate.arm('artifacts');
   ctx.principals.set('Bearer alice', buildMockMcpPrincipal({ key: 'alice', client: ctx.client }));
 
   const client = new Client(
@@ -2672,7 +2672,7 @@ test('it waits at close for a 2026-07-28 create whose request the client aborted
 test('it ends the call behind an aborted 2026-07-28 create’s response only when the create does', async () => {
   const ctx = await setupTest();
 
-  ctx.gate.arm();
+  ctx.gate.arm('artifacts');
   ctx.principals.set('Bearer alice', buildMockMcpPrincipal({ key: 'alice', client: ctx.client }));
 
   const client = new Client(

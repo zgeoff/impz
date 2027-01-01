@@ -24,7 +24,7 @@ import { requireAllowed } from './principal/require-allowed';
 import { readBecomes } from './read-placement';
 import type { CallAccessRequest, ResolvedImps } from './types';
 
-interface AuthorizedCall extends CallAccessRequest {
+interface AuthorizedCall extends Omit<CallAccessRequest, 'onClaimedImp'> {
   readonly principal: Readonly<Principal>;
   readonly resolved: ResolvedImps;
   readonly readCredential: PartAccess['readCredential'];

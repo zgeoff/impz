@@ -1,7 +1,5 @@
 import type { PartAccess } from '../api/types';
-import type { ClaimToken } from '../core/write-imp/claim';
 import type { Imps } from '../imps/imps/imp-service';
-import type { ImpRecord } from '../platform/db/list-imps';
 import type { CallerSources } from '../services/access/auth/types';
 import type { NetworkService } from '../services/network-policy/network-service';
 import { readSecretGeneration } from '../services/secrets-and-grants/storage/read-secret';
@@ -20,7 +18,6 @@ export interface ImpdAppParts {
   readonly access: ImpdAccess;
   readonly services: ImpdServices;
   readonly imps: Imps;
-  readonly readBuilderRemovalToken: (imp: ImpRecord) => ClaimToken | undefined;
   readonly secretTables: SecretTables;
   readonly networks: NetworkService;
   readonly peers: AppDeps['peers'];
@@ -59,22 +56,7 @@ export function createImpdApp(deps: Readonly<ImpdDeps>, parts: Readonly<ImpdAppP
     db: deps.db,
     clock: deps.clock,
     peers: parts.peers,
-    imps: {
-      ...parts.imps,
-      destroyImp: (target, options = {}) => {
-        const builder =
-          target.kind === 'resolved' &&
-          options.builder?.id === target.imp.id &&
-          target.caller !== undefined
-            ? parts.readBuilderRemovalToken(options.builder)
-            : undefined;
-
-        return parts.imps.destroyImp(target, {
-          ...options,
-          ...(builder !== undefined && { token: builder }),
-        });
-      },
-    },
+    imps: parts.imps,
     creates: parts.governed.creates,
     operations: parts.governed.operations,
     images: parts.storage.images,

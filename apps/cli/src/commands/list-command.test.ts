@@ -412,64 +412,7 @@ test('#list prints an empty JSON list and exits 3 when no host answers --all', a
   expect(listed.code).toBe(3);
 });
 
-test('#list lists every host’s builders under --all --builders', async () => {
-  const ctx = await setupTest();
-  const box = await startImpdHost(ctx.stack, { env: {} });
-  const laptop = await startImpdHost(ctx.stack, { env: {} });
-  const boxImage = await createImage(box.db, buildMockNewImage({ name: 'base' }));
-
-  await createImp(
-    box.db,
-    buildMockNewImp({
-      name: 'box-builder',
-      imageName: boxImage.name,
-      imageArtifactId: boxImage.id,
-      kind: 'builder',
-    }),
-  );
-
-  const laptopImage = await createImage(laptop.db, buildMockNewImage({ name: 'base' }));
-
-  await createImp(
-    laptop.db,
-    buildMockNewImp({
-      name: 'laptop-builder',
-      imageName: laptopImage.name,
-      imageArtifactId: laptopImage.id,
-      kind: 'builder',
-    }),
-  );
-
-  writeHostConfig(ctx.home, {
-    current: 'box',
-    hosts: {
-      box: { url: box.url, token: box.rootToken },
-      laptop: { url: laptop.url, token: laptop.rootToken },
-    },
-  });
-
-  const listed = await runCLIInProcess({
-    args: ['list', '--all', '--builders'],
-    env: ctx.home,
-  });
-
-  const body: unknown = JSON.parse(listed.stdout);
-
-  const boxBuilder = await box.client.imps.get({ name: 'box-builder' });
-  const laptopBuilder = await laptop.client.imps.get({ name: 'laptop-builder' });
-
-  // oxlint-disable-next-line unicorn/prefer-structured-clone -- the wire turns dates into strings, as JSON does
-  const sent: unknown = JSON.parse(
-    JSON.stringify([
-      { ...boxBuilder, host: 'box' },
-      { ...laptopBuilder, host: 'laptop' },
-    ]),
-  );
-
-  expect(body).toStrictEqual({ imps: sent, errors: [] });
-});
-
-test('#list lists no builder under plain --all', async () => {
+test('#list lists no builder under --all', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
   const laptop = await startImpdHost(ctx.stack, { env: {} });

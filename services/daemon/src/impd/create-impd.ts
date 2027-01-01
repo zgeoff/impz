@@ -463,7 +463,6 @@ async function startImpdParts(
     access,
     services,
     imps: { ...imps, ...deps.agent },
-    readBuilderRemovalToken: builders.readRemovalToken,
     governed,
     secretTables: core.secretTables,
     networks,

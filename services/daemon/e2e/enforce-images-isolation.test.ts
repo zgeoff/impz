@@ -93,10 +93,8 @@ test('it lets an isolated build reach the internet but not the host, impd or a p
   await waitForExec(name);
 
   const probe = await runInImp(name, 'cat', '/probe.txt');
-  const listedJson = await runImp('list', '--builders');
-
-  const listed: unknown = JSON.parse(listedJson);
-  const kinds = z.array(z.object({ kind: z.string().optional() })).parse(listed);
+  const folders = await runInContainer(['ls', '/var/lib/imp/imps']);
+  const listed = await ctx.client.imps.list();
 
   expect(probe.split('\n')).toStrictEqual([
     `${gateway}:${String(listener.port)} closed`,
@@ -106,7 +104,11 @@ test('it lets an isolated build reach the internet but not the host, impd or a p
   ]);
 
   expect(requests).toStrictEqual([]);
-  expect(kinds.filter((imp) => imp.kind === 'builder')).toStrictEqual([]);
+
+  // no list shows a builder, so a builder left behind is a folder that no listed imp has
+  expect(folders.stdout.split('\n').filter((id) => id !== '')).toIncludeSameMembers(
+    listed.map((imp) => imp.id),
+  );
 });
 
 test("it lets an isolated build's broker tunnel reach the internet, but not the host, its taps or impd", async () => {
@@ -293,10 +295,11 @@ test('it pulls an added image in a builder: the host engine gains no image, the 
   await runImp('remove', name, '--human');
   await runImp('images', 'remove', name, '--human');
 
-  const listedJson = await runImp('list', '--builders');
+  const folders = await runInContainer(['ls', '/var/lib/imp/imps']);
+  const listed = await ctx.client.imps.list();
 
-  const listed: unknown = JSON.parse(listedJson);
-  const kinds = z.array(z.object({ kind: z.string().optional() })).parse(listed);
-
-  expect(kinds.filter((imp) => imp.kind === 'builder')).toStrictEqual([]);
+  // no list shows a builder, so a builder left behind is a folder that no listed imp has
+  expect(folders.stdout.split('\n').filter((id) => id !== '')).toIncludeSameMembers(
+    listed.map((imp) => imp.id),
+  );
 });

@@ -18,7 +18,7 @@ const NEW_NAME_PROCEDURES: ReadonlySet<string> = new Set(['imps.create', 'imps.f
 // makes, in its source's project for a fork. A read that failed leaves the names the call spelled,
 // with no ID.
 export async function readAuditedImp(
-  call: CallAccessRequest,
+  call: Omit<CallAccessRequest, 'onClaimedImp'>,
   readImp: CallAccessReaders['readImp'],
 ): Promise<AuditedImpRead> {
   const isNew = NEW_NAME_PROCEDURES.has(call.procedure);

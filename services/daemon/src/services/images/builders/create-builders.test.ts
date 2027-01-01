@@ -909,7 +909,15 @@ test('it never removes a user imp that took the id of a removed builder on a ret
   ctx.fake.queue('stop', 'fail', 'fail', 'fail');
 
   await ctx.recoverBuilder(claims, id);
-  await ctx.client.imps.remove({ name: builder.name, id });
+
+  ctx.advance(60_000);
+
+  await waitFor(async () => {
+    const listed = await listImps(ctx.db);
+
+    expect(listed).toBeEmpty();
+  });
+
   await ctx.impd.imps.createImp({ id, name: 'mine', image: 'base' });
 
   fireNextTimer(timers);
@@ -1081,7 +1089,8 @@ test('it refuses an exec in a builder', async () => {
 
   await expect(opening).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
-    message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
+    message:
+      'imp-build-x is an image builder that impd made for one build; impd removes it when the build ends',
   });
 });
 
@@ -1941,18 +1950,15 @@ test('it hides a claimed helper from callers and requires its token for guest us
   const shown = await ctx.impd.tableCore.imps.listImps('shown');
   const all = await ctx.impd.tableCore.imps.listImps('all');
   const publicImps = await ctx.client.imps.list();
-  const publicBuilders = await ctx.client.imps.list({ builders: true });
 
   expect({
     shown: shown.map((imp) => imp.name),
     all: all.map((imp) => imp.name).toSorted(),
     publicImps: publicImps.map((imp) => imp.name),
-    publicBuilders: publicBuilders.map((imp) => imp.name),
   }).toStrictEqual({
     shown: [],
     all: [helper.name, legacy.name].toSorted(),
     publicImps: [],
-    publicBuilders: [legacy.name],
   });
 
   await expect(ctx.client.imps.get({ name: helper.name })).rejects.toMatchObject({

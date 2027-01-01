@@ -105,9 +105,7 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
       });
     }),
     list: os.imps.list.handler(async (context) => {
-      const builders = context.input?.builders === true;
-
-      const imps = await views.listCallerImps(context.context, builders);
+      const imps = await views.listCallerImps(context.context);
 
       return views.readCallerImps(context.context, imps);
     }),
@@ -118,12 +116,8 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
     }),
     remove: os.imps.remove.handler(async (context) => {
       const target = readWriteTarget(context);
-      const row = context.context.imps['name'];
 
-      await deps.imps.destroyImp(target, {
-        id: context.input.id,
-        ...(row?.kind === 'builder' && { builder: row }),
-      });
+      await deps.imps.destroyImp(target, { id: context.input.id });
 
       return {};
     }),

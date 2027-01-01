@@ -262,8 +262,8 @@ test('#imps.setPolicy refuses a builder', async () => {
   });
 
   await expect(setting).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
+    code: 'NOT_FOUND',
+    message: 'imp imp-build-x not found',
   });
 });
 
@@ -282,8 +282,8 @@ test('#imps.fork refuses a builder as its source', async () => {
   const forking = ctx.client.imps.fork({ source: 'imp-build-x', name: 'copy' });
 
   await expect(forking).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
+    code: 'NOT_FOUND',
+    message: 'imp imp-build-x not found',
   });
 });
 
@@ -302,8 +302,8 @@ test('#imps.stop refuses a builder', async () => {
   const stopping = ctx.client.imps.stop({ name: 'imp-build-x' });
 
   await expect(stopping).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
+    code: 'NOT_FOUND',
+    message: 'imp imp-build-x not found',
   });
 });
 
@@ -322,8 +322,8 @@ test('#checkpoints.create refuses a builder', async () => {
   const checkpointing = ctx.client.checkpoints.create({ name: 'imp-build-x' });
 
   await expect(checkpointing).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
+    code: 'NOT_FOUND',
+    message: 'imp imp-build-x not found',
   });
 });
 
@@ -342,8 +342,8 @@ test('#images.add refuses a template of a builder', async () => {
   const adding = ctx.client.images.add({ imp: 'imp-build-x', name: 'tpl' });
 
   await expect(adding).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
+    code: 'NOT_FOUND',
+    message: 'imp imp-build-x not found',
   });
 });
 
@@ -362,12 +362,12 @@ test('#moves.send refuses a builder', async () => {
   const sending = ctx.client.moves.send({ name: 'imp-build-x', to: 'cobalt' });
 
   await expect(sending).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
+    code: 'NOT_FOUND',
+    message: 'imp imp-build-x not found',
   });
 });
 
-test('#imps.list leaves out a builder unless the caller asks for builders', async () => {
+test('#imps.list lists no helper', async () => {
   const ctx = await setupTest();
 
   await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
@@ -385,7 +385,7 @@ test('#imps.list leaves out a builder unless the caller asks for builders', asyn
   expect(listed.map((imp) => imp.name)).toStrictEqual(['dev']);
 });
 
-test('#imps.list lists a builder when the caller asks for builders', async () => {
+test('#imps.get answers NOT_FOUND for a builder', async () => {
   const ctx = await setupTest();
 
   await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
@@ -396,17 +396,13 @@ test('#imps.list lists a builder when the caller asks for builders', async () =>
   );
 
   await ctx.impd.imps.createImp({ name: 'imp-build-x', image: 'base', kind: 'builder' });
-  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  const all = await ctx.client.imps.list({ builders: true });
-
-  expect(all.map((imp) => [imp.name, imp.kind])).toStrictEqual([
-    ['dev', 'user'],
-    ['imp-build-x', 'builder'],
-  ]);
+  await expect(ctx.client.imps.get({ name: 'imp-build-x' })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
 });
 
-test('#imps.get shows a builder by its name as a builder', async () => {
+test('#imps.remove refuses a builder', async () => {
   const ctx = await setupTest();
 
   await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
@@ -418,27 +414,10 @@ test('#imps.get shows a builder by its name as a builder', async () => {
 
   await ctx.impd.imps.createImp({ name: 'imp-build-x', image: 'base', kind: 'builder' });
 
-  const info = await ctx.client.imps.get({ name: 'imp-build-x' });
-
-  expect(info.kind).toBe('builder');
-});
-
-test('#imps.remove removes a builder', async () => {
-  const ctx = await setupTest();
-
-  await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
-
-  await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'base', digest: 'sha256:base', sizeBytes: 6 }),
-  );
-
-  await ctx.impd.imps.createImp({ name: 'imp-build-x', image: 'base', kind: 'builder' });
-  await ctx.client.imps.remove({ name: 'imp-build-x' });
-
-  const gone = await readImpByName(ctx.db, 'imp-build-x');
-
-  expect(gone).toBeUndefined();
+  await expect(ctx.client.imps.remove({ name: 'imp-build-x' })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    message: 'imp imp-build-x not found',
+  });
 });
 
 test('#imps.remove refuses the id of an imp that a new imp under the name replaced, and keeps the new imp', async () => {

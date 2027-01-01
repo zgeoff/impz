@@ -1131,11 +1131,7 @@ test('it refuses exec tickets and file calls on an image builder', async () => {
 
   const refusal = {
     status: 'rejected',
-    reason: {
-      code: 'PRECONDITION_FAILED',
-      message:
-        'imp-build-x is an image builder that impd made for one build; only remove reaches it',
-    },
+    reason: { code: 'NOT_FOUND', message: 'imp imp-build-x not found' },
   };
 
   expect(outcomes).toMatchObject([refusal, refusal, refusal]);

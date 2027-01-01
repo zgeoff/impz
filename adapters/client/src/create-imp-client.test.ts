@@ -706,8 +706,11 @@ test('#events.stream passes on an event whose reason this client does not know',
 
 test('#createImpClient fails a call that sends a field the procedure does not define, and names it', async () => {
   const ctx = await setupTest();
+  const harness = await ctx.startImpd();
 
-  await ctx.startImpd();
+  await harness.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const input = { name: 'dev', scopes: { kind: 'github-app' } };
 

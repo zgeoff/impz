@@ -19,7 +19,7 @@ export function buildSeedClaim(
       mark === 'builder'
         ? buildRefused(
             'PRECONDITION_FAILED',
-            `${name} is an image builder that impd made for one build; only remove reaches it`,
+            `${name} is an image builder that impd made for one build; impd removes it when the build ends`,
           )
         : buildRefused('MOVING', `${name} is moving between hosts; try again in 30 s`, {
             retryAfterS: 30,
@@ -50,7 +50,7 @@ export function buildSeedClaimColumns(
     mark === 'builder'
       ? buildRefused(
           'PRECONDITION_FAILED',
-          `${name} is an image builder that impd made for one build; only remove reaches it`,
+          `${name} is an image builder that impd made for one build; impd removes it when the build ends`,
         )
       : buildRefused('MOVING', `${name} is moving between hosts; try again in 30 s`, {
           retryAfterS: 30,

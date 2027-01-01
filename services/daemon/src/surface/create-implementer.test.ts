@@ -211,7 +211,7 @@ test('it runs a procedure whose metadata lets the caller in', async () => {
 
   await expect(
     call(procedure, undefined, {
-      context: { principal: buildMockPrincipal(), ends: null },
+      context: { principal: buildMockPrincipal({ revokedBy: [] }), ends: null },
       path: ['imps', 'list'],
     }),
   ).rejects.toThrow();
@@ -232,7 +232,7 @@ test('it refuses a procedure without access metadata at a path the contract rule
 
   await expect(
     call(stripped, undefined, {
-      context: { principal: buildMockPrincipal(), ends: null },
+      context: { principal: buildMockPrincipal({ revokedBy: [] }), ends: null },
       path: ['imps', 'list'],
     }),
   ).rejects.toMatchObject({ code: 'FORBIDDEN', message: 'this call has no access rule' });
@@ -240,7 +240,7 @@ test('it refuses a procedure without access metadata at a path the contract rule
   expect(handler).not.toHaveBeenCalled();
 });
 
-test('it reads the imp a call names once for the access check, the builder refusal and the audit', async () => {
+test('it reads the imp a call names once for the access check and the audit', async () => {
   const ctx = await setupTest();
 
   const procedure = ctx.implementer.imps.sleep.handler((): never => {
@@ -251,7 +251,7 @@ test('it reads the imp a call names once for the access check, the builder refus
     procedure,
     { name: 'dev-a' },
     {
-      context: { principal: buildMockPrincipal(), ends: null },
+      context: { principal: buildMockPrincipal({ revokedBy: [] }), ends: null },
       path: ['imps', 'sleep'],
     },
   );
@@ -274,7 +274,7 @@ test('it records a failed destroy of a missing name by that name with no imp ID,
     procedure,
     { name: 'dev-a' },
     {
-      context: { principal: buildMockPrincipal(), ends: null },
+      context: { principal: buildMockPrincipal({ revokedBy: [] }), ends: null },
       path: ['imps', 'remove'],
     },
   );
@@ -289,33 +289,6 @@ test('it records a failed destroy of a missing name by that name with no imp ID,
       imp: { id: null, project: null, name: 'dev-a' },
     }),
     expect.anything(),
-  );
-});
-
-test('it records a successful destroy of a name that was missing at the read with no imp ID, without reading the name again', async () => {
-  const ctx = await setupTest();
-
-  ctx.readImpRecordByRef.mockImplementation(() => Promise.resolve(undefined));
-
-  const procedure = ctx.implementer.imps.remove.handler(() => ({}));
-
-  await call(
-    procedure,
-    { name: 'dev-a' },
-    {
-      context: { principal: buildMockPrincipal(), ends: null },
-      path: ['imps', 'remove'],
-    },
-  );
-
-  expect(ctx.readImpRecordByRef).toHaveBeenCalledTimes(1);
-
-  expect(ctx.record).toHaveBeenCalledWith(
-    expect.objectContaining({
-      procedure: 'imps.remove',
-      imp: { id: null, project: null, name: 'dev-a' },
-    }),
-    null,
   );
 });
 
@@ -336,7 +309,7 @@ test('it records a successful create against the imp its handler names, not an i
     procedure,
     { name: 'dev-a' },
     {
-      context: { principal: buildMockPrincipal(), ends: null },
+      context: { principal: buildMockPrincipal({ revokedBy: [] }), ends: null },
       path: ['imps', 'create'],
     },
   );
@@ -364,7 +337,7 @@ test('it records a destroy whose read of the imp failed once, by the project and
     procedure,
     { name: 'orchard/plot-7' },
     {
-      context: { principal: buildMockPrincipal(), ends: null },
+      context: { principal: buildMockPrincipal({ revokedBy: [] }), ends: null },
       path: ['imps', 'remove'],
     },
   );
@@ -408,7 +381,7 @@ test('it records a failed create in the project its input names', async () => {
     procedure,
     { name: 'pr-142', project: 'shop' },
     {
-      context: { principal: buildMockPrincipal(), ends: null },
+      context: { principal: buildMockPrincipal({ revokedBy: [] }), ends: null },
       path: ['imps', 'create'],
     },
   );
@@ -437,7 +410,7 @@ test('it records a successful create in the project its input names, with a gene
     procedure,
     { project: 'shop' },
     {
-      context: { principal: buildMockPrincipal(), ends: null },
+      context: { principal: buildMockPrincipal({ revokedBy: [] }), ends: null },
       path: ['imps', 'create'],
     },
   );

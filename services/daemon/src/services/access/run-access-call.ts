@@ -13,7 +13,6 @@ import {
   isRefusalAuditedAccess,
 } from './find-declared-access';
 import { readAccessCheck } from './read-access-check';
-import { requireMutableCallTargets } from './require-mutable-call-targets';
 import type {
   Access,
   AdmittedCall,
@@ -37,7 +36,7 @@ export async function runAccessCall<T extends { readonly output: unknown }>(
   const access = findDeclaredAccess(declared.meta);
   const call = { ...declared, access };
 
-  // each imp is read once, for the access check, the builder refusal and the audit
+  // each imp is read once, for the access check and the audit
   const readers = { ...deps, readImp: createImpReader(deps.readImp) };
   const requireLive: LiveGuard = (queries) => deps.requireLive(principal, queries);
   const auditDetail: AuditDetail = { value: null };
@@ -137,7 +136,8 @@ async function requireAdmission(
   // them stays allowed for the whole call
   const sight = { principal: call.principal, nowMs: call.nowMs };
   const initial = check(sight.principal, sight.nowMs);
-  const live = call.onClaimedImp === undefined ? sight : await call.requireLive();
+
+  const live = await call.requireLive();
 
   // A refreshed token can change both permission to act and permission to see a refusal.
   const imps = live.principal === sight.principal ? initial : check(live.principal, live.nowMs);
@@ -145,8 +145,6 @@ async function requireAdmission(
   if (imps instanceof ImpdError) {
     throw imps;
   }
-
-  await requireMutableCallTargets(call, readers.readImp);
 
   return { ...live, imps };
 }
