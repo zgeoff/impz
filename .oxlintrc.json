@@ -567,7 +567,7 @@
           "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
           "daemon-program-contract": ["services/daemon/src/services/programs/types.ts"],
           "daemon-images-contract": [
-            "services/daemon/src/services/images/{constants,image-error,saved-images-schema,to-api-image,types}.ts"
+            "services/daemon/src/services/images/{constants,saved-images-schema,to-api-image,types}.ts"
           ],
           "daemon-image-name-write": ["services/daemon/src/impd/images/write-image-name.ts"],
           "daemon-images-entry": ["services/daemon/src/services/images/create-images.ts"],
@@ -578,13 +578,14 @@
             "services/daemon/src/services/images/rootfs/read-mke2fs-tar-failure.ts"
           ],
           "daemon-image-service-inputs": [
-            "services/daemon/src/services/images/adds/create-image-adds.ts",
+            "services/daemon/src/services/images/{create-image-holds,create-image-publishing,create-images-part}.ts",
+            "services/daemon/src/services/images/adds/{create-image-adds,make-ensure-builder-image}.ts",
             "services/daemon/src/services/images/builders/create-builders.ts",
             "services/daemon/src/services/images/pull/{check-reference-registry,format-failure-tail,parse-image-reference,pick-repo-digest,read-engine-platform,read-image-inspect,run-guest-pull,to-engine-run}.ts",
-            "services/daemon/src/services/images/rootfs/create-image-writer.ts"
+            "services/daemon/src/services/images/rootfs/{create-image-writer,create-tar-starter}.ts"
           ],
           "daemon-image-service": [
-            "services/daemon/src/impd/{build-image-hold-deps,build-image-rules,build-image-storage,build-image-store,build-image-writes,create-image-builders,create-image-service,to-image-failure}.ts"
+            "services/daemon/src/impd/{build-image-hold-deps,build-image-rules,build-image-storage,build-image-store,build-image-writes,create-image-builders,create-image-calls,create-image-parts,create-image-service,make-image-tree-writer}.ts"
           ],
           "daemon-secret-files": [
             "services/daemon/src/services/secrets-and-grants/secrets/secret-files.ts"
@@ -1654,7 +1655,7 @@
               "services/daemon/src/test-utils/features/{run-cut-broker-stream,send-stub-broker-raw-request.test,start-stub-broker-socket-upstream,start-stub-broker-tls-upstream}.ts",
               "services/daemon/src/test-utils/features/{create-test-broker-core,start-stub-broker-tls-upstream.test}.ts",
               "services/daemon/src/test-utils/platform/build-mock-new-audit-entry.ts",
-              "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-guest-parts,create-impd-images,create-parts,open-impd-tables,open-standalone-access-tables,open-standalone-secret-tables,resolve-impd-ipv6,wire-imp-views}.ts",
+              "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-guest-parts,create-parts,open-impd-tables,open-standalone-access-tables,open-standalone-secret-tables,resolve-impd-ipv6,wire-imp-views}.ts",
               "services/daemon/src/impd/create-program-access.ts",
               "services/daemon/src/impd/programs/{add-broker-set-up,types,with-program-overrides}.ts",
               "services/daemon/src/impd/wire-core.ts",
@@ -1665,7 +1666,7 @@
               "services/daemon/src/test-utils/features/build-stub-client-opener.ts",
               "services/daemon/src/test-utils/impd/create-test-image-builds.ts",
               "services/daemon/src/features/backups/create-backup-service.test.ts",
-              "services/daemon/src/impd/{build-image-rules,create-image-builders,create-image-service}.{test.,}ts",
+              "services/daemon/src/impd/{build-image-rules,create-image-builders,create-image-parts,create-image-service,make-image-tree-writer}.{test.,}ts",
               "services/daemon/src/impd/create-image-build-deps.test.ts",
               "services/daemon/src/impd/create-impd-storage.ts",
               "services/daemon/src/impd/create-impd.test.ts",
@@ -1747,9 +1748,10 @@
               "daemon-access-entries",
               "daemon-images-contract",
               "daemon-images-entry",
-              "daemon-image-service-inputs"
+              "daemon-image-service-inputs",
+              "daemon-image-tar-writer"
             ],
-            "reason": "The composition root joins the images service with the builds, until create-parts.ts builds both."
+            "reason": "These files make the images service for create-parts.ts. Take any other part from create-parts.ts."
           },
           {
             "name": "daemon-legacy-backup-imports",

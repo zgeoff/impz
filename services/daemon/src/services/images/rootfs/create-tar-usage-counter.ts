@@ -1,9 +1,11 @@
+import { isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
 import type { TarHeaderScanner } from './create-tar-header-scanner';
 import { parseTarListing } from './parse-tar-listing';
 import type { TarAttribute, TarEntry, TarOwner, TarPathKind, TarUsage } from './types';
 
 export interface TarUsageCounter {
-  readonly add: (line: string) => void;
+  readonly add: (line: string) => Refused | null;
   readonly read: () => TarUsage;
 }
 
@@ -47,13 +49,17 @@ export function createTarUsageCounter(scan: TarHeaderScanner['findEntry']): TarU
     add: (line) => {
       const listing = parseTarListing(line);
 
-      if (listing.kind === 'end') {
-        closeOpenEntry(state, listing.block);
-
-        return;
+      if (isRefused(listing)) {
+        return listing;
       }
 
-      addEntry(state, listing.entry);
+      if (listing.kind === 'end') {
+        closeOpenEntry(state, listing.block);
+      } else {
+        addEntry(state, listing.entry);
+      }
+
+      return null;
     },
     read: () => ({
       bytes: state.bytes,

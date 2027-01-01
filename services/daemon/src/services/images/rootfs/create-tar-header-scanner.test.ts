@@ -173,9 +173,10 @@ test('#createTarHeaderScanner refuses an archive of more user attributes than it
     })),
   );
 
-  expect(() => {
-    scanner.add(archive);
-  }).toThrowWithMessage(Error, /more than 1 MiB/v);
+  expect(scanner.add(archive)).toMatchObject({
+    code: 'BAD_REQUEST',
+    message: expect.stringMatching(/more than 1 MiB/v),
+  });
 });
 
 test.each([

@@ -9,7 +9,7 @@ import { buildTarArchive } from '@impz/shared/test-utils/build-tar-archive';
 import type { TarArchiveEntry } from '@impz/shared/test-utils/build-tar-archive';
 import { updateEnv } from '@zgeoff/testing';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
-import { ImageLimitError } from './image-limit-error';
+import { buildLimitRefusal } from './build-limit-refusal';
 import { writeTarRootfs } from './write-tar-rootfs';
 
 async function setupTest() {
@@ -90,20 +90,20 @@ test('it leaves only the image in the staged directory', async () => {
   }).toStrictEqual({ staged: ['rootfs.ext4'], siblings: ['new-op1'] });
 });
 
-test('it rejects a file that is not a tar and leaves nothing in the staged directory', async () => {
+test('it refuses a file that is not a tar and leaves nothing in the staged directory', async () => {
   const ctx = await setupTest();
 
   const notTar = join(ctx.directory, 'not.tar');
 
   writeFileSync(notTar, 'plain text');
 
-  const failure = await writeTarRootfs(notTar, ctx.staged, ctx.limits, {
+  const refused = await writeTarRootfs(notTar, ctx.staged, ctx.limits, {
     run: runCommand,
     spawn: Bun.spawn,
     startTimer: startRealTimer,
-  }).catch((error_: unknown) => error_);
+  });
 
-  expect(failure).toBeInstanceOf(Error);
+  expect(refused).toMatchObject({ kind: 'refused', code: 'BAD_REQUEST' });
   expect(readdirSync(ctx.staged)).toStrictEqual([]);
 });
 
@@ -114,14 +114,14 @@ test('it refuses a tar of more bytes than the limit and leaves nothing in the st
     { name: 'big', type: 'file', mode: 0o644, uid: 0, gid: 0, content: 'x'.repeat(10_000) },
   ]);
 
-  const failure = await writeTarRootfs(
+  const refused = await writeTarRootfs(
     tar,
     ctx.staged,
     { maxBytes: 4096, maxFiles: 1000 },
     { run: runCommand, spawn: Bun.spawn, startTimer: startRealTimer },
-  ).catch((error_: unknown) => error_);
+  );
 
-  expect(failure).toStrictEqual(new ImageLimitError('bytes', 4096));
+  expect(refused).toStrictEqual(buildLimitRefusal('bytes', 4096));
   expect(readdirSync(ctx.staged)).toStrictEqual([]);
 });
 
@@ -134,14 +134,14 @@ test('it refuses a tar of more entries than the limit', async () => {
     { name: 'c', type: 'file', mode: 0o644, uid: 0, gid: 0, content: '3' },
   ]);
 
-  const failure = await writeTarRootfs(
+  const refused = await writeTarRootfs(
     tar,
     ctx.staged,
     { maxBytes: 1024 ** 3, maxFiles: 2 },
     { run: runCommand, spawn: Bun.spawn, startTimer: startRealTimer },
-  ).catch((error_: unknown) => error_);
+  );
 
-  expect(failure).toStrictEqual(new ImageLimitError('files', 2));
+  expect(refused).toStrictEqual(buildLimitRefusal('files', 2));
 });
 
 test('it counts the directories that a name lies in against the entry limit', async () => {
@@ -151,14 +151,14 @@ test('it counts the directories that a name lies in against the entry limit', as
     { name: 'a/b/c/file', type: 'file', mode: 0o644, uid: 0, gid: 0, content: '1' },
   ]);
 
-  const failure = await writeTarRootfs(
+  const refused = await writeTarRootfs(
     tar,
     ctx.staged,
     { maxBytes: 1024 ** 3, maxFiles: 3 },
     { run: runCommand, spawn: Bun.spawn, startTimer: startRealTimer },
-  ).catch((error_: unknown) => error_);
+  );
 
-  expect(failure).toStrictEqual(new ImageLimitError('files', 3));
+  expect(refused).toStrictEqual(buildLimitRefusal('files', 3));
 });
 
 test('it writes a file whose directory comes after it in the tar, with the directory as the tar gives it', async () => {
@@ -327,15 +327,13 @@ test.each([
     },
   ]);
 
-  const failure = await writeTarRootfs(tar, ctx.staged, ctx.limits, {
+  const refused = await writeTarRootfs(tar, ctx.staged, ctx.limits, {
     run: runCommand,
     spawn: Bun.spawn,
     startTimer: startRealTimer,
-  }).catch((error_: unknown) => error_);
-
-  expect(failure).toMatchObject({
-    code: 'BAD_REQUEST',
   });
+
+  expect(refused).toMatchObject({ code: 'BAD_REQUEST' });
 
   expect({ hasMkfsRun: hasMkfsRun(), staged: readdirSync(ctx.staged) }).toStrictEqual({
     hasMkfsRun: false,

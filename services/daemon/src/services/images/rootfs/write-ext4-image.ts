@@ -2,7 +2,8 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { runChecked } from '@impz/shared/commands/run-checked';
 import type { CommandRunner } from '@impz/shared/commands/types';
-import { ImageError } from '../image-error';
+import { buildRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
 import type { planRootfs } from './plan-rootfs';
 import { readMkfsEnv } from './read-mkfs-env';
 import type { AttributeFix, LinkFix, TarUsage } from './types';
@@ -24,7 +25,7 @@ export async function writeExt4Image(
   image: string,
   plan: ReturnType<typeof planRootfs>,
   options: Readonly<WriteExt4ImageOptions>,
-): Promise<void> {
+): Promise<Refused | null> {
   const run = options.run;
   const fixes = options.fixes ?? NO_FIXES;
 
@@ -46,7 +47,33 @@ export async function writeExt4Image(
     run,
   );
 
+  const refused = checkFixedNames(fixes);
+
+  if (refused !== null) {
+    return refused;
+  }
+
   await writeImageFixes(image, fixes, run);
+
+  return null;
+}
+
+// debugfs reads one command a line, so no name in one can hold a newline.
+function checkFixedNames(fixes: ImageFixes): Refused | null {
+  const names = [
+    ...fixes.linkFixes.map((fix) => fix.path),
+    ...fixes.attributeFixes.flatMap((fix) => [
+      fix.path,
+      ...fix.attributes.map((attribute) => attribute.name),
+    ]),
+  ];
+
+  return names.some((name) => name.includes('\n'))
+    ? buildRefused(
+        'BAD_REQUEST',
+        'the image has a name with a newline in it, which impd cannot restore',
+      )
+    : null;
 }
 
 async function writeImageFixes(
@@ -97,7 +124,7 @@ async function writeImageFixes(
   }
 }
 
-// debugfs reads one command a line. A name goes in double quotes, with `""` for a quote.
+// A name goes in double quotes, with `""` for a quote.
 function formatLinkFix(fix: Readonly<LinkFix>): Buffer[] {
   const path = quoteName(`/${fix.path}`, 'latin1');
 
@@ -110,12 +137,6 @@ function formatLinkFix(fix: Readonly<LinkFix>): Buffer[] {
 
 // A name from the tar is bytes, one character each.
 function quoteName(name: string, encoding: 'latin1' | 'utf8'): Buffer {
-  if (name.includes('\n')) {
-    throw new ImageError('BAD_REQUEST', {
-      message: 'the image has a name with a newline in it, which impd cannot restore',
-    });
-  }
-
   return Buffer.from(`"${name.replaceAll('"', '""')}"`, encoding);
 }
 

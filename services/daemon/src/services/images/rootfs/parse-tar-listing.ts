@@ -1,4 +1,5 @@
-import { ImageError } from '../image-error';
+import { buildRefused, isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
 import type { TarListing, TarOwner, TarPathKind } from './types';
 
 const BLOCK_BYTES = 4096;
@@ -14,7 +15,7 @@ const END_LINE = /^block (?<block>\d+): \*\* Block of NULs \*\*$/v;
 // A long name, a PAX header and a sparse map are not entries of their own in the listing, and a
 // sparse file shows its full length. A line that is not an entry or the end of the archive is
 // refused: charging it a block would let an archive hide bytes behind a format unknown here.
-export function parseTarListing(line: string): TarListing {
+export function parseTarListing(line: string): TarListing | Refused {
   const end = END_LINE.exec(line)?.groups;
 
   if (end !== undefined) {
@@ -24,9 +25,7 @@ export function parseTarListing(line: string): TarListing {
   const groups = ENTRY_LINE.exec(line)?.groups;
 
   if (groups === undefined) {
-    throw new ImageError('BAD_REQUEST', {
-      message: `the image's tar has an entry that impd cannot read: ${line.slice(0, 200)}`,
-    });
+    return buildUnreadable(line);
   }
 
   const size = groups['size'] ?? '';
@@ -34,18 +33,41 @@ export function parseTarListing(line: string): TarListing {
   const type = groups['type'] ?? '-';
   const parts = splitName(type, line, groups['name'] ?? '');
 
+  if (isRefused(parts)) {
+    return parts;
+  }
+
+  const path = toEntryPath(parts.own);
+
+  if (isRefused(path)) {
+    return path;
+  }
+
+  const linkTarget = parts.linkTarget === null ? null : toEntryPath(parts.linkTarget);
+
+  if (isRefused(linkTarget)) {
+    return linkTarget;
+  }
+
   return {
     kind: 'entry',
     entry: {
       block: Number(groups['block']),
       bytes: Math.max(1, Math.ceil(length / BLOCK_BYTES)) * BLOCK_BYTES,
       dataBytes: length,
-      path: toEntryPath(parts.own),
+      path,
       kind: toPathKind(type),
-      linkTarget: parts.linkTarget === null ? null : toEntryPath(parts.linkTarget),
+      linkTarget,
       owner: toOwner(type, groups['permission'] ?? '', groups['owner'] ?? ''),
     },
   };
+}
+
+function buildUnreadable(line: string): Refused {
+  return buildRefused(
+    'BAD_REQUEST',
+    `the image's tar has an entry that impd cannot read: ${line.slice(0, 200)}`,
+  );
 }
 
 interface NameParts {
@@ -64,24 +86,19 @@ const LINK_JOINTS = new Map([
   ['l', '->'],
 ]);
 
-function splitName(type: string, line: string, field: string): NameParts {
+function splitName(type: string, line: string, field: string): NameParts | Refused {
   const name = NAME_FIELD.exec(field)?.groups;
   const joint = name?.['joint'];
 
   if (name === undefined || joint !== LINK_JOINTS.get(type)) {
-    throw new ImageError('BAD_REQUEST', {
-      message: `the image's tar has an entry that impd cannot read: ${line.slice(0, 200)}`,
-    });
+    return buildUnreadable(line);
   }
 
   const own = decodeEscapes(name['own'] ?? '');
   const target = decodeEscapes(name['target'] ?? '');
+  const refused = type === 'l' ? checkSymlink(own, target) : null;
 
-  if (type === 'l') {
-    requireSafeSymlink(own, target);
-  }
-
-  return { own, linkTarget: type === 'h' ? target : null };
+  return refused ?? { own, linkTarget: type === 'h' ? target : null };
 }
 
 const ESCAPE_LETTERS = new Map([
@@ -112,21 +129,23 @@ function decodeEscapes(text: string): string {
 // of 1024.
 const SYMLINK_OVERFLOW_BYTES = 1024;
 
-function requireSafeSymlink(own: string, target: string): void {
-  if (target.length > 0 && target.length % SYMLINK_OVERFLOW_BYTES === 0) {
-    throw new ImageError('BAD_REQUEST', {
-      message: `the image has a symlink ${own.slice(0, 100)} whose target is ${String(target.length)} bytes long, which mke2fs cannot write safely; shorten or remove it`,
-    });
-  }
+function checkSymlink(own: string, target: string): Refused | null {
+  return target.length > 0 && target.length % SYMLINK_OVERFLOW_BYTES === 0
+    ? buildRefused(
+        'BAD_REQUEST',
+        `the image has a symlink ${own.slice(0, 100)} whose target is ${String(target.length)} bytes long, which mke2fs cannot write safely; shorten or remove it`,
+      )
+    : null;
 }
 
-function toEntryPath(name: string): string {
+function toEntryPath(name: string): string | Refused {
   const parts = name.split('/').filter((part) => part !== '' && part !== '.');
 
   if (parts.includes('..')) {
-    throw new ImageError('BAD_REQUEST', {
-      message: `the image's tar names a path with a ".." in it: ${name.slice(0, 200)}`,
-    });
+    return buildRefused(
+      'BAD_REQUEST',
+      `the image's tar names a path with a ".." in it: ${name.slice(0, 200)}`,
+    );
   }
 
   return parts.join('/');

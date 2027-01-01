@@ -10,11 +10,11 @@ import type { HeldRecord } from '../core/turns/types';
 import type { OpenImpGuest } from '../core/uses/create-guest-opener';
 import type { CallAsk } from '../core/write-imp/ask';
 import type { TailscaleStatus } from '../services/access/auth/tailscale-status';
-import type { Builders } from '../services/images/types';
+import type { ImageHolds } from '../services/images/types';
 import type { ExecBackend } from '../services/programs/types';
 import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
 import type { ImpPaths } from '../vm/storage/build-imp-paths';
-import type { ImageHolds, ImageService, ImageServiceDeps } from './create-image-service';
+import type { ImageService, ImageServiceDeps } from './create-image-service';
 import type { createImpdFiles } from './create-impd-files';
 import type { ImpdFirewall } from './create-impd-firewall';
 import type { ImpdHost } from './create-impd-host';
@@ -55,7 +55,6 @@ type ImagePublishing = Pick<ImageHolds<Holder>, 'newHold' | 'publishImage'>;
 
 export interface ImpdImages {
   readonly images: ImageService;
-  readonly imagesPart: Pick<Part, 'afterImps' | 'loops' | 'listWarnings'>;
   readonly imagePublishing: ImagePublishing;
 
   // the same for the copy of an imp's disk; files that get no name go at once
@@ -64,10 +63,6 @@ export interface ImpdImages {
   };
   readonly writeImageArtifact: ImageServiceDeps['writeArtifact'];
   readonly imageLoops: readonly Loop[];
-
-  // null until the helpers that an older run of impd left are gone
-  readonly readBuilders: () => Builders | null;
-  readonly setBuilders: (builders: Builders) => void;
 }
 
 // what every part is made from
@@ -104,7 +99,6 @@ export interface PartSources {
   readonly core: WiredCore;
   readonly storage: ImpdStorage;
   readonly saved: Awaited<ReturnType<typeof createImpdFiles>>;
-  readonly images: ImpdImages;
   readonly firewall: ImpdFirewall;
   readonly access: ImpdAccess;
   readonly peers: ForwardedPeers;

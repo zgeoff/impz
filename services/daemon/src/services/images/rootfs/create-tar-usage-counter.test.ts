@@ -198,9 +198,7 @@ test('#createTarUsageCounter follows a hard link to a hard link back to the firs
 test('#createTarUsageCounter refuses a line it cannot read', () => {
   const counter = createTarUsageCounter(() => null);
 
-  expect(() => {
-    counter.add('tar: something odd');
-  }).toThrow();
+  expect(counter.add('tar: something odd')).toMatchObject({ code: 'BAD_REQUEST' });
 });
 
 test.each([

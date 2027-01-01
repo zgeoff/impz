@@ -1,6 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { toRefusalError } from '../../api/to-refusal-error';
 import { createImage } from '../../impd/images/create-image';
 import { buildMockNewImage } from '../../test-utils/services/build-mock-new-image';
 import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
@@ -146,7 +145,7 @@ test('#images.add tells a caller whose credential ends during the pull that it i
           });
         }),
     },
-    requireLive: () => Promise.reject(toRefusalError(buildCredentialGoneRefusal())),
+    readLive: () => Promise.resolve(buildCredentialGoneRefusal()),
   });
 
   const adding = part.procedures.images.add(
@@ -156,7 +155,7 @@ test('#images.add tells a caller whose credential ends during the pull that it i
 
   credential.abort();
 
-  await expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(adding).resolves.toStrictEqual(buildCredentialGoneRefusal());
 });
 
 test('#images.unalias removes the alias from the list', async () => {
@@ -295,5 +294,51 @@ test('#images.unalias answers NOT_FOUND for an alias that does not exist', async
 
   await expect(ctx.client.images.unalias({ alias: 'agent' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
+    message: 'image alias agent not found',
+    data: { kind: 'image alias', name: 'agent' },
+  });
+});
+
+test('#images.alias answers BAD_REQUEST for a name that only impd may take', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  const aliasing = ctx.client.images.alias({ alias: 'imp-builder', image: 'base-1' });
+
+  await expect(aliasing).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: expect.stringContaining('imp-builder'),
+  });
+});
+
+test('#images.add answers BAD_REQUEST for a registry at an IP address', async () => {
+  const ctx = await setupTest();
+
+  const adding = ctx.client.images.add({ ref: '192.0.2.1/tools:1', name: 'base-1' });
+
+  await expect(adding).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: 'image 192.0.2.1/tools:1: registry 192.0.2.1 is an IP address',
+  });
+});
+
+test('#images.addStream ends in BAD_REQUEST for a registry at an IP address', async () => {
+  const ctx = await setupTest();
+  const stream = await ctx.client.images.addStream({ ref: '192.0.2.1/tools:1', name: 'base-1' });
+
+  await expect(Array.fromAsync(stream)).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: 'image 192.0.2.1/tools:1: registry 192.0.2.1 is an IP address',
+  });
+});
+
+test('#images.pin answers NOT_FOUND for an image that does not exist', async () => {
+  const ctx = await setupTest();
+
+  await expect(ctx.client.images.pin({ name: 'missing' })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    message: 'image missing not found',
+    data: { kind: 'image', name: 'missing' },
   });
 });

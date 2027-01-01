@@ -1,4 +1,5 @@
 import { NameSchema } from '@impz/api';
+import type { Refused } from '../../core/tables/refused';
 import { buildImageConflict } from './build-image-conflict';
 import type { ImageStore, SavedImage } from './types';
 
@@ -15,7 +16,7 @@ export async function resolveSavedImageName(
   store: Pick<ImageStore, 'probeImageAlias' | 'readImageByName'>,
   image: Pick<SavedImage, 'digest' | 'name'>,
   buildTag: (digest: string) => string,
-): Promise<SavedImageName> {
+): Promise<SavedImageName | Refused> {
   const tag = buildTag(image.digest);
 
   // an image that had lost its name goes by the ID of its files, which is no name
@@ -30,7 +31,7 @@ export async function resolveSavedImageName(
     }
   }
 
-  throw buildImageConflict(
+  return buildImageConflict(
     tagged,
     `images ${name} and ${tagged} both exist, or an alias holds one of them; remove one to import this image`,
   );

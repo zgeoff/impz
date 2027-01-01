@@ -2,6 +2,8 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { JsonValue } from '@impz/durable';
 import type { CommandRunner } from '@impz/shared/commands/types';
+import { isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
 import { buildImageRuntimeConfig } from '../derive-image-name';
 import type { StartTimer } from '../types';
 import { createTarStarter } from './create-tar-starter';
@@ -27,7 +29,7 @@ export async function writeTarRootfs(
   directory: string,
   limits: Readonly<TreeLimits>,
   options: Readonly<WriteTarRootfsOptions>,
-): Promise<void> {
+): Promise<Refused | null> {
   const run = options.run;
   const config = options.config ?? null;
   const staged = join(directory, 'root.tar');
@@ -53,6 +55,10 @@ export async function writeTarRootfs(
       },
     });
 
+    if (isRefused(usage)) {
+      return usage;
+    }
+
     const fixes =
       config === null
         ? usage
@@ -63,16 +69,22 @@ export async function writeTarRootfs(
             run,
           });
 
-    await writeExt4Image(
+    if (isRefused(fixes)) {
+      return fixes;
+    }
+
+    const refused = await writeExt4Image(
       staged,
       join(directory, 'rootfs.ext4'),
       planRootfs({ bytes: usage.allocatedBytes, inodes: usage.inodes }),
       { run, fixes },
     );
 
-    if (config !== null) {
+    if (refused === null && config !== null) {
       writeFileSync(join(directory, 'config.json'), JSON.stringify(config, null, 2));
     }
+
+    return refused;
   } finally {
     rmSync(staged, { force: true });
   }

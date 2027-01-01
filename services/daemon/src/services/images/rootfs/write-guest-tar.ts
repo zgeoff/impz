@@ -1,4 +1,6 @@
 import * as z from 'zod';
+import { isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
 import { GUEST_BUILD_TAG } from '../constants';
 import type { GuestExec, StartTimer } from '../types';
 import type { TarUsage } from './types';
@@ -28,7 +30,9 @@ interface WriteGuestTarOptions {
   readonly countTreeBytes: WriteStreamedTarOptions['countTreeBytes'];
 }
 
-export async function writeGuestTar(options: WriteGuestTarOptions): Promise<ExportedImage> {
+export async function writeGuestTar(
+  options: WriteGuestTarOptions,
+): Promise<ExportedImage | Refused> {
   const exec = options.exec;
   const signal = options.signal;
 
@@ -73,6 +77,10 @@ export async function writeGuestTar(options: WriteGuestTarOptions): Promise<Expo
         },
       }),
   });
+
+  if (isRefused(usage)) {
+    return usage;
+  }
 
   return { digest: `${DIGEST_PREFIX}${hash.digest('hex')}`, config, usage };
 }

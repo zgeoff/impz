@@ -2,6 +2,7 @@ import type { GuestArch, ImageSource } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
 import type * as z from 'zod';
 import type { LiveCredential, LiveGuard } from '../../api/types';
+import type { Refused } from '../../core/tables/refused';
 import type { FilesID, Log } from '../../core/tables/types';
 import type { Claim, ClaimToken } from '../../core/write-imp/claim';
 import type { SavedImagesSchema } from './saved-images-schema';
@@ -127,7 +128,8 @@ export interface ImageWrites extends ImageStore {
   readonly removeImagePins: (filesID: string, subject: string | null) => Promise<void>;
 }
 
-// the same outside a transaction, where each call commits on its own
+// The same outside a transaction, where each call commits on its own. A transaction that ends in a
+// refusal rolls back.
 export interface ImageStorage extends ImageStore {
   readonly transact: <T>(work: (store: ImageWrites, atMs: number) => Promise<T>) => Promise<T>;
 }
@@ -143,7 +145,10 @@ interface ImageHold<Holder extends string> {
 }
 
 export interface NewImage extends Pick<ImageRecord, 'name' | 'ref' | 'digest' | 'arch'> {
-  readonly check?: (queries: GuardQueries, current: ImageRecord | undefined) => Promise<void>;
+  readonly check?: (
+    queries: GuardQueries,
+    current: ImageRecord | undefined,
+  ) => Promise<Refused | null>;
   readonly isBuilder?: boolean;
 
   // the imp whose disk the files are, for a template; null for one whose source nobody recorded
@@ -169,19 +174,25 @@ export interface ImagePublishing<Holder extends string> extends ImageWrites {
   readonly dropFiles: (hold: ImageHold<Holder>, id?: FilesID) => Promise<void>;
 }
 
+// The error of a host that lost the files of an image, which a caller can't put right
+type BuildFilesMissingError = (message: string) => Error;
+
 export interface ImageHoldsDeps<Holder extends string> {
   readonly openHolds: (feature: string) => { readonly buildHolder: (key: string) => Holder };
+
+  // a transaction that ends in a refusal rolls back
   readonly transact: <T>(
     work: (store: ImagePublishing<Holder>, atMs: number) => Promise<T>,
   ) => Promise<T>;
 
   // whether the holder keeps files with no label
   readonly probeUnpublished: (holder: Holder) => Promise<boolean>;
+  readonly buildFilesMissingError: BuildFilesMissingError;
 }
 
 export interface ImageHolds<Holder extends string> {
   readonly newHold: ImageHold<Holder>;
-  readonly publishImage: (id: FilesID, image: NewImage) => Promise<ImageRecord>;
+  readonly publishImage: (id: FilesID, image: NewImage) => Promise<ImageRecord | Refused>;
 
   // Lets go of files that get no name. A release that fails is logged and tried again later.
   readonly tryReleaseUnpublished: (id: FilesID) => Promise<boolean>;
@@ -191,6 +202,8 @@ export interface ImageHolds<Holder extends string> {
 
 export interface ImageFileCheck {
   readonly probeImageFiles: (image: Readonly<ImageRecord>) => Promise<boolean>;
+
+  // throws when the host lost the files
   readonly requireImageFiles: (image: Readonly<ImageRecord>) => Promise<void>;
   readonly runFileCheck: () => Promise<void>;
 
@@ -204,23 +217,23 @@ export interface Images extends ImageFileCheck {
 
   // Refuses a name that impd, an alias or the other kind of image has. Check it before the work
   // that makes the image begins; publishing checks it again.
-  readonly requireNewName: (name: string, source: ImageRecord['source']) => Promise<string>;
-  readonly removeImage: (name: string, guard?: LiveGuard) => Promise<void>;
+  readonly checkNewName: (name: string, source: ImageRecord['source']) => Promise<Refused | null>;
+  readonly removeImage: (name: string, guard?: LiveGuard) => Promise<Refused | null>;
 
   // records the image's use as it reads it, so an eviction keeps it for the call that follows
-  readonly resolveImage: (name?: string) => Promise<ImageRecord>;
+  readonly resolveImage: (name?: string) => Promise<ImageRecord | Refused>;
 
   // reads the image and records no use: the create that follows records it in the transaction
   // that checks its caller, so a refused create leaves the image as it was
-  readonly resolveCallerImage: (name?: string) => Promise<ImageRecord>;
+  readonly resolveCallerImage: (name?: string) => Promise<ImageRecord | Refused>;
 
   readonly updateImageAlias: (
     alias: string,
     image: string,
     create?: boolean,
     guard?: LiveGuard,
-  ) => Promise<ImageRecord>;
-  readonly removeImageAlias: (alias: string, guard?: LiveGuard) => Promise<void>;
+  ) => Promise<ImageRecord | Refused>;
+  readonly removeImageAlias: (alias: string, guard?: LiveGuard) => Promise<Refused | null>;
 
   // each image name's aliases, sorted; an image with none has no entry
   readonly listImageAliases: (
@@ -235,12 +248,9 @@ export interface Images extends ImageFileCheck {
     pin: Readonly<{ isPinned: boolean; subject: string }>,
     refPrefix: string | null,
     guard?: LiveGuard,
-  ) => Promise<ImageRecord>;
+  ) => Promise<ImageRecord | Refused>;
 
   readonly runImageEviction: () => Promise<void>;
-  readonly openImageHolds: <Holder extends string>(
-    deps: Readonly<ImageHoldsDeps<Holder>>,
-  ) => ImageHolds<Holder>;
 }
 
 export interface EvictionMarks {
@@ -295,17 +305,19 @@ export interface NewBuilder {
   readonly name: string;
   readonly image: string;
   readonly signal: AbortSignal;
-  readonly readInput: () => Promise<{
-    readonly id: string;
-    readonly name: string;
-    readonly image: ImageRecord;
-    readonly memoryMib: number;
-    readonly maxMemoryMib: number | undefined;
-    readonly diskMib: number;
-    readonly policy: { readonly mode: 'public'; readonly allow: [] };
-    readonly claim: Claim;
-    readonly priorityName: string;
-  }>;
+  readonly readInput: () => Promise<BuilderInput | Refused>;
+}
+
+export interface BuilderInput {
+  readonly id: string;
+  readonly name: string;
+  readonly image: ImageRecord;
+  readonly memoryMib: number;
+  readonly maxMemoryMib: number | undefined;
+  readonly diskMib: number;
+  readonly policy: { readonly mode: 'public'; readonly allow: [] };
+  readonly claim: Claim;
+  readonly priorityName: string;
 }
 
 export interface GuestExecRequest {
@@ -339,8 +351,8 @@ export interface BuilderExecBackend {
 export interface Builders {
   readonly withBuilder: <T>(
     request: Readonly<BuilderRequest>,
-    run: (exec: GuestExec, name: string) => Promise<T>,
-  ) => Promise<T>;
+    run: (exec: GuestExec, name: string) => Promise<T | Refused>,
+  ) => Promise<T | Refused>;
 }
 
 export interface BuilderTestRegistry {
@@ -353,16 +365,16 @@ export interface BuilderTestRegistry {
 }
 
 // refuses a caller who may not add the image that it asked for under that name
-export type RequireImageAdd = (
+export type CheckImageAdd = (
   live: LiveCredential,
   image: Readonly<{ name: string; ref: string }>,
-) => void;
+) => Refused | null;
 
 // refuses a caller who may not pin the image, and returns the ref prefix that limits the rest
-export type RequireImagePin = (
+export type CheckImagePin = (
   live: LiveCredential,
   image: Readonly<{ name: string; ref: string }>,
-) => string | null;
+) => { readonly refPrefix: string | null } | Refused;
 
 export interface ImagesDeps {
   readonly config: {
@@ -383,7 +395,8 @@ export interface ImagesDeps {
 
   // removes the files that nothing holds, and waits for the pass to end
   readonly readRetention: () => () => Promise<void>;
-  readonly requirePin: RequireImagePin;
+  readonly checkPin: CheckImagePin;
+  readonly buildFilesMissingError: BuildFilesMissingError;
   readonly clock: Pick<Clock, 'now'>;
   readonly log: Log;
 }

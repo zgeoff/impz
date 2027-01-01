@@ -1,5 +1,7 @@
 import type { Image, ImageBuildPhase, ImageOpEvent } from '@impz/api';
+import { toSettledResult } from '@zgeoff/std';
 import type { Handlers, ImageCall, LiveCredential, LiveGuard, Principal } from '../../api/types';
+import { isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { ImageAdds } from './adds/create-image-adds';
 import { toApiImage } from './to-api-image';
@@ -28,7 +30,7 @@ interface AddReport {
 }
 
 type StreamAdd = (
-  add: (signal: AbortSignal, report: AddReport) => Promise<Image>,
+  add: (signal: AbortSignal, report: AddReport) => Promise<Image | Refused>,
   options: Readonly<StreamOptions>,
 ) => AsyncGenerator<ImageOpEvent, Refused | undefined>;
 
@@ -49,10 +51,10 @@ export interface ImagesPartDeps {
     | 'removeImageAlias'
   > &
     Pick<ImageAdds, 'addImage'>;
-  readonly requireLive: (
+  readonly readLive: (
     principal: Principal,
     ...queries: Parameters<LiveGuard>
-  ) => Promise<LiveCredential>;
+  ) => Promise<LiveCredential | Refused>;
   readonly streamAdd: StreamAdd;
 
   // The call that started a stream has answered before the add ends, so the add records itself.
@@ -63,12 +65,16 @@ export interface ImagesPartDeps {
 export function createImagesPart(deps: Readonly<ImagesPartDeps>) {
   const images = deps.images;
 
-  const buildGuard =
+  const makeGuard =
     (principal: Principal): LiveGuard =>
     (queries) =>
-      deps.requireLive(principal, queries);
+      deps.readLive(principal, queries);
 
-  const readApiImage = async (image: ImageRecord): Promise<Image> => {
+  const readApiImage = async (image: ImageRecord | Refused): Promise<Image | Refused> => {
+    if (isRefused(image)) {
+      return image;
+    }
+
     const aliases = await images.listImageAliases([image.name]);
 
     return toApiImage(image, aliases.get(image.name) ?? []);
@@ -78,22 +84,34 @@ export function createImagesPart(deps: Readonly<ImagesPartDeps>) {
     input: AddInput,
     call: ImageCall,
     options: Readonly<AddOptions>,
-  ): Promise<Image> => {
+  ): Promise<Image | Refused> => {
     const caller = call.caller.principal;
-    const guard = buildGuard(caller);
+    const guard = makeGuard(caller);
 
-    try {
-      const image = await images.addImage(input.ref, input.name, { ...options, guard });
+    const added = await toSettledResult(
+      Promise.try(async () => {
+        const image = await images.addImage(input.ref, input.name, { ...options, guard });
 
-      return await readApiImage(image);
-    } catch (error) {
-      // The end of the credential stops the pull, which fails with an error that says nothing of it.
-      if (call.caller.ended.aborted) {
-        await deps.requireLive(caller);
-      }
+        return readApiImage(image);
+      }),
+    );
 
-      throw error;
+    if (added.status === 'fulfilled' && !isRefused(added.value)) {
+      return added.value;
     }
+
+    // The end of the credential stops the pull, which fails with an error that says nothing of it.
+    const live = call.caller.ended.aborted ? await deps.readLive(caller) : null;
+
+    if (isRefused(live)) {
+      return live;
+    }
+
+    if (added.status === 'rejected') {
+      throw added.reason;
+    }
+
+    return added.value;
   };
 
   const streamImage = (input: AddInput, call: ImageCall): ReturnType<StreamAdd> => {
@@ -119,12 +137,16 @@ export function createImagesPart(deps: Readonly<ImagesPartDeps>) {
     );
   };
 
-  const updatePin = async (name: string, isPinned: boolean, caller: Principal): Promise<Image> => {
+  const updatePin = async (
+    name: string,
+    isPinned: boolean,
+    caller: Principal,
+  ): Promise<Image | Refused> => {
     const image = await images.updateImagePin(
       name,
       { isPinned, subject: `${caller.kind}:${caller.display}` },
       null,
-      buildGuard(caller),
+      makeGuard(caller),
     );
 
     return readApiImage(image);
@@ -142,9 +164,9 @@ export function createImagesPart(deps: Readonly<ImagesPartDeps>) {
         addImage(input, call, { signal: call.signal, onResolved: call.recordDetail }),
       addStream: (input, call) => Promise.resolve(streamImage(input, call)),
       remove: async (input, call) => {
-        await images.removeImage(input.name, buildGuard(call.caller.principal));
+        const refused = await images.removeImage(input.name, makeGuard(call.caller.principal));
 
-        return {};
+        return refused ?? {};
       },
       pin: (input, call) => updatePin(input.name, true, call.caller.principal),
       unpin: (input, call) => updatePin(input.name, false, call.caller.principal),
@@ -153,15 +175,18 @@ export function createImagesPart(deps: Readonly<ImagesPartDeps>) {
           input.alias,
           input.image,
           input.create,
-          buildGuard(call.caller.principal),
+          makeGuard(call.caller.principal),
         );
 
         return readApiImage(image);
       },
       unalias: async (input, call) => {
-        await images.removeImageAlias(input.alias, buildGuard(call.caller.principal));
+        const refused = await images.removeImageAlias(
+          input.alias,
+          makeGuard(call.caller.principal),
+        );
 
-        return {};
+        return refused ?? {};
       },
     },
   };

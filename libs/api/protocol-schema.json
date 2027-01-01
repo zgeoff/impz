@@ -23264,6 +23264,7 @@
             "enum": [
               "imp",
               "image",
+              "image alias",
               "checkpoint",
               "session",
               "service",
@@ -23310,6 +23311,7 @@
             "enum": [
               "imp",
               "image",
+              "image alias",
               "checkpoint",
               "session",
               "service",

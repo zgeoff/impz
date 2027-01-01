@@ -1,5 +1,6 @@
 import * as z from 'zod';
-import { ImageError } from '../image-error';
+import { buildRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
 import { formatFamiliarRepository, parseImageReference } from './parse-image-reference';
 
 export const PIN_INSPECT_FORMAT =
@@ -55,18 +56,19 @@ export function normalizePlatform(os: string, architecture: string): string {
   return platform;
 }
 
-export function requireImagePlatform(
+export function checkImagePlatform(
   subject: string,
   inspect: Readonly<PinInspect>,
   platform: string,
-): void {
+): Refused | null {
   const imagePlatform = formatPlatform(inspect.Os, inspect.Architecture);
 
-  if (imagePlatform !== platform) {
-    throw new ImageError('BAD_REQUEST', {
-      message: `${subject} is for ${imagePlatform}, and the builder builds for ${platform}`,
-    });
-  }
+  return imagePlatform === platform
+    ? null
+    : buildRefused(
+        'BAD_REQUEST',
+        `${subject} is for ${imagePlatform}, and the builder builds for ${platform}`,
+      );
 }
 
 export function pickRepoDigest(ref: string, repoDigests: readonly string[]): string | null {

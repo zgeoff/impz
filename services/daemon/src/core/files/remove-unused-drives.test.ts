@@ -66,7 +66,9 @@ test('it keeps every imp through an agent upgrade, and asleep on the kept drive'
   const breaking = createReadyImp(ctx.client, { name: 'broken' });
 
   const broken = await waitForOutcome(breaking, 10_000);
-  const image = await ctx.images.resolveImage('ubuntu');
+  const image = await ctx.images.readImage('ubuntu');
+
+  invariant(image, 'The test made the image.');
 
   await createImp(
     ctx.db,

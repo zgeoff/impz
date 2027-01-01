@@ -1000,9 +1000,6 @@ export async function startTestImpd(
     get images() {
       return current.impd.images;
     },
-    get builders() {
-      return current.impd.builders;
-    },
     get broker() {
       return current.impd.broker;
     },

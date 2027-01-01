@@ -8,9 +8,9 @@ import type { ImpDatabase } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { toApiImage } from '../services/images/to-api-image';
 import type { Images } from '../services/images/types';
+import { checkHostManager } from './check-host-manager';
 import type { TemplateDeps } from './create-parts';
 import type { ImageRecord } from './images/image-record';
-import { requireHostManager } from './require-host-manager';
 import type { ImpdImages } from './types';
 
 interface TurnOptions {
@@ -31,7 +31,7 @@ interface TemplateSources {
   readonly begin: TemplateDeps<ImageRecord>['begin'];
   readonly runOperation: TemplateDeps<ImageRecord>['runOperation'];
   readonly templateImages: ImpdImages['templateImages'];
-  readonly images: Pick<Images, 'requireNewName' | 'listImageAliases'>;
+  readonly images: Pick<Images, 'checkNewName' | 'listImageAliases'>;
   readonly now: () => number;
 }
 
@@ -41,8 +41,8 @@ export function wireTemplateDeps(sources: Readonly<TemplateSources>): TemplateDe
   return {
     begin: sources.begin,
     runOperation: sources.runOperation,
-    requirePublisher: (principal) => requireHostManager(sources.db, principal, sources.now()),
-    requireNewName: (name) => sources.images.requireNewName(name, 'imp'),
+    checkPublisher: (principal) => checkHostManager(sources.db, principal, sources.now()),
+    checkNewName: (name) => sources.images.checkNewName(name, 'imp'),
     withSource: (call, signal, work) => {
       const principal = call.caller.principal;
 
@@ -74,7 +74,7 @@ export function wireTemplateDeps(sources: Readonly<TemplateSources>): TemplateDe
 
       return images.publishImage(files, {
         ...image,
-        check: (queries) => requireHostManager(queries, publisher, sources.now()),
+        check: (queries) => checkHostManager(queries, publisher, sources.now()),
       });
     },
     dropFiles: images.dropFiles,

@@ -1,25 +1,24 @@
 import { ERROR_STATUS_MAP } from '@impz/api';
+import { toRefusalError } from '../api/to-refusal-error';
 import type { Principal } from '../api/types';
 import type { Config } from '../config';
 import type { DiskBudget } from '../core/files/disk-budget';
 import { isRefused } from '../core/tables/refused';
-import type { Refused } from '../core/tables/refused';
 import type { ImpQueries } from '../platform/db/open-database';
-import { ImpdError } from '../platform/errors/impd-error';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import { buildUploadsDir } from '../vm/storage/build-imp-paths';
 import { buildImageRules } from './build-image-rules';
 import { buildImpdLog } from './build-impd-log';
+import { checkHostManager } from './check-host-manager';
 import { createImageHelpers } from './create-image-helpers';
 import type { ImageHelperDeps } from './create-image-helpers';
 import { createImageOpStreamer } from './create-image-op-streamer';
 import type { ImageBuildDeps } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
-import { requireHostManager } from './require-host-manager';
 import { tryBuildWork } from './try-build-work';
 
-interface BuildHost extends Pick<ImageHelperDeps, 'db' | 'images' | 'readBuilders'> {
+interface BuildHost extends Pick<ImageHelperDeps, 'db' | 'images'> {
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
   readonly audit: Pick<ApiAudit, 'record'>;
 }
@@ -34,12 +33,10 @@ export function createImageBuildDeps(
   host: Readonly<BuildHost>,
 ): ImageBuildDeps {
   const now = boundaries.clock.now;
-
-  const requireManager = (by: Principal, queries: ImpQueries) =>
-    requireHostManager(queries, by, now());
+  const checkManager = (by: Principal, queries: ImpQueries) => checkHostManager(queries, by, now());
 
   return {
-    images: createImageHelpers({ ...host, requireHostManager: requireManager, now }),
+    images: createImageHelpers({ ...host, checkHostManager: checkManager, now }),
     rules: buildImageRules(),
     withRoom: (bytes, work) => tryBuildWork(() => host.diskBudget.withRoom(bytes, work)),
     settings: {
@@ -47,14 +44,9 @@ export function createImageBuildDeps(
       maxContextBytes: config.buildContextMaxBytes,
     },
     streamBuild: createImageOpStreamer(boundaries),
-    checkHost: (caller) =>
-      tryBuildWork(async () => {
-        await requireManager(caller.principal, host.db);
-
-        return null;
-      }),
+    checkHost: (caller) => checkManager(caller.principal, host.db),
     recordBuild: (build, failure) => {
-      const error = isRefused(failure) ? toImpdError(failure) : failure;
+      const error = isRefused(failure) ? toRefusalError(failure) : failure;
 
       host.audit.record(
         {
@@ -78,8 +70,4 @@ export function createImageBuildDeps(
       ((fire, durationMs) => startRealTimer(fire, durationMs, { isUnref: true })),
     log: buildImpdLog('image'),
   };
-}
-
-function toImpdError(refused: Refused): ImpdError {
-  return new ImpdError(refused.code, { message: refused.message, data: refused.data });
 }

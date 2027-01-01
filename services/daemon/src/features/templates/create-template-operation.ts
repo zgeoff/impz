@@ -119,7 +119,11 @@ export function createTemplateOperation(newID: () => string) {
 
         state.ended = published;
 
-        return published.status === 'rejected' ? toStepFailure(published.reason) : null;
+        if (published.status === 'rejected') {
+          return toStepFailure(published.reason);
+        }
+
+        return isRefused(published.value) ? toStepFailure(published.value) : null;
       },
     });
 
@@ -165,6 +169,6 @@ function toStepFailure(error: unknown): StepFailure {
 
   return {
     code: Object.hasOwn(ERROR_STATUS_MAP, code) ? code : 'step_failed',
-    why: getErrorMessage(error),
+    why: isRefused(error) ? error.message : getErrorMessage(error),
   };
 }

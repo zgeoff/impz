@@ -8,27 +8,21 @@ import { checkImageAdd } from '../services/access/principal/check-image-add';
 import { checkImagePin } from '../services/access/principal/check-image-pin';
 import { createImageAdds } from '../services/images/adds/create-image-adds';
 import type { ImageAdds } from '../services/images/adds/create-image-adds';
+import { makeEnsureBuilderImage } from '../services/images/adds/make-ensure-builder-image';
+import type { EnsureBuilderImage } from '../services/images/adds/make-ensure-builder-image';
 import { createImages } from '../services/images/create-images';
 import { createImageWriter } from '../services/images/rootfs/create-image-writer';
 import type { ImageWriter, ImageWriterDeps } from '../services/images/rootfs/create-image-writer';
-import type { Builders, ImageHolds, Images } from '../services/images/types';
+import type { Builders, Images } from '../services/images/types';
 import { buildImageTarsDir } from '../vm/storage/build-imp-paths';
 import type { StorageBackend } from '../vm/storage/storage-backend';
-import { buildImageHoldDeps } from './build-image-hold-deps';
-import type { SavedImageFiles } from './build-image-hold-deps';
+import { buildFilesMissingError } from './build-files-missing-error';
 import { buildImageStorage } from './build-image-storage';
 import { buildImpdLog } from './build-impd-log';
-import { makeImageCall } from './make-image-call';
-import { requireAnswer } from './require-answer';
 
-export type { ImageHolds } from '../services/images/types';
-
-// Each call that refuses throws impd's own error, which the older code of impd reads.
 export interface ImageService
-  extends Omit<Images, 'openImageHolds'>, ImageAdds, Pick<ImageWriter, 'writeGuestImage'> {
-  readonly openImageHolds: <Holder extends string>(
-    saved: Readonly<SavedImageFiles<Holder>>,
-  ) => ImageHolds<Holder>;
+  extends Images, ImageAdds, Pick<ImageWriter, 'writeGuestImage'>, Builders {
+  readonly ensureBuilderImage: EnsureBuilderImage;
 }
 
 export interface ImageServiceDeps {
@@ -43,7 +37,10 @@ export interface ImageServiceDeps {
 
   readonly diskBudget: Pick<DiskBudget, 'withGrowingRoom'>;
 
-  readonly readBuilders: () => Builders | null;
+  // a builder boots from an image, so the builders are made from the images
+  readonly createBuilders: (
+    images: Pick<Images, 'resolveImage'> & Pick<ImageService, 'ensureBuilderImage'>,
+  ) => Builders;
 
   readonly builderImagePullMs?: number | undefined;
 
@@ -72,52 +69,41 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
     log: buildImpdLog('image'),
   };
 
-  const images = createImages({
-    ...shared,
-    requirePin: (live, image) => requireAnswer(checkImagePin(live, image)).refPrefix,
-  });
+  const images = createImages({ ...shared, checkPin: checkImagePin, buildFilesMissingError });
 
   const writer = createImageWriter({
     ...shared,
     tarsDir: buildImageTarsDir(deps.config.dataDir),
   });
 
-  const adds = createImageAdds(
-    {
-      ...shared,
-      requireNewName: images.requireNewName,
-      probeImageFiles: images.probeImageFiles,
-      requireAdd: (live, image) => {
-        requireAnswer(checkImageAdd(live, image));
-      },
-    },
-    writer,
-  );
+  const ensureBuilderImage = makeEnsureBuilderImage({
+    ...shared,
+    probeImageFiles: images.probeImageFiles,
+    createBuilderImage: writer.createBuilderImage,
+  });
+
+  const builders = deps.createBuilders({ resolveImage: images.resolveImage, ensureBuilderImage });
+
+  const adds = createImageAdds({
+    ...shared,
+    checkNewName: images.checkNewName,
+    checkAdd: checkImageAdd,
+    builders,
+    writeGuestImage: writer.writeGuestImage,
+  });
 
   return {
     ...images,
-    requireNewName: makeImageCall(images.requireNewName),
-    removeImage: makeImageCall(images.removeImage),
-    resolveImage: makeImageCall(images.resolveImage),
-    resolveCallerImage: makeImageCall(images.resolveCallerImage),
-    updateImageAlias: makeImageCall(images.updateImageAlias),
-    removeImageAlias: makeImageCall(images.removeImageAlias),
-    updateImagePin: makeImageCall(images.updateImagePin),
-    requireImageFiles: makeImageCall(images.requireImageFiles),
-    openImageHolds: (saved) => {
-      const holds = images.openImageHolds(buildImageHoldDeps(deps.db, saved));
-
-      return { ...holds, publishImage: makeImageCall(holds.publishImage) };
-    },
-    addImage: makeImageCall(async (...args) => {
+    addImage: async (...args) => {
       try {
         return await adds.addImage(...args);
       } finally {
         await images.runImageEviction();
       }
-    }),
-    addDefaultImage: makeImageCall(adds.addDefaultImage),
-    ensureBuilderImage: makeImageCall(adds.ensureBuilderImage),
-    writeGuestImage: makeImageCall(writer.writeGuestImage),
+    },
+    addDefaultImage: adds.addDefaultImage,
+    ensureBuilderImage,
+    writeGuestImage: writer.writeGuestImage,
+    withBuilder: builders.withBuilder,
   };
 }

@@ -1,4 +1,4 @@
-import type { ImageCalls } from '../../impd/create-parts';
+import type { ImageCalls } from '../../impd/create-image-parts';
 
 // What the image calls need, for an impd on which no test makes one.
 export function buildStubImageCalls(): ImageCalls {

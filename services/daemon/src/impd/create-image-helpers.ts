@@ -1,9 +1,9 @@
 import type { Principal } from '../api/types';
+import { isRefused } from '../core/tables/refused';
+import type { Refused } from '../core/tables/refused';
 import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
-import { ImpdError } from '../platform/errors/impd-error';
 import { GUEST_BUILD_TAG } from '../services/images/constants';
 import { toApiImage } from '../services/images/to-api-image';
-import type { Builders } from '../services/images/types';
 import type { ImageService } from './create-image-service';
 import type { ImageBuildDeps } from './create-parts';
 import { toBuildRefusal } from './to-build-refusal';
@@ -14,12 +14,9 @@ export interface ImageHelperDeps {
   readonly db: ImpDatabase;
   readonly images: Pick<
     ImageService,
-    'requireNewName' | 'listImageAliases' | 'runImageEviction' | 'writeGuestImage'
+    'checkNewName' | 'listImageAliases' | 'runImageEviction' | 'withBuilder' | 'writeGuestImage'
   >;
-
-  // null until the helpers of an impd that ended are gone
-  readonly readBuilders: () => Builders | null;
-  readonly requireHostManager: (by: Principal, queries: ImpQueries) => Promise<void>;
+  readonly checkHostManager: (by: Principal, queries: ImpQueries) => Promise<Refused | null>;
   readonly now: () => number;
 }
 
@@ -29,24 +26,16 @@ export function createImageHelpers(deps: Readonly<ImageHelperDeps>): ImageBuildD
 
   return {
     buildTag: GUEST_BUILD_TAG,
-    checkImage: (image) =>
-      tryBuildWork(async () => {
-        await deps.requireHostManager(image.by, deps.db);
-        await images.requireNewName(image.name, 'oci');
+    checkImage: async (image) => {
+      const denied = await deps.checkHostManager(image.by, deps.db);
 
-        return null;
-      }),
+      return denied ?? images.checkNewName(image.name, 'oci');
+    },
     withHelper: async (request, work) => {
       const { by, ...helper } = request;
 
       try {
-        const builders = deps.readBuilders();
-
-        if (builders === null) {
-          throw new ImpdError('SERVICE_UNAVAILABLE', { message: 'impd is starting; try again' });
-        }
-
-        return await builders.withBuilder(helper, (exec, name) =>
+        return await images.withBuilder(helper, (exec, name) =>
           work({
             name,
             exec,
@@ -59,13 +48,21 @@ export function createImageHelpers(deps: Readonly<ImageHelperDeps>): ImageBuildD
                     ref: image.ref,
                     manifestDigest: null,
                     check: async (queries) => {
-                      await deps.requireHostManager(image.by, queries);
+                      const denied = await deps.checkHostManager(image.by, queries);
 
-                      signal.throwIfAborted();
+                      if (denied === null) {
+                        signal.throwIfAborted();
+                      }
+
+                      return denied;
                     },
                   },
                   signal,
                 );
+
+                if (isRefused(written)) {
+                  return written;
+                }
 
                 const aliases = await images.listImageAliases([written.name]);
 

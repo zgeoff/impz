@@ -34,8 +34,6 @@ import { createAccess } from '../services/access/create-access';
 import { createAccessProcedures } from '../services/access/create-access-procedures';
 import { readValue } from '../services/host-identity/read-value';
 import type { HostIdentity } from '../services/host-identity/read-value';
-import { createImagesPart } from '../services/images/create-images-part';
-import type { ImagesPartDeps } from '../services/images/create-images-part';
 import { createNetworkPolicyPart } from '../services/network-policy/create-network-policy-part';
 import { createPreparedSessions } from '../services/programs/create-prepared-sessions';
 import { createPrograms } from '../services/programs/create-programs';
@@ -57,7 +55,7 @@ import { createGuestParts } from './create-guest-parts';
 import type { GuestParts } from './create-guest-parts';
 import { createHostWork } from './create-host-work';
 import { createImageBuildDeps } from './create-image-build-deps';
-import { createImageCalls } from './create-image-calls';
+import { createImageParts } from './create-image-parts';
 import { createMoveClaims } from './create-move-claims';
 import { createMoveFileHolds } from './create-move-file-holds';
 import { createSshDeps } from './create-ssh-deps';
@@ -108,8 +106,6 @@ export type HostUpkeepDeps = Parameters<typeof createHostUpkeep>[0];
 
 export type ImageBuildDeps = Parameters<typeof createImageBuilds>[0];
 
-export type ImageCalls = Omit<ImagesPartDeps, 'requireLive'>;
-
 export type ImpsAPIDeps = Parameters<typeof createImpsAPI>[0];
 
 export type McpDeps = Parameters<typeof createMcp>[0];
@@ -142,13 +138,9 @@ export function createParts(
   const audit = access.audit;
   const storage = sources.storage;
   const saved = sources.saved;
-  const images = sources.images.images;
   const firewall = sources.firewall;
   const secrets = firewall.secrets;
   const grantCopies = createGrantCopies(tables, secrets);
-
-  const requireLive: ImagesPartDeps['requireLive'] = (principal, queries = db) =>
-    requireLiveCredential(queries, principal, now());
 
   const partCore: PartCore = {
     ...tables,
@@ -233,6 +225,18 @@ export function createParts(
     moveFileHolds: createMoveFileHolds(tables),
   };
 
+  const { imagesPart, templateImages, ...madeImages } = createImageParts(config, deps, {
+    governed: core,
+    tables,
+    saved,
+    diskBudget: storage.diskBudget,
+    testRegistry: firewall.testRegistry,
+    stopping: sources.stopping,
+    audit,
+  });
+
+  const images = madeImages.images;
+
   // Telemetry reads every part when it exports, and the API answers for every part, so both calls
   // reach what is made after them.
   const guestParts =
@@ -300,7 +304,7 @@ export function createParts(
       guestArch: config.guestArch,
       transactions: tables.transactions,
       files: saved.files,
-      images: sources.images.imagePublishing,
+      images: madeImages.imagePublishing,
       secretTables: tables.secretTables,
       accessTables: tables.accessTables,
       tokens: access.tokens,
@@ -345,17 +349,12 @@ export function createParts(
   const createEveryPart = (made: GuestParts): readonly Registered[] => {
     const others: readonly Registered[] = [
       ...rights,
-      {
-        ...sources.images.imagesPart,
-        ...createImagesPart({ ...createImageCalls(deps, { images, audit }), requireLive }),
-        checkFit: fitChecks.images,
-      },
+      { ...imagesPart, checkFit: fitChecks.images },
       {
         ...createImageBuilds(
           createImageBuildDeps(config, deps, {
             db,
             images,
-            readBuilders: sources.images.readBuilders,
             diskBudget: storage.diskBudget,
             audit,
           }),
@@ -403,7 +402,7 @@ export function createParts(
                   backup: config.backup,
                   runCommand: deps.runCommand,
                 },
-          requireLive,
+          requireLive: (principal) => requireLiveCredential(db, principal, now()),
           begin: core.beginner.begin,
           runOperation: hostWork.runBackupOperation,
         }),
@@ -424,7 +423,7 @@ export function createParts(
               work,
               steps,
             ),
-          templateImages: sources.images.templateImages,
+          templateImages,
           images,
           now,
         }),
@@ -523,6 +522,7 @@ export function createParts(
     apiParts,
     api,
     views,
+    ...madeImages,
     wakeProxy,
     copyWork,
     backupWork,

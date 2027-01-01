@@ -29,7 +29,6 @@ import { createImpdDisk } from './create-impd-disk';
 import { createImpdFiles } from './create-impd-files';
 import { createImpdFirewall } from './create-impd-firewall';
 import { createImpdHost } from './create-impd-host';
-import { createImpdImages } from './create-impd-images';
 import { createImpdLifecycle } from './create-impd-lifecycle';
 import { createImpdStorage } from './create-impd-storage';
 import { createParts, startOtlpExport } from './create-parts';
@@ -50,7 +49,6 @@ import { startImpdListeners } from './start-impd-listeners';
 import { startLongWork } from './start-long-work';
 import { TABLES_ONLY_OWNERS } from './tables-only-owners';
 import { wireCore } from './wire-core';
-import { wireImageBuilders } from './wire-image-builders';
 
 export function createImpd(
   config: Config,
@@ -223,13 +221,6 @@ async function startImpdParts(
     runRetention: core.runRetention,
   });
 
-  const images = createImpdImages(config, deps, {
-    tables,
-    saved: savedFiles,
-    diskBudget: stored.diskBudget,
-    writeImageTree: core.writeImageTree,
-  });
-
   const firewall = await createImpdFirewall(
     config,
     deps,
@@ -250,7 +241,6 @@ async function startImpdParts(
     core,
     storage: stored,
     saved: savedFiles,
-    images,
     firewall,
     access,
     peers,
@@ -332,17 +322,7 @@ async function startImpdParts(
 
   await core.reconcilers.withSeals(() => savedFiles.recoverCaptures(core.operations.recover));
 
-  const builders = wireImageBuilders(config, deps, {
-    governed: core,
-    images: images.images,
-    testRegistry: firewall.testRegistry,
-    stopping: lifecycle.stopping,
-    openClaims: tables.openClaims,
-  });
-
   await matchImpdImps(lifecycle, core);
-
-  images.setBuilders(builders);
 
   // stale templates go first, so the drive sweep can remove their drives
 
@@ -391,7 +371,7 @@ async function startImpdParts(
 
     // a pass runs FIEMAP over every file on XFS, so it runs rarely
     { name: 'disk-usage', everyMs: 300_000, run: stored.diskUsage.runPass },
-    ...images.imageLoops,
+    ...made.imageLoops,
   ]);
 
   stored.diskUsage.requestRefresh();
@@ -402,7 +382,7 @@ async function startImpdParts(
   await core.reconcilers.start();
 
   const ready = (async () => {
-    await setupDefaultImage(config, images.images);
+    await setupDefaultImage(config, made.images);
 
     state.ready = true;
   })();
@@ -411,7 +391,6 @@ async function startImpdParts(
 
   return {
     ...stored,
-    ...images,
     ...savedFiles,
     ...access,
     ...made,
@@ -433,7 +412,6 @@ async function startImpdParts(
     egress,
     networks: firewall.networks,
     policies: firewall.policies,
-    builders,
     peers,
     idle,
     readTailscale,

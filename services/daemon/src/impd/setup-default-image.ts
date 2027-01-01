@@ -8,7 +8,13 @@ export async function setupDefaultImage(
   images: Readonly<ImpdImages['images']>,
 ): Promise<void> {
   try {
-    await images.addDefaultImage();
+    const refused = await images.addDefaultImage();
+
+    if (refused !== null) {
+      logFailure(refused.message);
+
+      return;
+    }
 
     if (!(await probeDefaultImageName(config, images))) {
       getImpdLogger('image').warning(
@@ -17,10 +23,12 @@ export async function setupDefaultImage(
       );
     }
   } catch (error) {
-    getImpdLogger('image').error('could not add the default image: {error}', {
-      error: getErrorMessage(error),
-    });
+    logFailure(getErrorMessage(error));
   }
+}
+
+function logFailure(error: string): void {
+  getImpdLogger('image').error('could not add the default image: {error}', { error });
 }
 
 // findDefaultImage reads without bumping an image's last use, and falls back to ubuntu, so the

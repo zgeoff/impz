@@ -11,9 +11,10 @@ import { startRealTimer } from '../platform/process/start-real-timer';
 import type { StartTimer } from '../platform/process/start-timer';
 import { createBuilders } from '../services/images/builders/create-builders';
 import type { BuildersDeps } from '../services/images/builders/create-builders';
-import type { Builders, NewBuilder } from '../services/images/types';
+import type { BuilderInput, Builders } from '../services/images/types';
 import { AgentWaitError } from '../vm/agent-client/agent-wait-error';
 import { buildImpdLog } from './build-impd-log';
+import { requireAnswer } from './require-answer';
 
 export interface ImageBuildersDeps extends Omit<
   BuildersDeps,
@@ -21,9 +22,7 @@ export interface ImageBuildersDeps extends Omit<
 > {
   readonly db: ImpDatabase;
   readonly creates: {
-    readonly runCreate: (
-      request: RunCreateRequest<Awaited<ReturnType<NewBuilder['readInput']>>>,
-    ) => Promise<unknown>;
+    readonly runCreate: (request: RunCreateRequest<BuilderInput>) => Promise<unknown>;
   };
   readonly startTimer?: StartTimer;
   readonly clock?: BuildersDeps['clock'];
@@ -42,7 +41,11 @@ export function createImageBuilders(deps: ImageBuildersDeps): Builders {
         params: toCreateParams({ name: builder.name, image: builder.image }),
         principal: null,
         signal: builder.signal,
-        readInput: builder.readInput,
+        readInput: async () => {
+          const input = await builder.readInput();
+
+          return requireAnswer(input);
+        },
       }),
     probeStaleClaim: (id, token, error) => probeStaleClaim(deps.db, id, token, error),
     isExecWaitError: (error) => error instanceof AgentWaitError,

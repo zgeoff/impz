@@ -1357,6 +1357,7 @@ export const callerContract = {
       publicParts.images.procedures.images.add.output,
       {
         AGENT_OUTDATED: IMP_ERRORS.AGENT_OUTDATED,
+        BAD_REQUEST: IMP_ERRORS.BAD_REQUEST,
         CHECKPOINT_BUDGET_EXCEEDED: IMP_ERRORS.CHECKPOINT_BUDGET_EXCEEDED,
         CONFLICT: IMP_ERRORS.CONFLICT,
         DISK_FULL: IMP_ERRORS.DISK_FULL,
@@ -1378,6 +1379,7 @@ export const callerContract = {
       publicParts.images.procedures.images.addStream.output,
       {
         AGENT_OUTDATED: IMP_ERRORS.AGENT_OUTDATED,
+        BAD_REQUEST: IMP_ERRORS.BAD_REQUEST,
         CHECKPOINT_BUDGET_EXCEEDED: IMP_ERRORS.CHECKPOINT_BUDGET_EXCEEDED,
         CONFLICT: IMP_ERRORS.CONFLICT,
         DISK_FULL: IMP_ERRORS.DISK_FULL,
@@ -1462,6 +1464,7 @@ export const callerContract = {
       publicParts.images.procedures.images.alias.output,
       {
         AGENT_OUTDATED: IMP_ERRORS.AGENT_OUTDATED,
+        BAD_REQUEST: IMP_ERRORS.BAD_REQUEST,
         CHECKPOINT_BUDGET_EXCEEDED: IMP_ERRORS.CHECKPOINT_BUDGET_EXCEEDED,
         CONFLICT: IMP_ERRORS.CONFLICT,
         DISK_FULL: IMP_ERRORS.DISK_FULL,

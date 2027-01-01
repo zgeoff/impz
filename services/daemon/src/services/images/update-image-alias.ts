@@ -1,4 +1,6 @@
 import type { LiveGuard } from '../../api/types';
+import { isRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
 import { buildImageConflict } from './build-image-conflict';
 import type { ImageRecord, ImageStorage } from './types';
 
@@ -10,14 +12,18 @@ export function updateImageAlias(
   alias: string,
   imageName: string,
   write: Readonly<{ create?: boolean; guard?: LiveGuard }>,
-): Promise<ImageRecord | undefined> {
+): Promise<ImageRecord | Refused | undefined> {
   return storage.transact(async (store) => {
-    await write.guard?.(store.queries);
+    const live = await write.guard?.(store.queries);
+
+    if (isRefused(live)) {
+      return live;
+    }
 
     const exists = await store.probeImageAlias(alias);
 
     if (write.create === true && exists) {
-      throw buildImageConflict(alias, `alias ${alias} exists; it was not moved`);
+      return buildImageConflict(alias, `alias ${alias} exists; it was not moved`);
     }
 
     const named = await store.readImageByName(imageName);

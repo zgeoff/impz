@@ -1121,7 +1121,8 @@ test('it refuses a docker image add over the name of a template', async () => {
 
   const adding = ctx.impd.images.addImage('ubuntu:24.04', 'tools');
 
-  await expect(adding).rejects.toMatchObject({
+  await expect(adding).resolves.toMatchObject({
+    kind: 'refused',
     code: 'CONFLICT',
     message: 'image tools is a template; make it again from an imp, or pick another name',
   });
@@ -1178,7 +1179,8 @@ test('it refuses to remove a template an imp uses', async () => {
 
   const removing = ctx.impd.images.removeImage('tools');
 
-  await expect(removing).rejects.toMatchObject({
+  await expect(removing).resolves.toMatchObject({
+    kind: 'refused',
     code: 'CONFLICT',
     message: 'image tools is used by 1 imp(s)',
   });

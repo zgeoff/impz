@@ -1,11 +1,13 @@
 import invariant from 'tiny-invariant';
 import type { LiveGuard } from '../../api/types';
-import type { ImageRecord, ImageStorage, ImageWrites, RequireImagePin } from './types';
+import { isRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
+import type { CheckImagePin, ImageRecord, ImageStorage, ImageWrites } from './types';
 
 interface PinWrite {
   readonly isPinned: boolean;
   readonly subject: string;
-  readonly caller?: { readonly guard: LiveGuard; readonly requirePin: RequireImagePin };
+  readonly caller?: { readonly guard: LiveGuard; readonly checkPin: CheckImagePin };
 }
 
 export async function updateImagePin(
@@ -13,19 +15,30 @@ export async function updateImagePin(
   name: string,
   pin: Readonly<PinWrite>,
   refPrefix: string | null = null,
-): Promise<ImageRecord | undefined> {
+): Promise<ImageRecord | Refused | undefined> {
   const updated = await storage.transact(async (store) => {
     const live = await pin.caller?.guard(store.queries);
+
+    if (isRefused(live)) {
+      return live;
+    }
+
     const image = await store.readImageByName(name);
 
     if (image === undefined) {
       return null;
     }
 
-    const currentPrefix =
+    const allowed =
       pin.caller === undefined || live === undefined
-        ? refPrefix
-        : pin.caller.requirePin(live, image);
+        ? { refPrefix }
+        : pin.caller.checkPin(live, image);
+
+    if (isRefused(allowed)) {
+      return allowed;
+    }
+
+    const currentPrefix = allowed.refPrefix;
 
     if (currentPrefix !== null && !image.ref.startsWith(currentPrefix)) {
       return null;

@@ -10,7 +10,6 @@ import type { ImpActivity } from '../core/types';
 import { toJsonValue } from '../platform/db/to-json-value';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
-import { writeTarRootfs } from '../services/images/rootfs/write-tar-rootfs';
 import { createFirecrackerBackend } from '../vm/backends/firecracker/create-firecracker-backend';
 import { createUsageStarts } from '../vm/host/create-usage-starts';
 import { createVmRuntime } from '../vm/runtime/create-vm-runtime';
@@ -31,8 +30,9 @@ import {
 import { readImageArtifact } from './images/create-image';
 import { writeImageUse } from './images/write-image-use';
 import type { ImpdDeps } from './impd-deps';
-import { makeImageCall } from './make-image-call';
+import { makeImageTreeWriter } from './make-image-tree-writer';
 import { readImpdErrorCode } from './read-impd-error-code';
+import { requireAnswer } from './require-answer';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
 import type { ImpdTables } from './types';
 import { wireBootTemplates } from './wire-boot-templates';
@@ -131,20 +131,13 @@ export function wireCore(config: Config, deps: Readonly<ImpdDeps>, sources: Read
     getPoolChargeMib,
   });
 
-  const writeImageTree: CoreDrivers['writeImageTree'] = makeImageCall(
-    (tarPath, directory, ociConfig) =>
-      writeTarRootfs(
-        tarPath,
-        directory,
-        { maxBytes: config.build.imageMaxBytes, maxFiles: config.build.imageMaxFiles },
-        {
-          run: deps.runCommand,
-          spawn: deps.spawn,
-          startTimer: startRealTimer,
-          config: ociConfig,
-        },
-      ),
-  );
+  const writeTree = makeImageTreeWriter(config, deps);
+
+  const writeImageTree: CoreDrivers['writeImageTree'] = async (...tree) => {
+    const refused = await writeTree(...tree);
+
+    requireAnswer(refused);
+  };
 
   const core = createCore({
     db: deps.db,
@@ -226,7 +219,6 @@ export function wireCore(config: Config, deps: Readonly<ImpdDeps>, sources: Read
     cleanUpOperation,
     backupOperations,
     readVmInventory: readInventory,
-    writeImageTree,
   };
 }
 

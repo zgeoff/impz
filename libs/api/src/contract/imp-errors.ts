@@ -9,6 +9,7 @@ import { ColdBootsSchema, InvalidResumeDataSchema } from '../schemas/session-out
 const ResourceKindSchema = z.enum([
   'imp',
   'image',
+  'image alias',
   'checkpoint',
   'session',
   'service',

@@ -204,7 +204,7 @@ test('it refuses to set a user attribute whose name has a newline', async () => 
         },
       },
     ),
-  ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  ).resolves.toMatchObject({ code: 'BAD_REQUEST' });
 });
 
 test("it gives a hard link's file the owner and mode that the fix names", async () => {
@@ -258,7 +258,7 @@ test('it refuses to restore a hard link whose name has a newline', async () => {
         },
       },
     ),
-  ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  ).resolves.toMatchObject({ code: 'BAD_REQUEST' });
 });
 
 test('it keeps a symlink, a hard link and a device node', async () => {

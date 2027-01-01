@@ -2,11 +2,13 @@ import { dirname } from 'node:path';
 import { buildExitError } from '@impz/shared/commands/build-exit-error';
 import type { CommandResult, CommandRunner } from '@impz/shared/commands/types';
 import { ignoreRejection } from '@zgeoff/std';
+import { isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
 import type { StartTimer } from '../types';
+import { buildLimitRefusal } from './build-limit-refusal';
 import { createTarHeaderScanner } from './create-tar-header-scanner';
 import { createTarUsageCounter } from './create-tar-usage-counter';
 import type { TarUsageCounter } from './create-tar-usage-counter';
-import { ImageLimitError } from './image-limit-error';
 import { planRootfsOverhead } from './plan-rootfs';
 import type { TarProcess, TarUsage } from './types';
 import { writeImplicitDirectories } from './write-implicit-directories';
@@ -48,12 +50,15 @@ const GROW_STEP_BYTES = 256 * 1024 ** 2;
 
 const TAR_STOPPED = new Error('tar stopped before the export ended');
 
+// unwinds the export once impd has read enough of it; what impd recorded is the answer
+const EXPORT_STOPPED = new Error('impd stopped the export');
+
 // The stream goes to a file and through `tar -t`, which lists each entry as it passes. The
 // listing and the archive's own headers give the limits and the usage that sizes the image, and
 // the file is what mke2fs reads.
 export async function writeStreamedTar(
   options: Readonly<WriteStreamedTarOptions>,
-): Promise<TarUsage> {
+): Promise<TarUsage | Refused> {
   const directory = dirname(options.tarPath);
   const limits = options.limits;
   const grow = options.grow ?? (() => Promise.resolve());
@@ -62,7 +67,7 @@ export async function writeStreamedTar(
   const tar = options.startTar(['tar', '-tvvR', '--numeric-owner', '--quoting-style=c', '-f', '-']);
   const sink = openTarSink(options.tarPath, tar);
   const sent = { bytes: 0 };
-  const listed: { over?: 'bytes' | 'files'; ended?: boolean; unreadable?: Error } = {};
+  const listed: { ended?: boolean; stop?: Refused | Error } = {};
 
   const stopExport = new AbortController();
 
@@ -77,8 +82,6 @@ export async function writeStreamedTar(
       throw failed.write;
     }
   };
-
-  const readMax = (limit: 'bytes' | 'files') => (limit === 'bytes' ? maxBytes : limits.maxFiles);
 
   // tar's listing can arrive only as tar exits, after the end of the archive and before the
   // end of the export.
@@ -101,6 +104,14 @@ export async function writeStreamedTar(
   const scanner = createTarHeaderScanner();
   const counter = createTarUsageCounter(scanner.findEntry);
 
+  // the first reason to stop is the one to report
+  const stopListing = (reason: Refused | Error) => {
+    listed.stop ??= reason;
+
+    tar.kill();
+    stopExport.abort(EXPORT_STOPPED);
+  };
+
   const counting = countListed({
     stdout: tar.stdout,
     counter,
@@ -108,20 +119,7 @@ export async function writeStreamedTar(
     onCounted: (bytes) => {
       seen.bytes = bytes;
     },
-    onOver: (limit) => {
-      listed.over = limit;
-
-      const max = readMax(limit);
-
-      tar.kill();
-      stopExport.abort(new ImageLimitError(limit, max));
-    },
-    onUnreadable: (error) => {
-      listed.unreadable = error;
-
-      tar.kill();
-      stopExport.abort(error);
-    },
+    onStopped: stopListing,
   });
 
   const waitForTar = async () => {
@@ -134,15 +132,9 @@ export async function writeStreamedTar(
 
   ignoreRejection(waitForTar(), 'tar.exited never rejects, and the abort carries a bad exit code');
 
-  const assertWithinLimits = () => {
-    if (listed.unreadable !== undefined) {
-      throw listed.unreadable;
-    }
-
-    const over = listed.over;
-
-    if (over !== undefined) {
-      throw new ImageLimitError(over, readMax(over));
+  const assertListing = () => {
+    if (listed.stop !== undefined) {
+      throw EXPORT_STOPPED;
     }
   };
 
@@ -165,14 +157,20 @@ export async function writeStreamedTar(
         sent.bytes += chunk.byteLength;
 
         if (sent.bytes > maxBytes) {
-          throw new ImageLimitError('bytes', maxBytes);
+          stopListing(buildLimitRefusal('bytes', maxBytes));
         }
 
-        assertWithinLimits();
+        assertListing();
 
         await growHold();
 
-        scanner.add(chunk);
+        const refused = scanner.add(chunk);
+
+        if (refused !== null) {
+          stopListing(refused);
+        }
+
+        assertListing();
 
         await runSinkWrite(async () => {
           // a large write reports its failure on its own promise, and flush still resolves
@@ -200,7 +198,7 @@ export async function writeStreamedTar(
 
     const [exitCode, stderr] = await Promise.all([tar.exited, stderrText, counting]);
 
-    assertWithinLimits();
+    assertListing();
     assertListed({ exitCode, stdout: '', stderr });
 
     await growHold();
@@ -222,7 +220,13 @@ export async function writeStreamedTar(
       throw failed.write;
     }
 
-    assertWithinLimits();
+    if (isRefused(listed.stop)) {
+      return listed.stop;
+    }
+
+    if (listed.stop !== undefined) {
+      throw listed.stop;
+    }
 
     if (isTarStopped) {
       const [exitCode, stderr] = await Promise.all([tar.exited, stderrText]);
@@ -251,8 +255,7 @@ interface CountListedOptions {
   readonly counter: TarUsageCounter;
   readonly limits: Readonly<TreeLimits>;
   readonly onCounted: (bytes: number) => void;
-  readonly onOver: (limit: 'bytes' | 'files') => void;
-  readonly onUnreadable: (error: Error) => void;
+  readonly onStopped: (reason: Refused | Error) => void;
 }
 
 // tar -tvvR prints one line per entry of the archive, and one for its end.
@@ -260,8 +263,7 @@ async function countListed(options: Readonly<CountListedOptions>): Promise<void>
   const counter = options.counter;
   const limits = options.limits;
   const onCounted = options.onCounted;
-  const onOver = options.onOver;
-  const onUnreadable = options.onUnreadable;
+  const onStopped = options.onStopped;
 
   const decoder = new TextDecoder();
 
@@ -274,12 +276,18 @@ async function countListed(options: Readonly<CountListedOptions>): Promise<void>
 
     try {
       for (const line of lines) {
-        counter.add(line);
+        const refused = counter.add(line);
+
+        if (refused !== null) {
+          onStopped(refused);
+
+          return;
+        }
       }
     } catch (error) {
       const failure = error instanceof Error ? error : new Error(String(error));
 
-      onUnreadable(failure);
+      onStopped(failure);
 
       return;
     }
@@ -289,13 +297,13 @@ async function countListed(options: Readonly<CountListedOptions>): Promise<void>
     onCounted(usage.bytes);
 
     if (usage.bytes > limits.maxBytes) {
-      onOver('bytes');
+      onStopped(buildLimitRefusal('bytes', limits.maxBytes));
 
       return;
     }
 
     if (usage.inodes > limits.maxFiles) {
-      onOver('files');
+      onStopped(buildLimitRefusal('files', limits.maxFiles));
 
       return;
     }

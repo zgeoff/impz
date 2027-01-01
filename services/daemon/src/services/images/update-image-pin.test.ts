@@ -3,14 +3,13 @@ import { writeArtifactHold } from '../../core/files/artifacts/write-artifact-hol
 import { buildImageStorage } from '../../impd/build-image-storage';
 import { createImage, readImageByName } from '../../impd/images/create-image';
 import { openStandaloneAccessTables } from '../../impd/open-standalone-access-tables';
-import { requireAnswer } from '../../impd/require-answer';
-import { requireLiveCredential } from '../../impd/require-live-credential';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { buildMockNewImage } from '../../test-utils/services/build-mock-new-image';
 import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/services/build-mock-token-record';
 import { writeTokenRecord } from '../../test-utils/services/write-token-record';
+import { readLiveCredential } from '../access/auth/read-live-credential';
 import { checkImagePin } from '../access/principal/check-image-pin';
 import { updateTokenRecord } from '../access/storage/list-token-records';
 import { updateImagePin } from './update-image-pin';
@@ -26,7 +25,7 @@ test('it pins the same image twice and returns it', async () => {
     subject: 'tester',
   });
 
-  expect(pinned?.isPinned).toBeTrue();
+  expect(pinned).toMatchObject({ isPinned: true });
 });
 
 test.each(['', 'owner\nother'])('it refuses the invalid pin subject %p', async (subject) => {
@@ -74,12 +73,12 @@ test('it refuses a caller whose token row is gone, and leaves the image unpinned
     isPinned: true,
     subject: 'tester',
     caller: {
-      guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
-      requirePin: (live, held) => requireAnswer(checkImagePin(live, held)).refPrefix,
+      guard: (queries = ctx.db) => readLiveCredential(queries, caller, Date.now()),
+      checkPin: checkImagePin,
     },
   });
 
-  await expect(pinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(pinning).resolves.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const image = await readImageByName(ctx.db, 'kept');
 
@@ -102,8 +101,8 @@ test('it reads the caller first in the transaction that writes the pin', async (
     isPinned: true,
     subject: 'tester',
     caller: {
-      guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
-      requirePin: (live, held) => requireAnswer(checkImagePin(live, held)).refPrefix,
+      guard: (queries = ctx.db) => readLiveCredential(queries, caller, Date.now()),
+      checkPin: checkImagePin,
     },
   });
 
@@ -167,19 +166,18 @@ test.each([[null], ['ghcr.io/other/']])(
         isPinned: true,
         subject: 'scoped',
         caller: {
-          guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
-          requirePin: (live, held) => requireAnswer(checkImagePin(live, held)).refPrefix,
+          guard: (queries = ctx.db) => readLiveCredential(queries, caller, Date.now()),
+          checkPin: checkImagePin,
         },
       },
       'ghcr.io/acme/',
     );
 
-    const refused = expect(pinning).rejects.toMatchObject({ code: 'FORBIDDEN' });
-
     release.resolve();
 
     await updating;
-    await refused;
+
+    await expect(pinning).resolves.toMatchObject({ code: 'FORBIDDEN' });
 
     const held = await readImageByName(ctx.db, image.name);
 
@@ -215,7 +213,7 @@ test('it unpins a pinned image and drops every pin holder', async () => {
     subject: 'one',
   });
 
-  expect(unpinned?.isPinned).toBeFalse();
+  expect(unpinned).toMatchObject({ isPinned: false });
 });
 
 test('it keeps a pin that a scoped unpin of a name sharing the artifact does not own', async () => {
@@ -240,7 +238,7 @@ test('it keeps a pin that a scoped unpin of a name sharing the artifact does not
     'ghcr.io/acme/',
   );
 
-  expect(unpinned?.isPinned).toBeTrue();
+  expect(unpinned).toMatchObject({ isPinned: true });
 });
 
 test('it pins an image whose ref starts with the prefix', async () => {
@@ -255,7 +253,7 @@ test('it pins an image whose ref starts with the prefix', async () => {
     'ghcr.io/acme/',
   );
 
-  expect(pinned?.isPinned).toBeTrue();
+  expect(pinned).toMatchObject({ isPinned: true });
 });
 
 test('it leaves an image whose ref does not start with the prefix as it is', async () => {

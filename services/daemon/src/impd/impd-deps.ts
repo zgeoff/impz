@@ -121,7 +121,9 @@ export interface ImpdDeps {
   readonly reach?: Partial<ReachBoundaries>;
   readonly testRegistry?: Partial<TestRegistryBoundaries>;
   readonly imps?: ImpBoundaries;
-  readonly images?: Pick<ImageServiceDeps, 'builderImagePullMs' | 'seedRef'>;
+  readonly images?: Partial<
+    Pick<ImageServiceDeps, 'builderImagePullMs' | 'createBuilders' | 'seedRef'>
+  >;
   readonly moves?: MoveBoundaries;
   readonly agent?: Partial<ExecBackend & BuilderExecBackend>;
   readonly freezer?: {

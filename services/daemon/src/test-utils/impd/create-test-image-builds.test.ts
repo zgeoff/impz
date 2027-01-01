@@ -42,7 +42,7 @@ async function setupTest() {
       storage: { readUsage: () => Promise.resolve({ usedBytes: 0, availableBytes: 1024 ** 4 }) },
       reserveBytes: null,
     }),
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
     clock: { now: () => 5000 },
   });
 

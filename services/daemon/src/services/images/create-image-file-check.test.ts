@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
+import { buildFilesMissingError } from '../../impd/build-files-missing-error';
 import { buildImageStore } from '../../impd/build-image-store';
 import { buildImpdLog } from '../../impd/build-impd-log';
 import { createImage } from '../../impd/images/create-image';
@@ -28,7 +29,12 @@ async function setupTest() {
     dataDir,
     storage,
     store,
-    check: createImageFileCheck({ store, storage, log: buildImpdLog('image') }),
+    check: createImageFileCheck({
+      store,
+      storage,
+      log: buildImpdLog('image'),
+      buildFilesMissingError,
+    }),
   };
 }
 
@@ -91,6 +97,7 @@ test('#runFileCheck leaves out an image that is removed while it reads the files
   const check = createImageFileCheck({
     store: ctx.store,
     log: buildImpdLog('image'),
+    buildFilesMissingError,
     storage: {
       ...ctx.storage,
       readPartState: async (key, part) => {

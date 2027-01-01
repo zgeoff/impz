@@ -1,7 +1,6 @@
-import { ImageError } from './image-error';
 import type { ImageFileCheck, ImageRecord, ImageStore, ImagesDeps } from './types';
 
-interface ImageFileCheckDeps extends Pick<ImagesDeps, 'log'> {
+interface ImageFileCheckDeps extends Pick<ImagesDeps, 'buildFilesMissingError' | 'log'> {
   readonly store: Pick<ImageStore, 'listImages'>;
   readonly storage: Pick<ImagesDeps['storage'], 'readPartState'>;
 }
@@ -21,9 +20,9 @@ export function createImageFileCheck(deps: Readonly<ImageFileCheckDeps>): ImageF
       const hasFiles = await probeImageFiles(image);
 
       if (!hasFiles) {
-        throw new ImageError('FILES_MISSING', {
-          message: `the files of image ${image.name} are missing from this host; make the image again under this name`,
-        });
+        throw deps.buildFilesMissingError(
+          `the files of image ${image.name} are missing from this host; make the image again under this name`,
+        );
       }
     },
     runFileCheck: async () => {

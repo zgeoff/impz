@@ -1,3 +1,5 @@
+import { toRefusalError } from '@impz/daemon/host/api/to-refusal-error';
+import { isRefused } from '@impz/daemon/host/core/refused';
 import type { Impd } from '@impz/daemon/host/impd/create-impd';
 import { buildSeedClaim } from './build-seed-claim';
 import type { RunCreate, SeedImps } from './types';
@@ -25,15 +27,18 @@ export function buildImpsWithResolvedImages<T extends Pick<Impd['views'], 'toApi
         params: {},
         principal: null,
         ...(start === false && { start: 'stopped' }),
-        readInput: async () => ({
-          ...fields,
-          id,
-          image:
+        readInput: async () => {
+          const image =
             typeof input.image === 'object'
               ? input.image
-              : await deps.images.resolveImage(input.image),
-          ...(claim !== undefined && { claim }),
-        }),
+              : await deps.images.resolveImage(input.image);
+
+          if (isRefused(image)) {
+            throw toRefusalError(image);
+          }
+
+          return { ...fields, id, image, ...(claim !== undefined && { claim }) };
+        },
       });
 
       return imps.toApi(imp);

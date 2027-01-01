@@ -1,10 +1,12 @@
-import { withImpSavepoint, withImpTransaction } from '../core/rows/with-imp-transaction';
+import { withImpSavepoint } from '../core/rows/with-imp-transaction';
 import type { JoinedTransaction } from '../core/rows/with-imp-transaction';
 import type { FilesID } from '../core/tables/types';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImageHoldsDeps } from '../services/images/types';
+import { buildFilesMissingError } from './build-files-missing-error';
 import { buildImageWrites } from './build-image-writes';
 import type { ImpdTables } from './types';
+import { withImageTransaction } from './with-image-transaction';
 
 // what the core's tables do in a transaction that is open already
 export interface SavedImageFiles<Holder extends string> extends Pick<
@@ -28,6 +30,7 @@ export function buildImageHoldDeps<Holder extends string>(
 ): ImageHoldsDeps<Holder> {
   return {
     openHolds: saved.openHolds,
+    buildFilesMissingError,
     probeUnpublished: async (holder) => {
       const pending = await db
         .selectFrom('file_holds')
@@ -39,7 +42,7 @@ export function buildImageHoldDeps<Holder extends string>(
       return pending !== undefined;
     },
     transact: (work) =>
-      withImpTransaction(db, (trx, atMs) =>
+      withImageTransaction(db, (trx, atMs) =>
         work(
           {
             ...buildImageWrites(trx),

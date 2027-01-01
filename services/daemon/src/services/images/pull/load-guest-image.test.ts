@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
-import { toSettledResult } from '@zgeoff/std';
 import { buildImpdLog } from '../../../impd/build-impd-log';
 import { loadGuestImage } from './load-guest-image';
 import { PIN_INSPECT_FORMAT } from './pick-repo-digest';
@@ -45,7 +44,7 @@ test('it refuses a ref whose pull in the builder fails as BAD_REQUEST', async ()
       signal: new AbortController().signal,
       log: buildImpdLog('image'),
     }),
-  ).rejects.toMatchObject({
+  ).resolves.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'the pull of busybox:9 in the builder failed: manifest unknown',
   });
@@ -65,7 +64,7 @@ test('it keeps the last 4000 characters of a long pull failure', async () => {
       signal: new AbortController().signal,
       log: buildImpdLog('image'),
     }),
-  ).rejects.toMatchObject({
+  ).resolves.toMatchObject({
     code: 'BAD_REQUEST',
     message: `the pull of busybox:9 in the builder failed: ${'x'.repeat(3994)}denied`,
   });
@@ -89,7 +88,7 @@ test("it refuses a ref the registry denies to the builder's engine", async () =>
       signal: new AbortController().signal,
       log: buildImpdLog('image'),
     }),
-  ).rejects.toMatchObject({
+  ).resolves.toMatchObject({
     code: 'BAD_REQUEST',
     message:
       'the pull of private/x:1 in the builder failed: Error response from daemon: pull access denied for private/x, repository does not exist or may require docker login',
@@ -114,7 +113,7 @@ test("it refuses a ref whose registry the builder's engine cannot reach", async 
       signal: new AbortController().signal,
       log: buildImpdLog('image'),
     }),
-  ).rejects.toMatchObject({
+  ).resolves.toMatchObject({
     code: 'BAD_REQUEST',
     message:
       'the pull of localhost:5320/x:1 in the builder failed: Error response from daemon: Get "https://localhost:5320/v2/": dial tcp 127.0.0.1:5320: connect: connection refused',
@@ -155,7 +154,7 @@ test('it refuses an image the builder pulled for another platform', async () => 
       signal: new AbortController().signal,
       log: buildImpdLog('image'),
     }),
-  ).rejects.toMatchObject({
+  ).resolves.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'busybox:1.37 is for linux/arm64, and the builder builds for linux/amd64',
   });
@@ -222,25 +221,21 @@ test('it refuses as BAD_REQUEST with the third failure a pull that fails to copy
     onPull: () => answers.shift() ?? {},
   });
 
-  const loaded = await toSettledResult(
-    loadGuestImage(builder.exec, {
-      ref: 'busybox:1.37',
-      platform: 'linux/amd64',
-      signal: new AbortController().signal,
-      log: buildImpdLog('image'),
-    }),
-  );
+  const loaded = await loadGuestImage(builder.exec, {
+    ref: 'busybox:1.37',
+    platform: 'linux/amd64',
+    signal: new AbortController().signal,
+    log: buildImpdLog('image'),
+  });
 
   expect({
     loaded,
     pulls: builder.guest.runs.filter((run) => run.argv[1] === 'pull').length,
-  }).toMatchObject({
+  }).toStrictEqual({
     loaded: {
-      status: 'rejected',
-      reason: {
-        code: 'BAD_REQUEST',
-        message: 'the pull of busybox:1.37 in the builder failed: failed to copy: third EOF',
-      },
+      kind: 'refused',
+      code: 'BAD_REQUEST',
+      message: 'the pull of busybox:1.37 in the builder failed: failed to copy: third EOF',
     },
     pulls: 3,
   });
@@ -263,7 +258,7 @@ test('it refuses after one pull a pull that the registry denies in words that na
     log: buildImpdLog('image'),
   });
 
-  await expect(failed).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  await expect(failed).resolves.toMatchObject({ code: 'BAD_REQUEST' });
 
   expect(builder.guest.runs.map((run) => run.argv.join(' '))).toStrictEqual([
     'docker pull --quiet --platform linux/amd64 busybox:1.37',

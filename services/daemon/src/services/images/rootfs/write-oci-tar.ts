@@ -1,4 +1,5 @@
 import type { CommandRunner, StreamedRunner } from '@impz/shared/commands/types';
+import type { Refused } from '../../../core/tables/refused';
 import type { TarUsage } from './types';
 import { writeStreamedTar } from './write-streamed-tar';
 import type { TreeLimits, WriteStreamedTarOptions } from './write-streamed-tar';
@@ -16,7 +17,7 @@ export interface WriteOciTarOptions {
   readonly startTimer: WriteStreamedTarOptions['startTimer'];
 }
 
-export function writeOciTar(options: Readonly<WriteOciTarOptions>): Promise<TarUsage> {
+export function writeOciTar(options: Readonly<WriteOciTarOptions>): Promise<TarUsage | Refused> {
   return writeStreamedTar({
     tarPath: options.tarPath,
     limits: options.limits,
