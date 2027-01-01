@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { waitFor } from '@zgeoff/testing';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import type { EngineRun } from '../types';
 import { runGuestPull } from './run-guest-pull';
@@ -32,30 +33,47 @@ test('it pulls again after a copy failure on a later stderr line, warns once, an
   });
 });
 
-test('it passes the caller’s signal to a retry, and pulls no more once it aborts during that retry', async () => {
+test('it ends a running retry when the caller aborts, and pulls no more', async () => {
   const controller = new AbortController();
 
-  const signals: AbortSignal[] = [];
+  const started: string[] = [];
 
-  const run: EngineRun = (_argv, signal) => {
-    signals.push(signal);
+  // the first pull fails to copy; the retry runs until the signal it was given aborts, as a
+  // guest command that the abort kills
+  const attempts = [
+    () => Promise.resolve({ exitCode: 1, stdout: '', stderr: 'failed to copy: unexpected EOF\n' }),
+    (signal: AbortSignal) =>
+      new Promise<Awaited<ReturnType<EngineRun>>>((resolve) => {
+        signal.addEventListener(
+          'abort',
+          () => {
+            resolve({ exitCode: 1, stdout: '', stderr: 'failed to copy: context canceled\n' });
+          },
+          { once: true },
+        );
+      }),
+  ];
 
-    if (signals.length === 2) {
-      controller.abort();
-    }
+  const run: EngineRun = (argv, signal) => {
+    started.push(argv.join(' '));
 
-    return Promise.resolve({
-      exitCode: 1,
-      stdout: '',
-      stderr: 'failed to copy: context canceled\n',
-    });
+    const attempt =
+      attempts.shift() ?? (() => Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }));
+
+    return attempt(signal);
   };
 
-  const pulled = await runGuestPull(run, ['docker', 'pull', 'a:1'], controller.signal);
+  const pulling = runGuestPull(run, ['docker', 'pull', 'a:1'], controller.signal);
 
-  expect({ pulled, signals }).toStrictEqual({
+  await waitFor(() => {
+    expect(started).toHaveLength(2);
+  });
+
+  controller.abort();
+
+  expect({ pulled: await pulling, started }).toStrictEqual({
     pulled: { exitCode: 1, stdout: '', stderr: 'failed to copy: context canceled\n' },
-    signals: [controller.signal, controller.signal],
+    started: ['docker pull a:1', 'docker pull a:1'],
   });
 });
 
