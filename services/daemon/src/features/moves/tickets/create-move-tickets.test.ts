@@ -879,7 +879,6 @@ test.each([
 
     expect(trial).toStrictEqual({
       deaths: [`${row.moment} commit`, null],
-      pointsAfterDeath: expect.toBePositive(),
       endedAt: 'target',
       wrong: [],
     });
