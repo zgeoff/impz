@@ -7,6 +7,8 @@ export type { StubDockerCliOptions, StubDockerImage } from './imps/create-stub-d
 export { createHeldMove } from './imp-ops/create-held-move';
 export { createMoveHosts, createUbuntuImage } from './imp-ops/create-move-hosts';
 export type { MoveHostsOptions } from './imp-ops/create-move-hosts';
+export { readPeerStep } from '../features/moves/test-utils/read-peer-step';
+export type { PeerStep } from '../features/moves/test-utils/read-peer-step';
 export { buildMockTokenSshKeyRecord } from './identity/build-mock-token-ssh-key-record';
 export { seedOAuthGrant } from '../features/sign-in/test-utils/seed-oauth-grant';
 export { seedUncleanOAuthClient } from './identity/seed-unclean-oauth-client';

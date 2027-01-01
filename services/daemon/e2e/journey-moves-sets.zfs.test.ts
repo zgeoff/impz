@@ -18,7 +18,7 @@ import {
   runShellInImp,
 } from '@impz/e2e-harness/run-imp';
 import { HOST_A, listAllHosts } from '@impz/e2e-harness/send-host-rpc';
-import { getSuitePrefix } from '@impz/e2e-harness/suites';
+import { JOURNEY_TIMEOUT_MS, getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import { waitForExec, writeGuestFile } from '@impz/e2e-harness/wait-for-exec';
 
@@ -372,6 +372,9 @@ test('it finishes a move when impd on the receiver is killed while it fetches th
 });
 
 test('it lists an imp as sending on A while its set moves, and leaves it on A to boot again after impz move --abort', async () => {
+  // the drop wait gives up by then, 5 s before Bun's own timeout, so it reports the phase B is in
+  const reportByMs = performance.now() + JOURNEY_TIMEOUT_MS - 5000;
+
   const ctx = await setupTest();
 
   const name = `${ctx.prefix}abort`;
@@ -421,7 +424,7 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
 
   const moving = Promise.allSettled([ctx.client.moves.send({ name, to: HOST_B })]);
 
-  const received = await waitFor(
+  const targetTicket = await waitFor(
     `B to fetch ${name}`,
     async () => {
       const open = await ctx.clientB.moves.list();
@@ -461,13 +464,15 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
 
   await runChecked([containerCLI, 'unpause', ctx.hosts.hostB.container]);
   await moving;
+  await runImp('start', name, '--human');
+  await waitFor(`${name} to boot on A`, () => assertState(name, 'running'));
 
   // B goes on fetching after the unpause, and hears of the abort only when it asks A to hand the
   // imp over, so its copy can appear after the abort returns and go only when its move ends
-  const dropped = await waitFor(
+  const targetPhase = await waitFor(
     `B to drop ${name}`,
     async () => {
-      const shown = await ctx.clientB.moves.status({ ticket: received });
+      const shown = await ctx.clientB.moves.status({ ticket: targetTicket });
 
       if (shown.isOpen) {
         throw new Error(`the move is ${shown.phase} on B`);
@@ -475,21 +480,18 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
 
       return shown.phase;
     },
-    { timeoutMs: 20_000 },
+    { timeoutMs: Math.max(reportByMs - performance.now(), 0) },
   );
 
   const onTarget = await readImp(name, ctx.hosts.hostB);
-
-  await runImp('start', name, '--human');
-  await waitFor(`${name} to boot on A`, () => assertState(name, 'running'));
 
   expect(during.imps.filter((imp) => imp.host === HOST_A)).toStrictEqual([
     { host: HOST_A, name, move: 'sending' },
   ]);
 
-  expect({ out, dropped, onTarget }).toStrictEqual({
+  expect({ out, targetPhase, onTarget }).toStrictEqual({
     out: `${name}: move aborted; it stays here\n`,
-    dropped: 'dropped',
+    targetPhase: 'dropped',
     onTarget: undefined,
   });
 });

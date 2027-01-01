@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createImpClient } from '@impz/client';
+import type { ImpClient } from '@impz/client';
 import {
   buildImagePaths,
   buildMockNewImage,
@@ -10,7 +11,9 @@ import {
   createMoveHosts,
   createUbuntuImage,
   readCheckpointById,
+  readPeerStep,
 } from '@impz/daemon/test-utils';
+import type { PeerStep } from '@impz/daemon/test-utils';
 import { runArtifactRetention } from '@impz/daemon/test-utils/vm/run-artifact-retention';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -42,6 +45,79 @@ async function setupTest() {
     fetch: sendClientRequest,
   });
 
+  // Two hosts whose target holds the call or read it names until the target gives the move up: it
+  // refuses an abort, or it tells the source that it drops the imp. The source answers the drop
+  // only once the held read has ended, so the drop frees it before it goes on.
+  const startHeldMoveHosts = async (held: PeerStep) => {
+    const reached = Promise.withResolvers<void>();
+    const freed = Promise.withResolvers<void>();
+
+    const hosts = await createMoveHosts(stack, {
+      targetHook: async (request, forward) => {
+        const step = readPeerStep(request);
+
+        if (step === 'drop') {
+          freed.resolve();
+        }
+
+        if (step === held) {
+          reached.resolve();
+
+          await freed.promise;
+        }
+
+        return forward(request);
+      },
+    });
+
+    const rootClient = createImpClient({
+      url: 'http://impd.test',
+      token: TEST_TOKEN,
+      fetch: (request: Request) => hosts.target.impd.api.app.handle(request),
+    });
+
+    // the target's calls, where an abort of a move frees the held step once it settles
+    const targetClient = {
+      imps: rootClient.imps,
+      networks: rootClient.networks,
+      secrets: rootClient.secrets,
+      auth: rootClient.auth,
+      tokens: rootClient.tokens,
+      images: rootClient.images,
+      moves: {
+        list: rootClient.moves.list,
+        status: rootClient.moves.status,
+        abort: async (...args: Parameters<ImpClient['moves']['abort']>) => {
+          try {
+            return await rootClient.moves.abort(...args);
+          } finally {
+            freed.resolve();
+          }
+        },
+      },
+    };
+
+    // Starts the move, and returns once the target holds the step, or fails when the move ends
+    // before it gets there.
+    const startHeldMove = async (name: string) => {
+      const moving = Promise.allSettled([hosts.runMove(name)]);
+
+      await Promise.race([
+        reached.promise,
+        moving.then(([sent]) => {
+          throw new Error(`the move of ${name} ended before the target held ${held}`, {
+            cause: sent,
+          });
+        }),
+      ]);
+
+      // in an object, because an async function that returns a promise waits for it
+      return { moving };
+    };
+
+    return { ...hosts, targetClient, startHeldMove };
+  };
+
   return {
     stack,
     client,
@@ -51,6 +127,7 @@ async function setupTest() {
     vmm: harness.fake,
     impd: harness.impd,
     createTestImage: harness.createTestImage,
+    startHeldMoveHosts,
   };
 }
 
@@ -400,52 +477,25 @@ test('#removeImpIfPresent ends the open move of an imp, then removes the imp', a
 
 test('#removeImpIfPresent waits on a target for a move it can no longer give up, then removes the imp', async () => {
   const ctx = await setupTest();
-
-  const asked = Promise.withResolvers<void>();
-  const refusedAbort = Promise.withResolvers<void>();
-
-  const hosts = await createMoveHosts(ctx.stack, {
-    targetHook: async (request, forward) => {
-      if (new URL(request.url).pathname === '/move/accept') {
-        asked.resolve();
-
-        await refusedAbort.promise;
-      }
-
-      return forward(request);
-    },
-  });
-
-  const target = hosts.target;
-
-  const client = createImpClient({
-    url: 'http://impd.test',
-    token: TEST_TOKEN,
-    fetch: async (request: Request) => {
-      const response = await target.impd.api.app.handle(request);
-
-      if (new URL(request.url).pathname.endsWith('/abort')) {
-        refusedAbort.resolve();
-      }
-
-      return response;
-    },
-  });
+  const hosts = await ctx.startHeldMoveHosts('accept');
 
   await createUbuntuImage(hosts.source);
   await createReadyImp(hosts.source.client, { name: 'e2e-x-dev', image: 'ubuntu' });
 
   await hosts.source.client.imps.stop({ name: 'e2e-x-dev' });
 
-  const moving = hosts.runMove('e2e-x-dev');
+  const started = await hosts.startHeldMove('e2e-x-dev');
 
-  await asked.promise;
-  await removeImpIfPresent(client, 'e2e-x-dev');
+  await removeImpIfPresent(hosts.targetClient, 'e2e-x-dev');
 
-  const [sent, imps, open] = await Promise.all([moving, client.imps.list(), client.moves.list()]);
+  const [[sent], imps, open] = await Promise.all([
+    started.moving,
+    hosts.targetClient.imps.list(),
+    hosts.targetClient.moves.list(),
+  ]);
 
   expect({ sent, imps, open }).toStrictEqual({
-    sent: { ticket: expect.any(String) },
+    sent: { status: 'fulfilled', value: { ticket: expect.any(String) } },
     imps: [],
     open: [],
   });
@@ -453,52 +503,55 @@ test('#removeImpIfPresent waits on a target for a move it can no longer give up,
 
 test('#removeImpIfPresent gives up a move that a target still fetches before it has the imp', async () => {
   const ctx = await setupTest();
-
-  const fetching = Promise.withResolvers<void>();
-  const aborted = Promise.withResolvers<void>();
-
-  const hosts = await createMoveHosts(ctx.stack, {
-    targetHook: async (request, forward) => {
-      if (new URL(request.url).pathname === '/move/set/index') {
-        fetching.resolve();
-
-        await aborted.promise;
-      }
-
-      return forward(request);
-    },
-  });
-
-  const target = hosts.target;
-
-  const client = createImpClient({
-    url: 'http://impd.test',
-    token: TEST_TOKEN,
-    fetch: async (request: Request) => {
-      const response = await target.impd.api.app.handle(request);
-
-      if (new URL(request.url).pathname.endsWith('/abort')) {
-        aborted.resolve();
-      }
-
-      return response;
-    },
-  });
+  const hosts = await ctx.startHeldMoveHosts('index');
 
   await createUbuntuImage(hosts.source);
   await createReadyImp(hosts.source.client, { name: 'e2e-x-dev', image: 'ubuntu' });
 
   await hosts.source.client.imps.stop({ name: 'e2e-x-dev' });
 
-  const moving = Promise.allSettled([hosts.runMove('e2e-x-dev')]);
+  const started = await hosts.startHeldMove('e2e-x-dev');
 
-  await fetching.promise;
-  await removeImpIfPresent(client, 'e2e-x-dev');
+  await removeImpIfPresent(hosts.targetClient, 'e2e-x-dev');
 
-  const [[sent], imps, open] = await Promise.all([moving, client.imps.list(), client.moves.list()]);
+  const [[sent], imps, open] = await Promise.all([
+    started.moving,
+    hosts.targetClient.imps.list(),
+    hosts.targetClient.moves.list(),
+  ]);
 
-  expect({ sent: sent.status, imps, open }).toStrictEqual({
+  expect({ sent: sent?.status, imps, open }).toStrictEqual({
     sent: 'rejected',
+    imps: [],
+    open: [],
+  });
+});
+
+test('#resetBaseline waits on a target for a move of a prefixed imp it can no longer give up, then removes the imp', async () => {
+  const ctx = await setupTest();
+  const hosts = await ctx.startHeldMoveHosts('accept');
+
+  await createUbuntuImage(hosts.source);
+  await createReadyImp(hosts.source.client, { name: 'e2e-x-dev', image: 'ubuntu' });
+
+  await hosts.source.client.imps.stop({ name: 'e2e-x-dev' });
+
+  const started = await hosts.startHeldMove('e2e-x-dev');
+
+  await resetBaseline({
+    client: hosts.targetClient,
+    prefixes: ['e2e-x-'],
+    dataDir: hosts.target.dataDir,
+  });
+
+  const [[sent], imps, open] = await Promise.all([
+    started.moving,
+    hosts.targetClient.imps.list(),
+    hosts.targetClient.moves.list(),
+  ]);
+
+  expect({ sent, imps, open }).toStrictEqual({
+    sent: { status: 'fulfilled', value: { ticket: expect.any(String) } },
     imps: [],
     open: [],
   });
