@@ -54,7 +54,7 @@ export async function openTableCatalog(
     readonly requiredOwners?: ReadonlySet<string>;
   } = {},
 ) {
-  const layout = await readTableLayout(db);
+  const layout = await readTableLayout(db, 'imps');
 
   const declaredOwners = options.declaredOwners;
 
@@ -121,7 +121,7 @@ export async function openTableCatalog(
               physical.some(
                 (column) =>
                   column.columnName === impColumn &&
-                  column.referencesImp === 1 &&
+                  column.referencesParent === 1 &&
                   column.cascades === 1,
               ),
             `Expected an impID with cascading deletion: ${name}`,
@@ -132,7 +132,7 @@ export async function openTableCatalog(
           invariant(rule === 'outlives' || rule === true, 'Unknown own table rule.');
 
           invariant(
-            !physical.some((column) => column.referencesImp === 1) &&
+            !physical.some((column) => column.referencesParent === 1) &&
               (impColumn === undefined || rule === 'outlives'),
             'An imp table must be scoped or outlive the imp.',
           );

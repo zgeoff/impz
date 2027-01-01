@@ -26,7 +26,7 @@ export async function runMigrations<T>(db: Kysely<T>, migrations = MIGRATIONS): 
     return;
   }
 
-  await runImpMigrations(db, migrations, ran.impd);
+  await runImpdMigrations(db, migrations, ran.impd);
 
   const durable = new Migrator({
     db,
@@ -128,7 +128,7 @@ function requireKnownMigrations(
   );
 }
 
-async function runImpMigrations<T>(
+async function runImpdMigrations<T>(
   db: Kysely<T>,
   migrations: Readonly<Record<string, Migration>>,
   ran: readonly RanMigration[],
@@ -194,7 +194,7 @@ export async function runMigrationsTo<T>(
 
   const ran = requireKnownMigrations(rows, migrations);
 
-  await runImpMigrations(db, migrations, ran, name);
+  await runImpdMigrations(db, migrations, ran, name);
 }
 
 function requireMigrated(result: MigrationResultSet): void {

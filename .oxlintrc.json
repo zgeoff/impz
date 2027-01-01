@@ -2625,7 +2625,7 @@
         // the VM driver
         "services/daemon/src/platform/process/{vm-deadlines,wait-for-vm-identity}.ts",
         // the database itself, which has to lose the name of an imp's table
-        "services/daemon/src/platform/db/{open-database,read-table-layout,require-no-dropped-work,run-migrations,write-database-copy}.ts"
+        "services/daemon/src/platform/db/{open-database,write-database-copy}.ts"
       ],
       "rules": { "impz/platform-names": "error" }
     },
