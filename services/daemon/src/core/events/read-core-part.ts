@@ -43,11 +43,7 @@ async function readImpPart(
   const boots = await readColdBoots(trx, [record.id]);
 
   return {
-    coldBoots: (boots.get(record.id) ?? []).map((boot) => ({
-      bootID: boot.bootID,
-      atMs: boot.atMs,
-      cause: boot.cause,
-    })),
+    coldBoots: boots.get(record.id) ?? [],
     isBusy: activity.isBusy(record.id),
     uses: activity.uses(record.id),
   };
