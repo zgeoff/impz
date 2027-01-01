@@ -19,7 +19,7 @@ import type { HeldRecord } from '../../turns/types';
 import { writeIdentity } from '../boot/write-boot-identity';
 import { formatUnusableMemory } from '../load/format-unusable-memory';
 import type { Fallback, WakeAdmission, WakeRequest } from '../load/types';
-import { readBootIdentity } from '../saved-memory/read-boot-identity';
+import { readBootIdentitySync } from '../saved-memory/read-boot-identity-sync';
 import { toMemoryIdentity } from '../saved-memory/to-memory-identity';
 import { buildPlacement } from '../start/build-placement';
 import { formatTimings } from '../start/format-timings';
@@ -299,7 +299,7 @@ export function createWakes(deps: Readonly<WakesDependencies>): Wakes {
       });
 
     if (hugePages === 'None') {
-      await writeHostPagesIdentity(imp, paths);
+      writeHostPagesIdentity(imp, paths);
     }
 
     await deps.observeGuest(imp, woken.handle);
@@ -370,8 +370,8 @@ function formatFallbackReason(fallback: Readonly<Fallback>): string {
 }
 
 // the guest left its 2 MiB pages behind, and holds no pool pages from here on
-async function writeHostPagesIdentity(imp: HeldRecord, paths: ImpPaths): Promise<void> {
-  const booted = await readBootIdentity(paths);
+function writeHostPagesIdentity(imp: HeldRecord, paths: ImpPaths): void {
+  const booted = readBootIdentitySync(paths);
 
   if (booted !== null) {
     const { hugePages: _, ...onHostPages } = booted;

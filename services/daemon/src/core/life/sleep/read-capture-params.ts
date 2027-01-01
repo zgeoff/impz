@@ -6,7 +6,7 @@ import { MemoryCaptureParamsSchema } from '../../capture/memory-capture-params';
 import type { MemoryCaptureParams } from '../../capture/memory-capture-params';
 import type { VmPlacement } from '../../drivers/vm/types';
 import type { VmHandle } from '../../drivers/vm/vm-handle';
-import { readBootIdentity } from '../saved-memory/read-boot-identity';
+import { readBootIdentitySync } from '../saved-memory/read-boot-identity-sync';
 import { buildSnapshotIdentity, encodeSnapshotMeta } from '../saved-memory/snapshot-meta';
 import type { SnapshotMeta } from '../saved-memory/snapshot-meta';
 import type { SleepMemory } from '../saved-memory/types';
@@ -55,8 +55,8 @@ export async function readCaptureParams(
   const pluggedMib = await source.readPluggedMib();
   const ramMib = await source.readRamMib();
   const base = await deps.readBase(imp.id);
-  const booted = await readBootIdentity(deps.findPaths(imp.id));
 
+  const booted = readBootIdentitySync(deps.findPaths(imp.id));
   const isElasticOnPages = booted?.hugePages === '2M' && imp.maxMemoryMib > imp.memoryMib;
 
   const encoded = encodeSnapshotMeta(

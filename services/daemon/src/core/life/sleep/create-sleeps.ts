@@ -16,7 +16,7 @@ import { requireTransition } from '../../state/require-transition';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
 import { writeIdentity } from '../boot/write-boot-identity';
-import { readBootIdentity } from '../saved-memory/read-boot-identity';
+import { readBootIdentitySync } from '../saved-memory/read-boot-identity-sync';
 import { buildSnapshotIdentity, encodeSnapshotMeta } from '../saved-memory/snapshot-meta';
 import { buildPlacement } from '../start/build-placement';
 import { formatTimings } from '../start/format-timings';
@@ -80,8 +80,8 @@ export function createSleeps(deps: Readonly<SleepsDependencies>): Sleeps {
     dropTouchedBlocks(paths);
 
     const base = await deps.sleepMemory.readBase(imp.id);
-    const booted = await readBootIdentity(paths);
 
+    const booted = readBootIdentitySync(paths);
     const isOnHugePages = booted?.hugePages === '2M';
 
     const { createdAt: _createdAt, ...meta } = encodeSnapshotMeta(
