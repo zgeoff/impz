@@ -63,7 +63,10 @@ export function runMoveTrial(input: Readonly<MoveTrialInput>): Promise<MoveTrial
 
     const killable = {
       ...victim.options,
-      boundaries: { ...own.boundaries, ...victim.options.boundaries },
+      boundaries: {
+        ...victim.options.boundaries,
+        moves: { ...own.boundaries.moves, ...victim.options.boundaries.moves },
+      },
     };
 
     const isSource = input.victim === 'source';

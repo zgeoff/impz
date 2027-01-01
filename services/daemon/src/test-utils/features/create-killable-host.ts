@@ -1,4 +1,3 @@
-import { once } from 'node:events';
 import { copyFile, mkdtemp, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,10 +6,11 @@ import type { TestImpd, TestImpdOptions } from '@impz/testing/stand-in/start-tes
 import { createStubBindMounts } from '@impz/testing/stand-in/vm/create-stub-bind-mounts';
 import { ignoreRejection } from '@zgeoff/std';
 import { claimFreePorts } from '@zgeoff/testing/process';
+import { startRealTimer } from '../../platform/process/start-real-timer';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
-import { buildKillPoints } from '../platform/build-kill-points';
 import type { StopAt } from '../platform/build-kill-points';
+import { createMoveLife } from './create-move-life';
 
 export interface Deaths {
   // the point of the host's first life that it dies at, counted from 1 or picked by what it writes;
@@ -22,7 +22,7 @@ export interface Deaths {
   readonly stopAgainAt?: number;
 }
 
-type KillPoints = ReturnType<typeof buildKillPoints>;
+type KillPoints = ReturnType<typeof createMoveLife>;
 
 interface Lives {
   readonly host: Pick<TestImpd, 'restartImpd'>;
@@ -42,13 +42,14 @@ interface Lives {
 // A test impd that dies at one point or at two, and starts again each time. Each write to its
 // database, each write to its disks and each call to its peer is a point.
 export function createKillableHost(stack: Readonly<AsyncDisposableStack>, deaths: Deaths) {
-  const first = buildKillPoints(deaths.stopAt);
-  const second = buildKillPoints(deaths.stopAgainAt ?? (() => false));
+  const first = createMoveLife(deaths.stopAt);
+  const second = createMoveLife(deaths.stopAgainAt ?? (() => false));
   const lives = [first, second];
 
   // `answering` is the life whose impd listens, which is behind while the next one starts
   const starts = { count: 0, answering: 1 };
   const readLife = (): KillPoints | undefined => lives[starts.count - 1];
+  const readCaller = () => lives.find((life) => life.ownsFile()) ?? readLife();
 
   // the life that made each bind mount
   const binds = new Map<string, KillPoints | undefined>();
@@ -86,6 +87,11 @@ export function createKillableHost(stack: Readonly<AsyncDisposableStack>, deaths
     },
     wrapDatabase: (db) => readLife()?.wrapDatabase(db) ?? db,
     boundaries: {
+      moves: {
+        startTimer: (fire, durationMs) =>
+          (readCaller()?.startTimer ?? startRealTimer)(fire, durationMs),
+      },
+
       // A dead impd closes no view of a saved file. If this one did, it would take the folder away
       // while the next one closes what it finds there.
       runCommand: (argv, commandOptions) => {
@@ -109,10 +115,17 @@ export function createKillableHost(stack: Readonly<AsyncDisposableStack>, deaths
     options,
 
     // a call that this host makes to its peer
-    sendCall: (send: () => Promise<Response>): Promise<Response> => {
-      const life = readLife();
+    sendCall: async (send: () => Promise<Response>): Promise<Response> => {
+      const life = readCaller();
 
-      return life === undefined ? send() : life.wrapCall('fetch', send);
+      if (life === undefined) {
+        return send();
+      }
+
+      const response = await life.send(send);
+
+      // A file transfer can be waiting for the next chunk when the receiver dies.
+      return life.ownsFile() ? cutAtDeath(response, life) : response;
     },
 
     // A call that its peer makes to this host. A dead host answers none, and cuts what it was
@@ -199,9 +212,7 @@ async function copyStart(source: string, target: string): Promise<void> {
 }
 
 function wrapWrites(storage: StorageBackend, life: KillPoints): StorageBackend {
-  // a death in a copy or a read that a write waits for leaves the write waiting, so it ends here too
-  const wrapWrite = <T>(method: string, write: () => Promise<T>): Promise<T> =>
-    life.wrapCall(method, (dead) => Promise.race([write(), waitForDeath(dead)]));
+  const wrapWrite = life.wrapWrite;
 
   return {
     ...storage,
@@ -219,20 +230,6 @@ function wrapWrites(storage: StorageBackend, life: KillPoints): StorageBackend {
     createImpDisk: (...args) => wrapWrite('createImpDisk', () => storage.createImpDisk(...args)),
     removeImpDisk: (...args) => wrapWrite('removeImpDisk', () => storage.removeImpDisk(...args)),
   };
-}
-
-async function waitForDeath(dead: AbortSignal): Promise<never> {
-  if (!dead.aborted) {
-    await once(dead, 'abort');
-  }
-
-  throw new Error('impd died in the middle of the write');
-}
-
-async function waitForCut(life: KillPoints): Promise<never> {
-  await life.stopped;
-
-  throw new Error('the connection was cut');
 }
 
 function cutAtDeath(response: Response, life: KillPoints): Response {
@@ -263,6 +260,12 @@ function cutAtDeath(response: Response, life: KillPoints): Response {
   return new Response(body, response);
 }
 
+async function waitForCut(life: KillPoints): Promise<never> {
+  await life.stopped;
+
+  throw new Error('the connection was cut');
+}
+
 // What the work found wrong, or null when impd died at its point first. Past the end, no point
 // counts.
 async function runUntilDeath(
@@ -289,13 +292,13 @@ async function runUntilDeath(
 }
 
 async function waitForDeadHost(life: KillPoints): Promise<void> {
-  await life.stopped;
+  await life.waitForFiles();
+
   await waitForFileSteps();
 }
 
-// A dead impd still runs the file steps between two calls that park, such as the few that make the
-// folder of a view before its bind. Each round here writes to the same disk, where a slow write holds
-// up both, so they have all run before the next impd looks at it.
+// impd can still make a saved-file view between opening its disk and binding it. These rounds
+// give it time to finish, but only the storage calls above have a completion guarantee.
 async function waitForFileSteps(): Promise<void> {
   const prefix = join(tmpdir(), 'impd-death-');
 
