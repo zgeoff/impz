@@ -80,15 +80,15 @@ Build from [the route](./route.md#1-tests-that-judge-the-rest).
 | 1.7 The wake comparison                      | A script wakes an imp on two builds in turn, and reports the difference and the noise                                     | `scripts/bench`, `.github/workflows/bench.yml`                  | 0.1       | small  | One build against itself shows no difference; a planted 10% delay shows |
 | 1.8 The list of old paths                    | Lint refuses a new use of an old path, and CI fails when the list grows                                                   | `scripts/ci`, `.oxlintrc.json` (list of old paths)              | 0.1       | small  | A planted use and a planted row each fail                               |
 
-Piece 1.4 keeps these stand-ins, because the fake guest can't take their place:
+In piece 1.4, keep these stand-ins, because the fake guest can't take their place:
 
-- `startStubAgent` is the socket that the fake guest itself listens on. A test also answers on it
-  byte by byte, to play an agent that breaks the protocol, hangs up halfway, never answers or sends
-  its frames in an order that a working guest never does.
+- `startStubAgent` is the socket that the fake guest itself listens on. In a test, also use it to
+  answer byte by byte, as an agent that breaks the protocol, hangs up halfway, sends its frames in
+  an order that a working guest never does, or never answers.
 - `startHoldingVsock` takes the place of Firecracker's side of the socket, for a guest that never
   answers its connection.
 - `buildStubAgentExecStream`, `buildStubDialStream` and `buildStubExecSocket` stand for objects
-  inside impd, where a test decides when a buffer is full. No guest is on the other end.
+  inside impd. Use them in a test to choose when a buffer is full. No guest is on the other end.
 - `buildStubDialHandler` stands for a server that a program in the guest runs.
 - `startStubSshAgent` and `startStubKeyAgent` are a person's SSH agent, which speaks another
   protocol.
