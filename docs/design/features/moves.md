@@ -64,8 +64,6 @@ await client.moves.status({ ticket, waitSeconds: 25 });
 - `left` names what stayed behind: leases, pins, private networks, and grants that the target didn't
   take. Each comes from the part that owns it, in the answer of the target's `createImp`. The target
   sends the list back with `done`.
-- Until [17.31](../plan.md#17-the-other-folders-and-the-api), `moves.send` waits for the end of the
-  move, as it does now.
 
 **Events.** The source appends `MoveStarted` and `MoveAborted` while the imp is shown. A client then
 sees the hand-over as the imp's removal at the source, and as a new imp at the target. No other
@@ -418,7 +416,7 @@ the blob layout of a file set and how long to keep ended tickets beyond the
 ## Done when
 
 A ticked line names the test that proves it. The others stay open. Each path starts in
-`services/daemon/src/`, except those in `services/daemon/e2e/`.
+`services/daemon/src/`, except those in `services/daemon/e2e/` and `apps/`.
 
 - [x] While `IMP_MOVE_SETS` is off, a host neither sends nor takes an imp, and a move that is under
       way ends:
@@ -449,6 +447,13 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] `--stop` moves a sleeping imp cold: `it moves a sleeping imp cold with --stop` in
       `features/moves/create-move-calls.test.ts`
 - [x] "it leaves a leased imp running and free" passes, in `features/leases/create-leases.test.ts`
+- [x] A send answers with its ticket before the target has the imp:
+      `it answers a send with its ticket before the target has the imp` in
+      `features/moves/create-move-calls.test.ts`
+- [x] `impz move` follows the ticket to its end, and a move whose CLI is killed ends all the same:
+      `it follows a move to its end, and names the leases and the networks that it left behind, in $form`
+      and `it ends a move whose impz is killed before the target has the imp` in
+      `apps/cli/src/commands/move-command.test.ts`
 - [x] An offer that nobody read is aborted:
       `it gives an offer up that nobody reads for 30 minutes, and frees the imp` in
       `features/moves/tickets/create-move-tickets.test.ts`

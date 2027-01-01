@@ -49,6 +49,9 @@ interface SenderParts extends SenderDeps {
 
   // whether the target reads a file of the ticket now
   readonly isRead: (ticket: string) => boolean;
+
+  // starts work that nobody waits for
+  readonly runSoon: (label: string, work: () => Promise<void>) => void;
 }
 
 // The host that an imp leaves
@@ -295,9 +298,19 @@ export function createSender(deps: SenderParts) {
     });
   };
 
+  // Reads every byte of the files for their digests, so a big imp takes minutes. The ticket says how
+  // it ended.
+  const offerImp = async (claimed: Claimed): Promise<void> => {
+    const refused = await withBegun(claimed.ticket, () => writeOffer(claimed));
+
+    if (!isRefused(refused)) {
+      deps.trigger(claimed.ticket);
+    }
+  };
+
   return {
-    // Begins a move, and answers with its ticket once the target can fetch the imp. A refusal leaves
-    // the imp as it is, unless it came after the stop.
+    // Begins a move, and answers with its ticket once the imp is stopped and its disk is copied. A
+    // refusal leaves the imp as it is, unless it came after the stop.
     sendImp: async (ask: SendAsk): Promise<string | Refused> => {
       if (!deps.takesMoves) {
         return buildRefused('PRECONDITION_FAILED', 'moves are off here: set IMP_MOVE_SETS to true');
@@ -324,18 +337,12 @@ export function createSender(deps: SenderParts) {
         return claimed;
       }
 
-      const offered = await withBegun(claimed.ticket, () => writeOffer(claimed));
-
-      if (isRefused(offered)) {
-        return offered;
-      }
-
-      deps.trigger(claimed.ticket);
+      deps.runSoon(`offer ${claimed.ticket}`, () => offerImp(claimed));
 
       return claimed.ticket;
     },
 
-    // At a start: gives back each imp whose move was still being prepared, because the call that
+    // At a start: gives back each imp whose move was still being prepared, because the work that
     // prepared it is gone. Every later phase goes on from its ticket.
     endCut: async (): Promise<void> => {
       const rows = await deps.tables

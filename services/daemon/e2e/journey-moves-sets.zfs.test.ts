@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { waitForMove } from '@impz/client/internal';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
 import { readToken, runChecked, runCommand } from '@impz/e2e-harness/instance';
@@ -251,29 +252,22 @@ test('it finishes a move when impd on the sender is killed once the imp is on of
   await runShellInImp(name, 'dd if=/dev/urandom of=/root/fill bs=1M count=768 2>/dev/null && sync');
   await runImp('stop', name, '--human');
 
-  // the call ends with the kill, and the receiver carries the move to its commit
-  const moving = Promise.allSettled([ctx.client.moves.send({ name, to: HOST_B })]);
+  const sent = await ctx.client.moves.send({ name, to: HOST_B });
 
-  const ticket = await waitFor(
+  await waitFor(
     `${name} to be on offer on A`,
     async () => {
-      const open = await ctx.client.moves.list();
+      const move = await ctx.client.moves.status({ ticket: sent.ticket });
 
-      const move = open.find((each) => each.imp.name === name);
-
-      if (move?.phase !== 'offered') {
-        throw new Error(`the move is ${String(move?.phase)}`);
-      }
-
-      return move.ticket;
+      expect(move.phase).toBe('offered');
     },
     { intervalMs: 100 },
   );
 
   const killedAtMs = Date.now();
 
+  // the receiver carries the move to its commit
   await killImpd(ctx.hosts.hostA);
-  await moving;
 
   const moved = await waitFor(`${name} to be on B and gone from A`, async () => {
     const left = await readImp(name);
@@ -290,7 +284,7 @@ test('it finishes a move when impd on the sender is killed once the imp is on of
     runImpWith({ target: ctx.hosts.hostB }, 'exec', name, '--', 'cat', '/root/kept'),
   );
 
-  const ended = await ctx.client.moves.status({ ticket });
+  const ended = await ctx.client.moves.status({ ticket: sent.ticket });
 
   // the hosts share a clock, so a last phase after the kill shows that the kill cut the move
   expect(ended.changedAtMs).toBeGreaterThan(killedAtMs);
@@ -324,20 +318,15 @@ test('it finishes a move when impd on the receiver is killed while it fetches th
   await runShellInImp(name, 'dd if=/dev/urandom of=/root/fill bs=1M count=768 2>/dev/null && sync');
   await runImp('stop', name, '--human');
 
-  const moving = ctx.client.moves.send({ name, to: HOST_B });
+  const sent = await ctx.client.moves.send({ name, to: HOST_B });
 
-  const ticket = await waitFor(
+  // B knows no ticket until A has read its files and told it of the move
+  await waitFor(
     `B to fetch ${name}`,
     async () => {
-      const open = await ctx.clientB.moves.list();
+      const move = await ctx.clientB.moves.status({ ticket: sent.ticket });
 
-      const move = open.find((each) => each.imp.name === name);
-
-      if (move?.phase !== 'fetching') {
-        throw new Error(`the move is ${String(move?.phase)}`);
-      }
-
-      return move.ticket;
+      expect(move.phase).toBe('fetching');
     },
     { intervalMs: 100, timeoutMs: 30_000 },
   );
@@ -346,8 +335,8 @@ test('it finishes a move when impd on the receiver is killed while it fetches th
 
   await killImpd(ctx.hosts.hostB);
 
-  const sent = await moving;
-  const ended = await ctx.clientB.moves.status({ ticket });
+  const followed = await waitForMove(ctx.client, sent.ticket);
+  const ended = await ctx.clientB.moves.status({ ticket: sent.ticket });
   const left = await readImp(name);
   const row = await requireImp(name, ctx.hosts.hostB);
 
@@ -357,8 +346,8 @@ test('it finishes a move when impd on the receiver is killed while it fetches th
     runImpWith({ target: ctx.hosts.hostB }, 'exec', name, '--', 'cat', '/root/kept'),
   );
 
-  expect({ sent, left, state: row.state }).toStrictEqual({
-    sent: { ticket },
+  expect({ why: followed.why, left, state: row.state }).toStrictEqual({
+    why: null,
     left: undefined,
     state: 'stopped',
   });
@@ -419,20 +408,15 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
 
   await runImp('stop', name, '--human');
 
-  const moving = Promise.allSettled([ctx.client.moves.send({ name, to: HOST_B })]);
+  const sent = await ctx.client.moves.send({ name, to: HOST_B });
 
-  const targetTicket = await waitFor(
+  // B knows no ticket until A has read its files and told it of the move
+  await waitFor(
     `B to fetch ${name}`,
     async () => {
-      const open = await ctx.clientB.moves.list();
+      const move = await ctx.clientB.moves.status({ ticket: sent.ticket });
 
-      const move = open.find((each) => each.imp.name === name);
-
-      if (move?.phase !== 'fetching') {
-        throw new Error(`the move is ${String(move?.phase)}`);
-      }
-
-      return move.ticket;
+      expect(move.phase).toBe('fetching');
     },
     { intervalMs: 100, timeoutMs: 30_000 },
   );
@@ -460,7 +444,6 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
   );
 
   await runChecked([containerCLI, 'unpause', ctx.hosts.hostB.container]);
-  await moving;
   await runImp('start', name, '--human');
   await waitFor(`${name} to boot on A`, () => assertState(name, 'running'));
 
@@ -469,7 +452,7 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
   const targetPhase = await waitFor(
     `B to drop ${name}`,
     async () => {
-      const shown = await ctx.clientB.moves.status({ ticket: targetTicket });
+      const shown = await ctx.clientB.moves.status({ ticket: sent.ticket });
 
       if (shown.isOpen) {
         throw new Error(`the move is ${shown.phase} on B`);

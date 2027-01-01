@@ -3,7 +3,6 @@ import { copyFile, open } from 'node:fs/promises';
 import { runCommand } from '@impz/process-bun';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { toImpDefinition } from '../../../core/definition/to-imp-definition';
@@ -342,17 +341,13 @@ test('it keeps an offer that the target reads again just as the source gives it 
     return answer;
   };
 
-  ignoreRejection(ctx.runMove('dev'), 'the test reads how the move ends from its ticket');
+  const move = await ctx.source.client.moves.send({ name: 'dev', to: 'target' });
 
   await waitFor(async () => {
     const arriving = await ctx.target.client.moves.list();
 
     expect(arriving).toHaveLength(1);
   });
-
-  const [move] = await ctx.source.client.moves.list();
-
-  invariant(move, 'the move is open');
 
   ctx.source.advance(31 * 60_000);
   ctx.target.advance(31 * 60_000);
@@ -469,7 +464,7 @@ test('it ends a move under way after both hosts turn their settings off', async 
   };
 
   const sending = ctx.runMove('dev');
-  const cut = expect(sending).rejects.toThrow();
+  const cut = expect(sending).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
 
   await reached.promise;
 
@@ -695,7 +690,7 @@ test('it answers the call drop twice with the same answer', async () => {
     return lost.hook(request, forward);
   };
 
-  await expect(ctx.runMove('dev')).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(ctx.runMove('dev')).rejects.toMatchObject({ code: 'ABORTED' });
 
   await lost.asked;
 

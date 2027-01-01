@@ -53,8 +53,9 @@ export const PUBLIC = {
   },
   procedures: {
     moves: {
-      // Moves the whole imp, its disk, memory and checkpoints, to a trusted host, and answers once
-      // the move has ended. `stop` ends the leases of the imp and drops its memory.
+      // Moves the whole imp, its disk, memory and checkpoints, to a trusted host. It answers once the
+      // imp is stopped and its disk is copied here, and the ticket tells how the move ends. `stop`
+      // ends the leases of the imp and drops its memory.
       send: procedure({
         access: { on: 'imp', scope: 'manage', fields: ['name'], isCopied: true },
         refusals: [
@@ -70,7 +71,7 @@ export const PUBLIC = {
           'UNTRUSTED_HOST',
         ],
         may: ['stop'],
-        answersWithin: { hours: 6 },
+        answersWithin: { hours: 1 },
         whenCallerLeaves: 'goes on',
         canRepeat: false,
         onClaimedImp: 'refused',
@@ -87,7 +88,7 @@ export const PUBLIC = {
       // With `waitSeconds`, answers when the move is in another phase, or after that time
       status: procedure({
         ...READ_ANY,
-        refusals: ['NOT_FOUND'],
+        refusals: ['NOT_FOUND', 'SERVICE_UNAVAILABLE'],
         answersWithin: { seconds: 120 },
         whenCallerLeaves: 'ends',
       })

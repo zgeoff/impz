@@ -1,8 +1,7 @@
 import type { Operation } from '@impz/api';
 import { OperationError, waitForOperation } from '@impz/client';
 import type { CommandIO } from '../cli/command-io';
-import { toSignalExitCode } from '../cli/to-signal-exit-code';
-import { CommandExitError } from '../cli/usage-error';
+import { waitWithHint } from './wait-with-hint';
 
 interface WaitTarget {
   readonly id: string;
@@ -21,42 +20,36 @@ export async function waitWithProgress(
   io: CommandIO,
   target: WaitTarget,
 ): Promise<Operation> {
-  const interrupt = new AbortController();
+  const impz = target.host === null ? 'impz' : `impz --host ${target.host}`;
+  const next = target.next === undefined ? '' : `, then ${impz} ${target.next}`;
 
-  const onInterrupt = () => {
-    interrupt.abort();
-  };
-
-  io.signals.on('SIGINT', onInterrupt);
-
-  try {
-    return await waitForOperation(client, target.id, {
-      signal: interrupt.signal,
-      onStep: (step) => {
-        if (io.isStderrTerminal) {
-          io.printError(`impz: ${step.name}`);
+  const ended = await waitWithHint(
+    io,
+    `the wait ended but the work goes on; run ${impz} operations wait ${target.id}${next}`,
+    async (signal) => {
+      try {
+        return await waitForOperation(client, target.id, {
+          signal,
+          onStep: (step) => {
+            if (io.isStderrTerminal) {
+              io.printError(`impz: ${step.name}`);
+            }
+          },
+        });
+      } catch (error) {
+        // work that failed has ended, so nobody waits for it again
+        if (error instanceof OperationError) {
+          return error;
         }
-      },
-    });
-  } catch (error) {
-    if (error instanceof OperationError) {
-      throw error;
-    }
 
-    const impz = target.host === null ? 'impz' : `impz --host ${target.host}`;
-    const next = target.next === undefined ? '' : `, then ${impz} ${target.next}`;
+        throw error;
+      }
+    },
+  );
 
-    // impd goes on with the work, whatever ended the wait
-    io.printError(
-      `impz: the wait ended but the work goes on; run ${impz} operations wait ${target.id}${next}`,
-    );
-
-    if (interrupt.signal.aborted) {
-      throw new CommandExitError(toSignalExitCode('SIGINT') ?? 1);
-    }
-
-    throw error;
-  } finally {
-    io.signals.off('SIGINT', onInterrupt);
+  if (ended instanceof OperationError) {
+    throw ended;
   }
+
+  return ended;
 }

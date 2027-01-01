@@ -1,6 +1,7 @@
 import { onTestFinished } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { waitForMove } from '@impz/client/internal';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpd, TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
@@ -137,10 +138,10 @@ export async function createMoveHosts(
     sourceIssuer: sourceKey.issuer,
     targetIssuer: targetKey.issuer,
 
-    // the call that `impz move` makes
+    // what `impz move` does: it sends the imp, and follows the move to its end
     runMove: (name: string, stop = false) =>
-      source.client.moves.send({ name, to: 'target', ...(stop && { stop }) }),
-    runMoveBack: (name: string) => target.client.moves.send({ name, to: 'source' }),
+      runMove(source, { name, to: 'target', ...(stop && { stop }) }),
+    runMoveBack: (name: string) => runMove(target, { name, to: 'source' }),
   };
 }
 
@@ -228,4 +229,19 @@ function readStubTapMac(tap: string): string {
   const plan = { subnet: parseSubnet('10.66.0.0/16'), portBase: 0 };
 
   return deriveSlotAddress(Number(tap.slice('imp'.length)), plan).hostMac;
+}
+
+// Moves an imp, and rejects with the reason of a move that was given up
+async function runMove(
+  host: Pick<TestImpd, 'client'>,
+  input: Parameters<TestImpd['client']['moves']['send']>[0],
+): Promise<{ readonly ticket: string }> {
+  const sent = await host.client.moves.send(input);
+  const ended = await waitForMove(host.client, sent.ticket);
+
+  if (ended.why !== null) {
+    throw Object.assign(new Error(ended.why.message), { code: ended.why.code });
+  }
+
+  return sent;
 }

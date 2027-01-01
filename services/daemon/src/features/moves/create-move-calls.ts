@@ -31,7 +31,7 @@ export interface MoveCallDeps {
 
   // a caller as a ticket keeps it, and null for one with no stable identity
   readonly formatCaller: (principal: Principal) => string | null;
-  readonly clock: Pick<Clock, 'now' | 'sleep'>;
+  readonly clock: Pick<Clock, 'now' | 'schedule' | 'sleep'>;
 
   // aborts when impd stops
   readonly stopping: Stop;
@@ -89,20 +89,42 @@ export function createMoveCalls(deps: MoveCallDeps): Handlers<'moves'>['moves'] 
     return isShown ? ticket : refuseUnknown(ref);
   };
 
-  const waitForTicket = async (
-    id: string,
-    wait: Readonly<{
-      isDone: (ticket: MoveTicket) => boolean;
-      signal: AbortSignal;
-      deadlineMs?: number;
-    }>,
-  ): Promise<void> => {
-    await waitUntil({
-      ...wait,
-      read: () => requireTicket(deps, id),
-      onChange: deps.readTickets().onChange,
-      clock: deps.clock,
-    });
+  // Waits until the ticket is in another phase, or for the time given
+  const waitForPhase = async (
+    from: MoveTicket,
+    waitMs: number,
+    signal: AbortSignal,
+  ): Promise<Refused | null> => {
+    const timeout = new AbortController();
+
+    const cancel = deps.clock.schedule(() => {
+      timeout.abort();
+    }, waitMs);
+
+    try {
+      await waitUntil({
+        read: () => requireTicket(deps, from.row.id),
+        isDone: (each) => each.row.phase !== from.row.phase,
+        onChange: deps.readTickets().onChange,
+        clock: deps.clock,
+        signal: AbortSignal.any([signal, timeout.signal, deps.stopping]),
+      });
+    } catch (error) {
+      if (deps.stopping.aborted) {
+        return buildRefused(
+          'SERVICE_UNAVAILABLE',
+          `impd is stopping: ask for the move ${from.row.id} again once it is back`,
+        );
+      }
+
+      if (!timeout.signal.aborted) {
+        throw error;
+      }
+    } finally {
+      cancel();
+    }
+
+    return null;
   };
 
   const showOne = async (ticket: MoveTicket) => {
@@ -112,12 +134,10 @@ export function createMoveCalls(deps: MoveCallDeps): Handlers<'moves'>['moves'] 
   };
 
   return {
-    // The answer waits for the end of the move. The move goes on without the caller.
     send: async (input, call) => {
       const hosts = await deps.trust.listIssuers();
 
       const to = findHost(hosts, input.to);
-      const name = formatImpRef(call.imp);
 
       if (to === null) {
         return buildRefused(
@@ -134,32 +154,7 @@ export function createMoveCalls(deps: MoveCallDeps): Handlers<'moves'>['moves'] 
         isStopped: input.stop === true,
       });
 
-      if (isRefused(ticket)) {
-        return toSendRefusal(ticket, name);
-      }
-
-      try {
-        await waitForTicket(ticket, {
-          isDone: (each) => !isTicketOpen(each),
-          signal: deps.stopping,
-        });
-      } catch (error) {
-        if (deps.stopping.aborted) {
-          return buildRefused(
-            'SERVICE_UNAVAILABLE',
-            `impd is stopping, and the move ${ticket} of ${name} goes on once it is back`,
-          );
-        }
-
-        throw error;
-      }
-
-      const last = await requireTicket(deps, ticket);
-      const ended = await showOne(last);
-
-      return ended.why === null
-        ? { ticket }
-        : toSendRefusal(buildRefused(ended.why.code, ended.why.message), name);
+      return isRefused(ticket) ? toSendRefusal(ticket, formatImpRef(call.imp)) : { ticket };
     },
 
     status: async (input, call) => {
@@ -175,11 +170,11 @@ export function createMoveCalls(deps: MoveCallDeps): Handlers<'moves'>['moves'] 
         return showOne(found);
       }
 
-      await waitForTicket(found.row.id, {
-        isDone: (each) => each.row.phase !== found.row.phase,
-        signal: call.signal,
-        deadlineMs: deps.clock.now() + waitSeconds * 1000,
-      });
+      const cut = await waitForPhase(found, waitSeconds * 1000, call.signal);
+
+      if (cut !== null) {
+        return cut;
+      }
 
       // the caller's rights may have gone while it waited
       const later = await readShown({ ticket: found.row.id }, call);

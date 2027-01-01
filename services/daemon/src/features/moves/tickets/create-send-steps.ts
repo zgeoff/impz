@@ -360,7 +360,7 @@ export function createSendSteps(deps: SendStepsDeps) {
       return rows.map((row) => row.id);
     },
 
-    // Takes the ticket on from its phase. A move in `preparing` belongs to the call that began it.
+    // Takes the ticket on from its phase. A move in `preparing` belongs to the work that began it.
     runStep: (row: SendTicket): Promise<StepResult> =>
       match(row.phase)
         .returnType<Promise<StepResult>>()
