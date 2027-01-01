@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
+import { buildImpdLog } from '../../impd/build-impd-log';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createUpstreamResolver } from './create-upstream-resolver';
 
@@ -19,7 +20,8 @@ test('it sends every host to its real origin while the file is missing', async (
   const ctx = await setupTest();
 
   const logs = captureImpdLogs();
-  const resolve = createUpstreamResolver(join(ctx.directoryPath, 'upstreams.json'));
+  const path = join(ctx.directoryPath, 'upstreams.json');
+  const resolve = createUpstreamResolver(path, buildImpdLog('broker'));
   const upstream = resolve('api.github.com');
 
   expect(upstream).toStrictEqual({ origin: 'https://api.github.com', ca: null });
@@ -37,7 +39,8 @@ test('it sends a listed host to its test origin, trusting the file CA beside the
     }),
   );
 
-  const resolve = createUpstreamResolver(join(ctx.directoryPath, 'upstreams.json'));
+  const path = join(ctx.directoryPath, 'upstreams.json');
+  const resolve = createUpstreamResolver(path, buildImpdLog('broker'));
 
   expect(resolve('api.github.com')).toStrictEqual({
     origin: 'https://172.17.0.1:9443',
@@ -56,7 +59,8 @@ test('it strips a trailing slash from a test origin', async () => {
     }),
   );
 
-  const resolve = createUpstreamResolver(join(ctx.directoryPath, 'upstreams.json'));
+  const path = join(ctx.directoryPath, 'upstreams.json');
+  const resolve = createUpstreamResolver(path, buildImpdLog('broker'));
 
   expect(resolve('api.github.com').origin).toBe('https://172.17.0.1:9443');
 });
@@ -72,7 +76,8 @@ test('it sends a host the file does not list to its real origin', async () => {
     }),
   );
 
-  const resolve = createUpstreamResolver(join(ctx.directoryPath, 'upstreams.json'));
+  const path = join(ctx.directoryPath, 'upstreams.json');
+  const resolve = createUpstreamResolver(path, buildImpdLog('broker'));
 
   expect(resolve('github.com')).toStrictEqual({ origin: 'https://github.com', ca: null });
 });
@@ -93,7 +98,8 @@ test('it logs a load once while the file keeps its mtime', async () => {
     }),
   );
 
-  const resolve = createUpstreamResolver(join(ctx.directoryPath, 'upstreams.json'));
+  const path = join(ctx.directoryPath, 'upstreams.json');
+  const resolve = createUpstreamResolver(path, buildImpdLog('broker'));
 
   resolve('api.github.com');
   resolve('github.com');
@@ -116,7 +122,8 @@ test('it reads the file again once its mtime changes', async () => {
 
   utimesSync(join(ctx.directoryPath, 'upstreams.json'), 1000, 1000);
 
-  const resolve = createUpstreamResolver(join(ctx.directoryPath, 'upstreams.json'));
+  const path = join(ctx.directoryPath, 'upstreams.json');
+  const resolve = createUpstreamResolver(path, buildImpdLog('broker'));
 
   resolve('api.github.com');
 
@@ -146,7 +153,8 @@ test('it reads a file again after it was gone, though its mtime is the old one',
   writeFileSync(join(ctx.directoryPath, 'upstreams.json'), content);
   utimesSync(join(ctx.directoryPath, 'upstreams.json'), 1000, 1000);
 
-  const resolve = createUpstreamResolver(join(ctx.directoryPath, 'upstreams.json'));
+  const path = join(ctx.directoryPath, 'upstreams.json');
+  const resolve = createUpstreamResolver(path, buildImpdLog('broker'));
 
   resolve('api.github.com');
   rmSync(join(ctx.directoryPath, 'upstreams.json'));
@@ -174,7 +182,8 @@ test('it logs an invalid file and sends every host to its real origin', async ()
     }),
   );
 
-  const resolve = createUpstreamResolver(join(ctx.directoryPath, 'upstreams.json'));
+  const path = join(ctx.directoryPath, 'upstreams.json');
+  const resolve = createUpstreamResolver(path, buildImpdLog('broker'));
   const upstream = resolve('api.github.com');
 
   expect(upstream).toStrictEqual({ origin: 'https://api.github.com', ca: null });
@@ -191,7 +200,8 @@ test('it logs a file that is not JSON and sends every host to its real origin', 
 
   writeFileSync(join(ctx.directoryPath, 'upstreams.json'), '{not json');
 
-  const resolve = createUpstreamResolver(join(ctx.directoryPath, 'upstreams.json'));
+  const path = join(ctx.directoryPath, 'upstreams.json');
+  const resolve = createUpstreamResolver(path, buildImpdLog('broker'));
   const upstream = resolve('api.github.com');
 
   expect(upstream).toStrictEqual({ origin: 'https://api.github.com', ca: null });

@@ -8,6 +8,7 @@ import { createImpClient } from '@impz/client';
 import { loadConfig } from '@impz/daemon/host/config';
 import type { Config } from '@impz/daemon/host/config';
 import type { Ipv6Plan } from '@impz/daemon/host/core/network-driver';
+import { buildRefused } from '@impz/daemon/host/core/refused';
 import type { VmHandle } from '@impz/daemon/host/core/vm-handle';
 import { createImpd } from '@impz/daemon/host/impd/create-impd';
 import type { Impd } from '@impz/daemon/host/impd/create-impd';
@@ -20,7 +21,6 @@ import { readText } from '@impz/daemon/host/platform/process/read-text';
 import { createImage } from '@impz/daemon/host/services/images/storage/create-image';
 import type { ImageRecord } from '@impz/daemon/host/services/images/storage/create-image';
 import type { Uplinks } from '@impz/daemon/host/services/network-policy/read-uplinks';
-import { TunnelRefusedError } from '@impz/daemon/host/services/network-policy/resolve-tunnel-target';
 import type { OAuthFetch } from '@impz/daemon/host/services/secrets-and-grants/read-answer';
 import { createCpuCgroups } from '@impz/daemon/host/vm/backends/firecracker/cpu-cgroups';
 import type { CpuCgroups } from '@impz/daemon/host/vm/backends/firecracker/cpu-cgroups';
@@ -660,7 +660,7 @@ export async function startTestImpd(
         },
         resolveTunnelTarget:
           options.resolveTunnelTarget ??
-          ((name) => Promise.reject(new TunnelRefusedError(`${name}: no network in tests`))),
+          ((name) => Promise.resolve(buildRefused('FORBIDDEN', `${name}: no network in tests`))),
         ...(options.dialTunnel !== undefined && { dialTunnel: options.dialTunnel }),
         ...(options.oauthFetch !== undefined && { oauthFetch: options.oauthFetch }),
         now: options.brokerNow ?? Date.now,

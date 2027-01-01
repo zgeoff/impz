@@ -289,6 +289,7 @@ export function createParts(
     createCredentialBrokerPart({
       storage: brokerTables,
       identity: rights.broker.identity,
+      buildConflictError: (message) => new ImpdError('CONFLICT', { message }),
       readAuditView: (sight, name) => readAuditView(wiring.imps, sight, name),
     }),
   ];

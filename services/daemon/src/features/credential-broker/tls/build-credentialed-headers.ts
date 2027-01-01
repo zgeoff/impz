@@ -1,5 +1,5 @@
 import { IDENTITY_HEADER, METHOD_OVERRIDE_HEADERS } from '@impz/api';
-import type { Completed } from '../../../services/secrets-and-grants/credentials/types';
+import type { Completed } from '../types';
 import { buildEndToEndHeaders } from './build-end-to-end-headers';
 
 // `identityToken` is null when the rule has no identity or impd has no issuer.

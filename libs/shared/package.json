@@ -16,6 +16,7 @@
     "./caches/create-ttl-cache": "./src/caches/create-ttl-cache.ts",
     "./commands/*": "./src/commands/*.ts",
     "./limits/*": "./src/limits/*.ts",
+    "./records/list-visible-rows": "./src/records/list-visible-rows.ts",
     "./sockets/*": "./src/sockets/*.ts",
     "./streams/tap-stream": "./src/streams/tap-stream.ts",
     "./test-utils/*": "./src/test-utils/*.ts"

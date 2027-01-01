@@ -1,12 +1,9 @@
 import { createAuditProcedures } from './create-audit-procedures';
 import type { AuditProceduresDeps } from './create-audit-procedures';
 import { createIdentityProcedures } from './create-identity-procedures';
-import type { IdentityKeys } from './create-identity-procedures';
+import type { IdentityProceduresDeps } from './create-identity-procedures';
 
-interface CredentialBrokerPartDeps extends AuditProceduresDeps {
-  // null while impd has no issuer
-  readonly identity: IdentityKeys | null;
-}
+interface CredentialBrokerPartDeps extends AuditProceduresDeps, IdentityProceduresDeps {}
 
 export function createCredentialBrokerPart(deps: CredentialBrokerPartDeps) {
   const identity = deps.identity;
@@ -16,7 +13,7 @@ export function createCredentialBrokerPart(deps: CredentialBrokerPartDeps) {
     name: 'credential-broker',
     procedures: {
       audit: createAuditProcedures(deps),
-      identity: createIdentityProcedures(identity),
+      identity: createIdentityProcedures(deps),
     },
     flags: { secretIdentity: identity !== null },
     hostSection: 'identity',

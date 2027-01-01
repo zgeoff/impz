@@ -5,17 +5,16 @@ import { createConnection, createServer } from 'node:net';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { EgressMode } from '@impz/api';
 import { buildRangeMatcher } from '@impz/shared/addresses/build-range-matcher';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
+import { buildRefused } from '../../../core/tables/refused';
+import { buildImpdLog } from '../../../impd/build-impd-log';
+import { isTunnelAllowed } from '../../../services/network-policy/build-allow-rules';
 import { REFUSED_RANGES4 } from '../../../services/network-policy/refused-ranges4';
-import {
-  TunnelRefusedError,
-  resolveTunnelTarget,
-} from '../../../services/network-policy/resolve-tunnel-target';
+import { resolveTunnelTarget } from '../../../services/network-policy/resolve-tunnel-target';
 import { createStubGuestNetwork } from '../../../test-utils/network/create-stub-guest-network';
 import { startStubBrokerGuestSocket } from '../../../test-utils/network/start-stub-broker-guest-socket';
 import { startStubBrokerReplyTarget } from '../../../test-utils/network/start-stub-broker-reply-target';
@@ -37,6 +36,8 @@ test('it turns away an imp past its connection cap with 503', async () => {
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -77,6 +78,8 @@ test('it cuts off a client whose time to finish its head runs out mid-head', asy
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -119,6 +122,8 @@ test('it cuts off a client whose time is up before its head is read', async () =
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -157,6 +162,8 @@ test('it gives a client 10 seconds to send its head', async () => {
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -193,6 +200,8 @@ test('it cuts off a head past the size limit', async () => {
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -226,6 +235,8 @@ test('it closes a connection from a slot with no imp', async () => {
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () => Promise.resolve(undefined),
@@ -270,6 +281,8 @@ test('it closes a connection whose imp row changed while its head came', async (
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer,
@@ -326,6 +339,8 @@ test.each([
 
     const front = await startBrokerFront(claimFreePorts(1).take(), {
       now: () => Date.UTC(2026, 0, 1),
+      log: buildImpdLog('broker'),
+      isTunnelAllowed,
       ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
       recordAudit,
       readPeer,
@@ -380,6 +395,8 @@ test('it refuses a tunnel to a target the check refuses with a 403 that says why
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -418,12 +435,14 @@ test('it refuses a tunnel to a target the check refuses with a 403 that says why
 
 test("it resolves a public imp's tunnel under the public policy", async () => {
   const ctx = setupTest();
-  const resolve = mock<(host: string, mode: EgressMode) => Promise<string>>();
+  const resolve = mock<BrokerFrontDeps['resolveTunnelTarget']>();
 
-  resolve.mockRejectedValue(new TunnelRefusedError('host.test resolves to 8.8.4.4'));
+  resolve.mockResolvedValue(buildRefused('FORBIDDEN', 'host.test resolves to 8.8.4.4'));
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -459,6 +478,8 @@ test('it answers 502 when resolving the target fails for another reason', async 
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -501,6 +522,8 @@ test('it answers 502 when the tunnel target refuses the connection', async () =>
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -541,6 +564,8 @@ test('it tunnels a granted host on a port other than 443 without a grant lookup'
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -585,6 +610,8 @@ test('it logs a failure of the connection and closes it', async () => {
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -622,6 +649,8 @@ test('it records a refused audit row for an imp past its connection cap', async 
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () =>
@@ -682,6 +711,8 @@ test('it records a refused audit row with the method of a head that is not a CON
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () =>
@@ -739,6 +770,8 @@ test('it cuts the host of a refused audit row at 253 characters', async () => {
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () =>
@@ -781,6 +814,8 @@ test('it records a refused audit row for a tunnel the egress policy does not all
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () =>
@@ -836,6 +871,8 @@ test('it records a refused audit row for a tunnel to an address the check refuse
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () =>
@@ -897,6 +934,8 @@ test('it records no audit row when resolving the target fails', async () => {
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () =>
@@ -939,6 +978,8 @@ test('it records no audit row for a connection from a slot with no imp', async (
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () => Promise.resolve(undefined),
@@ -969,6 +1010,8 @@ test('it closes a connection from a slot whose lease is not open, though the slo
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...guests.deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -1003,6 +1046,8 @@ test('it closes a connection from an address that holds no lease', async () => {
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer,
@@ -1035,6 +1080,8 @@ test('it closes a granted connection whose lease retires while its head arrives,
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...guests.deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -1076,6 +1123,8 @@ test('it closes a granted connection whose lease retires while its terminator op
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...guests.deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -1150,6 +1199,8 @@ test('it dials no terminator for a guest that leaves while the terminator opens'
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -1223,6 +1274,8 @@ test('it frees the place under the cap of a guest that leaves while its imp is r
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer,
@@ -1261,6 +1314,8 @@ test('it frees the place of a refused guest that sent bytes after its head', asy
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -1324,6 +1379,8 @@ test('it closes the socket of a guest it turned away at the connection cap', asy
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -1373,6 +1430,8 @@ test('it cuts off a refused guest that keeps its socket open past 5 seconds', as
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -1441,6 +1500,8 @@ test('it closes the connection to the tunnel target when the guest is cut off as
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -1490,13 +1551,15 @@ test('it closes a tunnel to an address that a new tunnel of a public imp may not
 
   const far = await startStubEchoServer(ctx.stack);
 
-  const resolve = mock<(host: string, mode: EgressMode) => Promise<string>>();
+  const resolve = mock<BrokerFrontDeps['resolveTunnelTarget']>();
 
   resolve.mockResolvedValueOnce('93.184.215.14');
-  resolve.mockRejectedValueOnce(new TunnelRefusedError('the host reaches it by tailscale0'));
+  resolve.mockResolvedValueOnce(buildRefused('FORBIDDEN', 'the host reaches it by tailscale0'));
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -1542,12 +1605,14 @@ test('it keeps a tunnel that a public imp may open, and checks its address once'
 
   const far = await startStubEchoServer(ctx.stack);
 
-  const resolve = mock<(host: string, mode: EgressMode) => Promise<string>>(() =>
+  const resolve = mock<BrokerFrontDeps['resolveTunnelTarget']>(() =>
     Promise.resolve('93.184.215.14'),
   );
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -1598,14 +1663,16 @@ test('it checks the address of a tunnel again when the imp was open since the la
 
   const far = await startStubEchoServer(ctx.stack);
 
-  const resolve = mock<(host: string, mode: EgressMode) => Promise<string>>();
+  const resolve = mock<BrokerFrontDeps['resolveTunnelTarget']>();
 
   resolve.mockResolvedValueOnce('93.184.215.14');
   resolve.mockResolvedValueOnce('93.184.215.14');
-  resolve.mockRejectedValueOnce(new TunnelRefusedError('the host reaches it by tailscale0'));
+  resolve.mockResolvedValueOnce(buildRefused('FORBIDDEN', 'the host reaches it by tailscale0'));
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -1651,6 +1718,8 @@ test('it never dials an address that it looked up before the imp became public',
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -1702,6 +1771,8 @@ test('it closes the connection to the tunnel target when the guest ends as the t
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -1761,6 +1832,8 @@ test('it sends the tunnel target what a guest wrote before it half-closed as the
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -1821,6 +1894,8 @@ test('it opens the terminator of a granted host under the lease of its connectio
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...guests.deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -1878,8 +1953,8 @@ test.each([
   [
     'a refused target',
     () =>
-      Promise.reject(
-        new TunnelRefusedError('host.test resolves to 10.0.0.1, which a tunnel may not reach'),
+      Promise.resolve(
+        buildRefused('FORBIDDEN', 'host.test resolves to 10.0.0.1, which a tunnel may not reach'),
       ),
   ],
   ['a failed lookup', () => Promise.reject(new Error('lookup failed'))],
@@ -1893,6 +1968,8 @@ test.each([
 
     const front = await startBrokerFront(claimFreePorts(1).take(), {
       now: Date.now,
+      log: buildImpdLog('broker'),
+      isTunnelAllowed,
       ...guests.deps,
       recordAudit,
       readPeer: () =>
@@ -1939,6 +2016,8 @@ test('it closes a connection whose lease retires before its malformed head arriv
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...guests.deps,
     recordAudit,
     readPeer: () =>
@@ -1989,6 +2068,8 @@ test('it gives the next lease of a slot none of the connection cap of the last',
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...guests.deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -2045,6 +2126,8 @@ test('it records the refused audit row of the next lease of a slot under its own
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...guests.deps,
     recordAudit,
     readPeer: () =>
@@ -2094,6 +2177,8 @@ test('#closeGuest closes a connection of the imp whose head has not come, and ke
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: (impID) =>
@@ -2155,6 +2240,8 @@ test('#drainSource closes the established tunnel of the address and returns once
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -2199,6 +2286,8 @@ test('#drainSource fails when its deadline passes before the listener accepts th
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () => Promise.resolve(undefined),
@@ -2219,6 +2308,8 @@ test('it stamps a refused audit row with the time of the clock', async () => {
   const recordAudit = mock<BrokerFrontDeps['recordAudit']>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    log: buildImpdLog('broker'),
+    isTunnelAllowed,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () =>

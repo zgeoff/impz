@@ -9,6 +9,7 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import { buildRefused } from '../../../core/tables/refused';
+import { buildImpdLog } from '../../../impd/build-impd-log';
 import { createSendWithCA } from '../../../platform/http/send-with-ca';
 import { buildMockCredential } from '../../../test-utils/network/build-mock-credential';
 import { collectIdentityLines } from '../../../test-utils/network/collect-identity-lines';
@@ -33,6 +34,7 @@ async function setupTest() {
     directory: join(directory, 'identity'),
     issuer: 'imp-host-a',
     now: () => Date.now(),
+    log: buildImpdLog('broker'),
   });
 
   const mintIdentityToken = (audience: string): string =>
@@ -66,6 +68,7 @@ test('it sends the path and query to the bound host with the method and body', a
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -111,6 +114,7 @@ test('it sends the real credential in place of the guest placeholder', async () 
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -155,6 +159,7 @@ test('it drops hop-by-hop headers and the ones Connection names, and keeps the r
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -206,6 +211,7 @@ test('it answers with the upstream status and end-to-end headers, the encoding i
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -247,6 +253,7 @@ test('it records an audit row with the path without its query and the bytes each
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -302,6 +309,7 @@ test('it cuts the audit row path at 512 characters', async () => {
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -339,6 +347,7 @@ test('it records an audit row for an answer with no body', async () => {
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -405,6 +414,7 @@ test('it records an audit row when the upstream body fails midway', async () => 
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -475,6 +485,7 @@ test('it records an audit row with the bytes read when the guest hangs up mid-bo
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -555,11 +566,12 @@ test('it warns through its logger, naming the imp, when the upstream closes a st
   const ctx = await setupTest();
 
   const upstream = startStubCutStream(ctx.stack, 'data: first\n\n');
-  const warning = mock();
+  const warn = mock<ForwardDeps['log']['warn']>();
 
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: { warn },
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.example.com',
@@ -573,7 +585,6 @@ test('it warns through its logger, naming the imp, when the upstream closes a st
       ),
     resolveUpstream: () => ({ origin: `http://127.0.0.1:${String(upstream.port)}`, ca: null }),
     recordAudit: () => {},
-    logger: { warning },
   });
 
   const response = await forward(
@@ -590,7 +601,7 @@ test('it warns through its logger, naming the imp, when the upstream closes a st
 
   await Promise.allSettled([reader.read()]);
 
-  expect(warning).toHaveBeenCalledExactlyOnceWith(
+  expect(warn).toHaveBeenCalledExactlyOnceWith(
     'the upstream closed {method} {host}{path} mid-stream: {reason}',
     {
       imp: 'dev',
@@ -605,7 +616,7 @@ test('it warns through its logger, naming the imp, when the upstream closes a st
 });
 
 test('it warns nothing when the guest hangs up mid-body', async () => {
-  const warning = mock();
+  const warn = mock<ForwardDeps['log']['warn']>();
 
   network.use(
     http.get(
@@ -624,6 +635,7 @@ test('it warns nothing when the guest hangs up mid-body', async () => {
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: { warn },
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -638,7 +650,6 @@ test('it warns nothing when the guest hangs up mid-body', async () => {
       ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
-    logger: { warning },
   });
 
   const response = await forward(
@@ -652,7 +663,7 @@ test('it warns nothing when the guest hangs up mid-body', async () => {
   await reader.read();
   await reader.cancel();
 
-  expect(warning).not.toHaveBeenCalled();
+  expect(warn).not.toHaveBeenCalled();
 });
 
 test('it refuses a Host header for another name with 421', async () => {
@@ -669,6 +680,7 @@ test('it refuses a Host header for another name with 421', async () => {
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -710,6 +722,7 @@ test('it refuses a request with no Host header with 421', async () => {
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -748,6 +761,7 @@ test('it sends an absolute-form target for another host to the bound host', asyn
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -775,6 +789,7 @@ test('it refuses a request with 403 once the grant is gone', async () => {
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -803,6 +818,7 @@ test('it sends nothing and records nothing for a guest that left while its crede
   const forward = createForwarder({
     fetch: sendUpstream,
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -845,6 +861,7 @@ test('it sends no request again after a 401 for a guest that left during the ren
   const forward = createForwarder({
     fetch: sendUpstream,
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -874,6 +891,7 @@ test('it answers 502 when the upstream cannot be reached', async () => {
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -908,6 +926,7 @@ test('it records a 502 audit row when the upstream cannot be reached', async () 
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -960,6 +979,7 @@ test('it sends a host with a test upstream to the test origin', async () => {
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -987,6 +1007,7 @@ test('it records a refused audit row for a Host header for another name', async 
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -1021,6 +1042,7 @@ test('it records a refused audit row with no secret, header or body once the gra
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -1066,6 +1088,7 @@ test('it forwards an upgrade to another protocol', async () => {
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -1105,6 +1128,7 @@ test('it sends the request to the rule’s upstream ahead of a test upstream, wi
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'svc.imp.internal',
@@ -1142,6 +1166,7 @@ test('it records the guest host, not the rule upstream, in the audit row', async
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'svc.imp.internal',
@@ -1192,6 +1217,7 @@ test('it forwards over TLS to a test upstream that the test CA signed', async ()
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -1236,6 +1262,7 @@ test('it answers 502 for a test upstream whose certificate the test CA did not s
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -1279,6 +1306,7 @@ test('it sends the upstream its own authority as Host, not the guest’s', async
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -1317,6 +1345,7 @@ test('it passes gzip bytes through unchanged, without decompressing them', async
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -1360,6 +1389,7 @@ test('it sends a request under a filtered grant with the real credential', async
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -1404,6 +1434,7 @@ test('it refuses a method outside the grant’s filter with 403 and sends nothin
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -1442,6 +1473,7 @@ test('it refuses a path outside the grant’s filter with 403 and sends nothing 
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -1470,6 +1502,7 @@ test('it records a refused audit row with no secret, header or body for a reques
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -1524,6 +1557,7 @@ test.each([['X-HTTP-Method-Override'], ['X-HTTP-Method'], ['X-Method-Override']]
     const forward = createForwarder({
       fetch: createSendWithCA(fetch),
       now: Date.now,
+      log: buildImpdLog('broker'),
       impId: 'imp-1',
       impName: 'dev',
       host: 'api.anthropic.com',
@@ -1563,6 +1597,7 @@ test('it sends a method-override header on a grant with no filter', async () => 
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.anthropic.com',
@@ -1610,6 +1645,7 @@ test('it sends a request without a body again when the body of the 401 fails', a
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'chatgpt.com',
@@ -1656,6 +1692,7 @@ test('it sends a request without a body again with the new credential after a 40
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'chatgpt.com',
@@ -1688,6 +1725,7 @@ test('it hands back the credential that the far side refused', async () => {
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'chatgpt.com',
@@ -1725,6 +1763,7 @@ test('it records an audit row for the rejected send and one for the send again',
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'chatgpt.com',
@@ -1769,6 +1808,7 @@ test('it answers the 401 of a request with a body and still hands the credential
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'chatgpt.com',
@@ -1805,6 +1845,7 @@ test('it answers the 401 when no new credential is in place', async () => {
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'chatgpt.com',
@@ -1852,6 +1893,7 @@ test('it answers the 401 when the grant is gone by the second read', async () =>
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'chatgpt.com',
@@ -1893,6 +1935,7 @@ test('it answers the 401 when the new grant filter does not cover the request', 
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'chatgpt.com',
@@ -1938,6 +1981,7 @@ test.each([
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'chatgpt.com',
@@ -1972,6 +2016,7 @@ test('it answers 502 when no new token can be made after a 401', async () => {
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
@@ -2027,6 +2072,7 @@ test('it hands back the new credential too when the far side refuses it, and sen
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'chatgpt.com',
@@ -2059,6 +2105,7 @@ test.each([[403], [429]])('it keeps the credential after a %d', async (status) =
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'chatgpt.com',
@@ -2093,6 +2140,7 @@ test('it sends one Imp-Identity header that verifies for the imp and the host, i
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'tasks.imp.internal',
@@ -2144,6 +2192,7 @@ test.each(['IMP-IDENTITY', 'imp_identity', 'Imp_Identity'])(
     const forward = createForwarder({
       fetch: createSendWithCA(fetch),
       now: Date.now,
+      log: buildImpdLog('broker'),
       impId: 'imp-1',
       impName: 'dev',
       host: 'tasks.imp.internal',
@@ -2186,6 +2235,7 @@ test('it sends the broker’s token when the guest’s Connection header names I
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'tasks.imp.internal',
@@ -2234,6 +2284,7 @@ test('it sends none of the guest’s Imp-Identity headers, and adds none, for a 
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'tasks.imp.internal',
@@ -2270,6 +2321,7 @@ test('it adds no token for a rule with identity when impd has no issuer, and sti
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'tasks.imp.internal',
@@ -2307,6 +2359,7 @@ test('it names the guest-facing host in the token of a rule with an upstream', a
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'tasks.imp.internal',
@@ -2349,6 +2402,7 @@ test('it signs each send with its own jti', async () => {
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'tasks.imp.internal',
@@ -2383,6 +2437,7 @@ test('it mints no token for a request the grant’s filter refuses', async () =>
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'tasks.imp.internal',
@@ -2434,6 +2489,7 @@ test('it signs the send again after a 401 with a new token that verifies', async
   const forward = createForwarder({
     fetch: createSendWithCA(fetch),
     now: Date.now,
+    log: buildImpdLog('broker'),
     impId: 'imp-1',
     impName: 'dev',
     host: 'tasks.imp.internal',
@@ -2476,6 +2532,7 @@ test('it stamps the audit row of a forwarded request with the time of the clock'
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit,
     now: clock.now,
+    log: buildImpdLog('broker'),
   });
 
   const response = await forward(
@@ -2503,6 +2560,7 @@ test('it stamps the audit row of a refused request with the time of the clock', 
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit,
     now: clock.now,
+    log: buildImpdLog('broker'),
   });
 
   await forward(

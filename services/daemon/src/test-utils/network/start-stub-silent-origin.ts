@@ -1,4 +1,4 @@
-import { NO_IDLE_TIMEOUT_S } from '../../platform/http/no-idle-timeout-s';
+import { NO_IDLE_TIMEOUT_S } from '@impz/shared/sockets/no-idle-timeout-s';
 
 interface SilentOriginOptions {
   readonly controlPath?: string;

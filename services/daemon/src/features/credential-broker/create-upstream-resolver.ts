@@ -2,7 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { rootCertificates } from 'node:tls';
 import { getErrorMessage } from '@impz/shared';
 import * as z from 'zod';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { Log } from '../../core/tables/types';
 import type { ResolveUpstream } from './tls/create-forwarder';
 import { resolvePublicUpstream } from './tls/resolve-public-upstream';
 
@@ -11,7 +11,7 @@ const FileSchema = z.object({
   upstreams: z.record(z.string(), z.url({ protocol: /^https$/u })),
 });
 
-export function createUpstreamResolver(path: string): ResolveUpstream {
+export function createUpstreamResolver(path: string, log: Pick<Log, 'warn'>): ResolveUpstream {
   const cache: { mtimeMs: number; file: z.infer<typeof FileSchema> | null } = {
     mtimeMs: -1,
     file: null,
@@ -37,17 +37,11 @@ export function createUpstreamResolver(path: string): ResolveUpstream {
 
         const hosts = Object.keys(cache.file.upstreams).join(', ');
 
-        getImpdLogger('broker').warning('test upstreams from {path} stand in for {hosts}', {
-          path,
-          hosts,
-        });
+        log.warn('test upstreams from {path} stand in for {hosts}', { path, hosts });
       } catch (error) {
         cache.file = null;
 
-        getImpdLogger('broker').warning('ignoring {path}: {error}', {
-          path,
-          error: getErrorMessage(error),
-        });
+        log.warn('ignoring {path}: {error}', { path, error: getErrorMessage(error) });
       }
     }
 

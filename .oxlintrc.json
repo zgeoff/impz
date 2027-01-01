@@ -703,7 +703,6 @@
             "services/daemon/src/services/access/auth/require-live-credential.ts"
           ],
           "daemon-access-contract": ["services/daemon/src/services/access/types.ts"],
-          "daemon-access-audit-types": ["services/daemon/src/services/access/audit/types.ts"],
           "daemon-access-internals": [
             "services/daemon/src/services/access/{build-caller-access,build-checked-call,find-declared-access,read-access-check,require-call-access,require-network-scope,require-template-source,run-access-call}.ts",
             "services/daemon/src/services/access/audit/{read-audit-filter,read-audited-imp,require-audit-imp,to-made-imp}.ts",
@@ -723,7 +722,7 @@
           ],
           "daemon-access-platform": [
             "services/daemon/src/platform/{errors,http,secrets,ssh}/**",
-            "services/daemon/src/platform/db/{db,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,to-imp-attributes,to-imp-claim,to-move-claim,types}.ts",
+            "services/daemon/src/platform/db/{db,list-imps,open-database,read-imp-by-ref,read-imp-by-target,to-imp-attributes,to-imp-claim,to-move-claim,types}.ts",
             "services/daemon/src/platform/process/{command-runner,get-impd-logger}.ts"
           ],
           "daemon-standalone-access-tables": [
@@ -801,16 +800,7 @@
           "daemon-vm-host": ["services/daemon/src/vm/host/**"],
           // the broker's folders from the bottom up, with broker-service.ts above them all
           "daemon-broker": ["services/daemon/src/features/credential-broker/**"],
-          "daemon-broker-inputs": [
-            "services/daemon/src/core/drivers/network/{derive-slot-address,slot-lease}.ts",
-            "services/daemon/src/core/life/leases/types.ts",
-            "services/daemon/src/platform/db/{list-imps,list-visible-rows,open-database,to-imp-owner,types}.ts",
-            "services/daemon/src/platform/errors/impd-error.ts",
-            "services/daemon/src/platform/http/{no-idle-timeout-s,open-upstream-socket,send-with-ca}.ts",
-            "services/daemon/src/platform/process/{get-impd-logger,start-real-timer,start-timer,ticker}.ts",
-            "services/daemon/src/vm/agent-client/exec-stream.ts",
-            "services/daemon/src/core/drivers/vm/types.ts"
-          ],
+          "daemon-broker-types": ["services/daemon/src/features/credential-broker/types.ts"],
           "daemon-broker-audit": [
             "services/daemon/src/features/credential-broker/audit/**",
             "services/daemon/src/features/credential-broker/generated-tables.ts"
@@ -1573,7 +1563,7 @@
               "services/daemon/src/features/forks/*.test.ts",
               "services/daemon/src/features/sign-in/**/{*.test,test-utils/*}.ts",
               "services/daemon/src/features/public-exposure/{*.test,test-utils/*}.ts",
-              "services/daemon/src/features/credential-broker/**",
+              "services/daemon/src/features/credential-broker/**/*.test.ts",
               "services/daemon/src/features/moves/**/*.test.ts",
               "services/daemon/src/services/guest-activity/*.test.ts",
               "services/daemon/src/services/host-identity/*.test.ts",
@@ -1638,20 +1628,6 @@
               "daemon-file-hold-contract"
             ],
             "reason": "Images reads and names saved files through the platform tables, and writes the disk of an image it pulls. The composition root supplies the file holds, the disk use, the pin check and the tag writer."
-          },
-          {
-            "name": "daemon-credential-broker-dependencies",
-            "from": ["daemon-broker"],
-            "ignore": ["**/*.test.ts"],
-            "allow": [
-              "daemon-access-audit-types",
-              "daemon-broker",
-              "daemon-broker-inputs",
-              "daemon-part-contracts",
-              "daemon-secret-types",
-              "daemon-tunnel-rules"
-            ],
-            "reason": "The broker takes a finished credential from the secrets service. Import its types only, and take the service, the leases and the policy from the composition root."
           },
           {
             "name": "daemon-broker-test-imports",
@@ -1772,7 +1748,6 @@
             "allowWithin": "services/daemon/src/{features,services}/*",
             "allow": [
               "daemon-access-contract",
-              "daemon-access-audit-types",
               "daemon-access-entries",
               "daemon-enforcement-contract",
               "daemon-grant-formats",
@@ -1836,7 +1811,7 @@
               "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-host-parts,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
               "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts",
               "services/daemon/src/test-utils/imp-ops/{create-move-hosts,create-stub-move-source,create-stub-peer-host}.ts",
-              "services/daemon/src/impd/create-impd-{app,firewall}.ts",
+              "services/daemon/src/impd/create-impd-{app,broker,firewall}.ts",
               "services/daemon/src/impd/{load-impd-access,start-impd-listeners.test}.ts",
               "services/daemon/src/api/public-listener.test.ts",
               "services/daemon/src/platform/db/migrations/migration-046-move-grants-to-mcp-auth.test.ts",
@@ -2204,6 +2179,13 @@
             "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, sleep, backends, runtime, host"
           },
           {
+            "name": "daemon-broker-folder-types",
+            "from": ["daemon-broker-types"],
+            "to": ["daemon-broker"],
+            "allow": ["daemon-broker-types"],
+            "reason": "a broker folder imports only itself and the folders below it: types.ts, audit, broker-config.ts, identity, guest, tls, proxy"
+          },
+          {
             "name": "daemon-broker-folder-audit",
             "from": ["daemon-broker-audit"],
             "ignore": [
@@ -2212,8 +2194,8 @@
               "**/test-setup.ts"
             ],
             "to": ["daemon-broker"],
-            "allow": ["daemon-broker-audit"],
-            "reason": "a broker folder imports only itself and the folders below it: audit, identity, guest, tls, proxy"
+            "allow": ["daemon-broker-types", "daemon-broker-audit"],
+            "reason": "a broker folder imports only itself and the folders below it: types.ts, audit, identity, guest, tls, proxy"
           },
           {
             "name": "daemon-broker-folder-identity",
@@ -2224,8 +2206,8 @@
               "**/test-setup.ts"
             ],
             "to": ["daemon-broker"],
-            "allow": ["daemon-broker-identity"],
-            "reason": "a broker folder imports only itself and the folders below it: audit, identity, guest, tls, proxy"
+            "allow": ["daemon-broker-types", "daemon-broker-identity"],
+            "reason": "a broker folder imports only itself and the folders below it: types.ts, audit, identity, guest, tls, proxy"
           },
           {
             "name": "daemon-broker-folder-guest",
@@ -2236,15 +2218,15 @@
               "**/test-setup.ts"
             ],
             "to": ["daemon-broker"],
-            "allow": ["daemon-broker-audit", "daemon-broker-guest"],
-            "reason": "a broker folder imports only itself and the folders below it: audit, identity, guest, tls, proxy"
+            "allow": ["daemon-broker-types", "daemon-broker-audit", "daemon-broker-guest"],
+            "reason": "a broker folder imports only itself and the folders below it: types.ts, audit, identity, guest, tls, proxy"
           },
           {
             "name": "daemon-broker-folder-config",
             "from": ["daemon-broker-config"],
             "to": ["daemon-broker"],
             "allow": ["daemon-broker-config"],
-            "reason": "a broker folder imports only itself and the folders below it: audit, broker-config.ts, identity, guest, tls, proxy"
+            "reason": "a broker folder imports only itself and the folders below it: types.ts, audit, broker-config.ts, identity, guest, tls, proxy"
           },
           {
             "name": "daemon-broker-folder-tls",
@@ -2255,8 +2237,13 @@
               "**/test-setup.ts"
             ],
             "to": ["daemon-broker"],
-            "allow": ["daemon-broker-audit", "daemon-broker-guest", "daemon-broker-tls"],
-            "reason": "a broker folder imports only itself and the folders below it: audit, identity, guest, tls, proxy"
+            "allow": [
+              "daemon-broker-types",
+              "daemon-broker-audit",
+              "daemon-broker-guest",
+              "daemon-broker-tls"
+            ],
+            "reason": "a broker folder imports only itself and the folders below it: types.ts, audit, identity, guest, tls, proxy"
           },
           {
             "name": "daemon-broker-folder-proxy",
@@ -2268,6 +2255,7 @@
             ],
             "to": ["daemon-broker"],
             "allow": [
+              "daemon-broker-types",
               "daemon-broker-audit",
               "daemon-broker-config",
               "daemon-broker-identity",
@@ -2275,7 +2263,7 @@
               "daemon-broker-tls",
               "daemon-broker-proxy"
             ],
-            "reason": "a broker folder imports only itself and the folders below it: audit, broker-config.ts, identity, guest, tls, proxy"
+            "reason": "a broker folder imports only itself and the folders below it: types.ts, audit, broker-config.ts, identity, guest, tls, proxy"
           }
         ],
         "unzoned": [

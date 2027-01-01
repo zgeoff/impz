@@ -20,9 +20,12 @@ import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { buildRefused } from '../../../core/tables/refused';
+import { buildImpdLog } from '../../../impd/build-impd-log';
+import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { waitForOutcome } from '../../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { dialStubAgent } from '../../../test-utils/vm/dial-stub-agent';
+import { openExecStream } from '../../../vm/agent-client/exec-stream';
 import type { CertificateRows } from './create-certificate-rows';
 import {
   buildBrokerEnv,
@@ -44,7 +47,13 @@ async function setupTest() {
 
   const install = mock<InstallBundle>(() => Promise.resolve());
   const write = mock<CertificateRows['write']>(() => Promise.resolve(null));
-  const trust = createGuestTrust({ input: 'input', install, rows: { write } });
+
+  const trust = createGuestTrust({
+    input: 'input',
+    install,
+    rows: { write },
+    log: buildImpdLog('imps'),
+  });
 
   return { stack, directoryPath: directory, install, write, trust };
 }
@@ -366,7 +375,12 @@ test('it runs the install as root through the agent with the input on stdin', as
     stack: ctx.stack,
   });
 
-  await runBundleInstall(dialStubAgent(join(ctx.directoryPath, 'v.sock')), 'the bundle input');
+  const dial = dialStubAgent(join(ctx.directoryPath, 'v.sock'));
+
+  await runBundleInstall(dial, 'the bundle input', {
+    openExec: openExecStream,
+    startTimer: startRealTimer,
+  });
 
   const [request] = guest.received;
 
@@ -407,10 +421,9 @@ test('it throws the exit code of an install that fails, and none of the text tha
 
   const dial = dialStubAgent(join(ctx.directoryPath, 'v.sock'));
 
-  await expect(runBundleInstall(dial, 'input')).rejects.toThrowWithMessage(
-    Error,
-    'the install exited 2',
-  );
+  await expect(
+    runBundleInstall(dial, 'input', { openExec: openExecStream, startTimer: startRealTimer }),
+  ).rejects.toThrowWithMessage(Error, 'the install exited 2');
 });
 
 test.each([
@@ -449,7 +462,9 @@ test.each([
 
   const dial = dialStubAgent(join(ctx.directoryPath, 'v.sock'));
 
-  await expect(runBundleInstall(dial, 'input')).rejects.toThrowWithMessage(Error, row.message);
+  await expect(
+    runBundleInstall(dial, 'input', { openExec: openExecStream, startTimer: startRealTimer }),
+  ).rejects.toThrowWithMessage(Error, row.message);
 });
 
 test('it throws when the agent ends the install without an exit', async () => {
@@ -468,10 +483,9 @@ test('it throws when the agent ends the install without an exit', async () => {
 
   const dial = dialStubAgent(join(ctx.directoryPath, 'v.sock'));
 
-  await expect(runBundleInstall(dial, 'input')).rejects.toThrowWithMessage(
-    Error,
-    'the install ended without an exit',
-  );
+  await expect(
+    runBundleInstall(dial, 'input', { openExec: openExecStream, startTimer: startRealTimer }),
+  ).rejects.toThrowWithMessage(Error, 'the install ended without an exit');
 });
 
 test('it cuts off an install that outlasts its timeout', async () => {
@@ -481,10 +495,13 @@ test('it cuts off an install that outlasts its timeout', async () => {
 
   const dial = dialStubAgent(join(ctx.directoryPath, 'v.sock'));
 
-  await expect(runBundleInstall(dial, 'input', { timeoutMs: 0 })).rejects.toThrowWithMessage(
-    Error,
-    'the install did not finish within 0 ms',
-  );
+  await expect(
+    runBundleInstall(dial, 'input', {
+      openExec: openExecStream,
+      startTimer: startRealTimer,
+      timeoutMs: 0,
+    }),
+  ).rejects.toThrowWithMessage(Error, 'the install did not finish within 0 ms');
 });
 
 test('it counts the wait for STARTED against the install deadline', async () => {
@@ -502,7 +519,11 @@ test('it counts the wait for STARTED against the install deadline', async () => 
   );
 
   const clock = createFakeClock();
-  const opening = runBundleInstall(dialStubAgent(path), 'input', { startTimer: clock.schedule });
+
+  const opening = runBundleInstall(dialStubAgent(path), 'input', {
+    openExec: openExecStream,
+    startTimer: clock.schedule,
+  });
 
   const socket = await reached.promise;
 
@@ -531,7 +552,10 @@ test('it gives an install 10 seconds to finish', async () => {
 
   const startTimer = mock<(cut: () => void, durationMs: number) => () => void>(() => () => {});
 
-  await runBundleInstall(dialStubAgent(join(ctx.directoryPath, 'v.sock')), 'input', { startTimer });
+  await runBundleInstall(dialStubAgent(join(ctx.directoryPath, 'v.sock')), 'input', {
+    openExec: openExecStream,
+    startTimer,
+  });
 
   expect(startTimer).toHaveBeenCalledExactlyOnceWith(expect.any(Function), 10_000);
 });

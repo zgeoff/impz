@@ -1,12 +1,8 @@
 import { expect, mock, test } from 'bun:test';
 import { buildRangeMatcher } from '@impz/shared/addresses/build-range-matcher';
+import { buildRefused } from '../../core/tables/refused';
 import { REFUSED_RANGES4 } from './refused-ranges4';
-import {
-  TunnelRefusedError,
-  isRefusedAddress,
-  requireUplinkRoute,
-  resolveTunnelTarget,
-} from './resolve-tunnel-target';
+import { checkUplinkRoute, isRefusedAddress, resolveTunnelTarget } from './resolve-tunnel-target';
 
 test.each([
   ['2001:db8:a::2'],
@@ -57,9 +53,8 @@ test('it refuses a name with any refused answer', async () => {
       isRefused: buildRangeMatcher(REFUSED_RANGES4),
       hasIPv6: false,
     }),
-  ).rejects.toThrowWithMessage(
-    TunnelRefusedError,
-    'rebind.test resolves to 127.0.0.1, which a tunnel may not reach',
+  ).resolves.toStrictEqual(
+    buildRefused('FORBIDDEN', 'rebind.test resolves to 127.0.0.1, which a tunnel may not reach'),
   );
 });
 
@@ -71,7 +66,7 @@ test('it refuses a name with no answer', async () => {
       isRefused: () => false,
       hasIPv6: false,
     }),
-  ).rejects.toThrowWithMessage(TunnelRefusedError, 'none.test has no address a tunnel may dial');
+  ).resolves.toStrictEqual(buildRefused('FORBIDDEN', 'none.test has no address a tunnel may dial'));
 });
 
 test("it refuses the host's own IP literal without DNS", async () => {
@@ -81,9 +76,8 @@ test("it refuses the host's own IP literal without DNS", async () => {
       isRefused: () => false,
       hasIPv6: false,
     }),
-  ).rejects.toThrowWithMessage(
-    TunnelRefusedError,
-    '203.0.114.7 resolves to 203.0.114.7, which a tunnel may not reach',
+  ).resolves.toStrictEqual(
+    buildRefused('FORBIDDEN', '203.0.114.7 resolves to 203.0.114.7, which a tunnel may not reach'),
   );
 });
 
@@ -110,9 +104,8 @@ test('it resolves a name through the system resolver', async () => {
 test("it refuses the host's own interface address by default", async () => {
   await expect(
     resolveTunnelTarget('::1', { isRefused: () => false, hasIPv6: true }),
-  ).rejects.toThrowWithMessage(
-    TunnelRefusedError,
-    '::1 resolves to ::1, which a tunnel may not reach',
+  ).resolves.toStrictEqual(
+    buildRefused('FORBIDDEN', '::1 resolves to ::1, which a tunnel may not reach'),
   );
 });
 
@@ -136,41 +129,47 @@ test.each([
   ['2606:4700::1', 'eth1'],
 ])("it lets a public imp's tunnel to %s leave by uplink %s", async (address, dev) => {
   await expect(
-    requireUplinkRoute('a.example', address, { ipv4: ['eth0'], ipv6: ['eth1'] }, () =>
+    checkUplinkRoute('a.example', address, { ipv4: ['eth0'], ipv6: ['eth1'] }, () =>
       Promise.resolve(dev),
     ),
-  ).resolves.toBeUndefined();
+  ).resolves.toBeNull();
 });
 
 test("it refuses a public imp's IPv4 tunnel that leaves by another interface", async () => {
   await expect(
-    requireUplinkRoute('b.example', '44.0.0.9', { ipv4: ['eth0'], ipv6: ['eth1'] }, () =>
+    checkUplinkRoute('b.example', '44.0.0.9', { ipv4: ['eth0'], ipv6: ['eth1'] }, () =>
       Promise.resolve('wg0'),
     ),
-  ).rejects.toThrowWithMessage(
-    TunnelRefusedError,
-    'b.example resolves to 44.0.0.9, which the host reaches by wg0, not by a default route',
+  ).resolves.toStrictEqual(
+    buildRefused(
+      'FORBIDDEN',
+      'b.example resolves to 44.0.0.9, which the host reaches by wg0, not by a default route',
+    ),
   );
 });
 
 test("it refuses a public imp's IPv6 tunnel that leaves by the IPv4 uplink", async () => {
   await expect(
-    requireUplinkRoute('c.example', '2606:4700::2', { ipv4: ['eth0'], ipv6: ['eth1'] }, () =>
+    checkUplinkRoute('c.example', '2606:4700::2', { ipv4: ['eth0'], ipv6: ['eth1'] }, () =>
       Promise.resolve('eth0'),
     ),
-  ).rejects.toThrowWithMessage(
-    TunnelRefusedError,
-    'c.example resolves to 2606:4700::2, which the host reaches by eth0, not by a default route',
+  ).resolves.toStrictEqual(
+    buildRefused(
+      'FORBIDDEN',
+      'c.example resolves to 2606:4700::2, which the host reaches by eth0, not by a default route',
+    ),
   );
 });
 
 test("it refuses a public imp's tunnel whose route cannot be read", async () => {
   await expect(
-    requireUplinkRoute('d.example', '203.0.113.9', { ipv4: ['eth0'], ipv6: ['eth1'] }, () =>
+    checkUplinkRoute('d.example', '203.0.113.9', { ipv4: ['eth0'], ipv6: ['eth1'] }, () =>
       Promise.reject(new Error('RTNETLINK answers: Network is unreachable')),
     ),
-  ).rejects.toThrowWithMessage(
-    TunnelRefusedError,
-    'd.example: no route to 203.0.113.9: RTNETLINK answers: Network is unreachable',
+  ).resolves.toStrictEqual(
+    buildRefused(
+      'FORBIDDEN',
+      'd.example: no route to 203.0.113.9: RTNETLINK answers: Network is unreachable',
+    ),
   );
 });

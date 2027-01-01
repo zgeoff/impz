@@ -1,6 +1,7 @@
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createForwarder } from '../../features/credential-broker/tls/create-forwarder';
+import { buildImpdLog } from '../../impd/build-impd-log';
 import { createSendWithCA } from '../../platform/http/send-with-ca';
 import { setupLogging } from '../../platform/process/setup-logging';
 import { buildMockCredential } from './build-mock-credential';
@@ -15,6 +16,7 @@ const upstream = startStubCutStream(stack, 'data: first\n\n');
 const forward = createForwarder({
   now: Date.now,
   fetch: createSendWithCA(fetch),
+  log: buildImpdLog('broker'),
   impId: 'imp-1',
   impName: 'web',
   host: 'api.example.com',

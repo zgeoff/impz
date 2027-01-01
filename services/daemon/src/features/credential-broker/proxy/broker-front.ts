@@ -7,14 +7,11 @@ import { getErrorMessage } from '@impz/shared';
 import { createCountedLimit } from '@impz/shared/limits/counted-limit';
 import type { CountedLimit } from '@impz/shared/limits/counted-limit';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
-import type { SlotLease } from '../../../core/drivers/network/slot-lease';
-import type { GuestNetwork } from '../../../core/life/leases/types';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { AuditedImpFields } from '../../../services/access/audit/types';
-import { isTunnelAllowed } from '../../../services/network-policy/build-allow-rules';
-import { TunnelRefusedError } from '../../../services/network-policy/resolve-tunnel-target';
+import { isRefused } from '../../../core/tables/refused';
+import type { Log } from '../../../core/tables/types';
 import type { NewAuditEntry } from '../audit/types';
 import type { TerminatorKey } from '../tls/terminators';
+import type { AuditedImpFields, FindLease, GuestLease, TunnelRules } from '../types';
 import { parseConnectHead } from './connect-head';
 import { createAcceptFence } from './create-accept-fence';
 import { readConnectHead } from './read-connect-head';
@@ -35,15 +32,13 @@ interface TunnelPeer extends AuditedImpFields {
   readonly egress: EgressPolicy;
 }
 
-export interface BrokerFrontDeps {
-  // 'open' leases only
-  readonly findLease: GuestNetwork['findLease'];
+export interface BrokerFrontDeps extends TunnelRules {
+  readonly findLease: FindLease;
+  readonly log: Pick<Log, 'warn'>;
 
   readonly readPeer: (impId: string) => Promise<TunnelPeer | undefined>;
   readonly isGranted: (leaseId: string, host: string) => Promise<boolean>;
   readonly openTerminator: (key: TerminatorKey) => Promise<string>;
-
-  readonly resolveTunnelTarget: (host: string, mode: EgressMode) => Promise<string>;
 
   readonly recordAudit: (entry: NewAuditEntry, lease: AuditedLease) => void;
   readonly now: () => number;
@@ -77,7 +72,7 @@ const DRAIN_TIMEOUT_MS = 5000;
 
 export function startBrokerFront(port: number, deps: BrokerFrontDeps): Promise<BrokerFront> {
   const open = createCountedLimit(deps.maxConnectionsPerLease ?? MAX_CONNECTIONS_PER_LEASE);
-  const tunnels = createTunnelRegistry(deps.resolveTunnelTarget);
+  const tunnels = createTunnelRegistry(deps);
 
   // each open connection, with the imp whose guest opened it
   const sockets = new Map<Socket, string>();
@@ -169,7 +164,7 @@ interface TunnelTarget {
 }
 
 interface TunnelRegistry {
-  readonly add: (lease: Pick<SlotLease, 'leaseId' | 'impId'>, socket: Socket) => void;
+  readonly add: (lease: GuestLease, socket: Socket) => void;
   readonly setHost: (leaseId: string, socket: Socket, host: string) => void;
 
   readonly drop: (leaseId: string, socket: Socket) => void;
@@ -192,7 +187,7 @@ interface TunnelEntry {
 }
 
 // Keyed by lease, so a slot's next lease starts with none of the tunnels of the last.
-function createTunnelRegistry(resolveTarget: BrokerFrontDeps['resolveTunnelTarget']) {
+function createTunnelRegistry(rules: TunnelRules) {
   const tunnels = new Map<string, Map<Socket, TunnelEntry>>();
 
   const registry: TunnelRegistry = {
@@ -239,7 +234,7 @@ function createTunnelRegistry(resolveTarget: BrokerFrontDeps['resolveTunnelTarge
 
       return (
         entry.policy === null ||
-        (isTunnelAllowed(entry.policy, entry.host) &&
+        (rules.isTunnelAllowed(entry.policy, entry.host) &&
           (entry.isPublicTarget || !EGRESS_MODE_TRAITS[entry.policy.mode].isPublic))
       );
     },
@@ -259,7 +254,7 @@ function createTunnelRegistry(resolveTarget: BrokerFrontDeps['resolveTunnelTarge
           // the host's routes may change before the imp is public again
           entry.isPublicTarget &&= EGRESS_MODE_TRAITS[policy.mode].isPublic;
 
-          if (entry.host !== null && !isTunnelAllowed(policy, entry.host)) {
+          if (entry.host !== null && !rules.isTunnelAllowed(policy, entry.host)) {
             socket.destroy();
           }
         }
@@ -272,9 +267,11 @@ function createTunnelRegistry(resolveTarget: BrokerFrontDeps['resolveTunnelTarge
       for (const [socket, entry] of own) {
         if (!socket.destroyed && !entry.isPublicTarget && entry.address !== null) {
           // the check that a new tunnel passes, with the address as its host
-          const checked = await toSettledResult(resolveTarget(entry.address, policy.mode));
+          const checked = await toSettledResult(
+            rules.resolveTunnelTarget(entry.address, policy.mode),
+          );
 
-          entry.isPublicTarget = checked.status === 'fulfilled';
+          entry.isPublicTarget = checked.status === 'fulfilled' && !isRefused(checked.value);
 
           if (!entry.isPublicTarget) {
             socket.destroy();
@@ -291,7 +288,7 @@ interface GuestConnection {
   readonly socket: Socket;
 
   // the open lease of the socket's source when impd accepted it
-  readonly lease: SlotLease;
+  readonly lease: GuestLease;
 }
 
 async function handleConnection(
@@ -303,8 +300,7 @@ async function handleConnection(
   try {
     await runConnection(connection, deps, open, tunnels);
   } catch (error) {
-    getImpdLogger('broker').warning('{error}', { error: getErrorMessage(error) });
-
+    deps.log.warn('{error}', { error: getErrorMessage(error) });
     connection.socket.destroy();
   }
 }
@@ -472,15 +468,13 @@ async function runConnection(
     host: head.host,
   };
 
-  if (!isTunnelAllowed(current.egress, head.host)) {
+  if (!deps.isTunnelAllowed(current.egress, head.host)) {
     sendRefusal(current, egressRefusal);
 
     return;
   }
 
-  const [resolved] = await Promise.allSettled([
-    deps.resolveTunnelTarget(head.host, current.egress.mode),
-  ]);
+  const resolved = await toSettledResult(deps.resolveTunnelTarget(head.host, current.egress.mode));
 
   // the lease may have retired while the target resolved, and its drain has run by now
   if (deps.findLease({ leaseId: lease.leaseId }) === null) {
@@ -489,25 +483,26 @@ async function runConnection(
     return;
   }
 
-  if (resolved?.status !== 'fulfilled') {
-    const error: unknown = resolved?.reason;
-
-    if (error instanceof TunnelRefusedError) {
-      sendRefusal(current, {
-        status: 403,
-        message: getErrorMessage(error),
-        reason: 'address-refused',
-        method: 'CONNECT',
-        host: head.host,
-      });
-    } else {
-      sendReply(socket, 502, getErrorMessage(error), startDeadline(REFUSED_TIMEOUT_MS));
-    }
+  if (resolved.status === 'rejected') {
+    sendReply(socket, 502, getErrorMessage(resolved.reason), startDeadline(REFUSED_TIMEOUT_MS));
 
     return;
   }
 
   const address = resolved.value;
+
+  if (isRefused(address)) {
+    sendRefusal(current, {
+      status: 403,
+      message: address.message,
+      reason: 'address-refused',
+      method: 'CONNECT',
+      host: head.host,
+    });
+
+    return;
+  }
+
   const target = { address, mode: current.egress.mode };
 
   if (!tunnels.tryDial(lease.leaseId, socket, target)) {
