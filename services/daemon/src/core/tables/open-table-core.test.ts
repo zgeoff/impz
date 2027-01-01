@@ -22,19 +22,19 @@ import type { ImpID, Trx } from './types';
 async function setupTest() {
   const database = await createTestDatabase();
 
-  const leaseColumns = {
-    imp_leases: {
+  const addressColumns = {
+    unsettled_addresses: {
       impID: 'imp_id',
-      principal: 'principal',
-      label: 'label',
-      display: 'display',
-      until: 'until',
-      createdAtMs: 'created_at',
+      service: 'service',
+      attempt: 'attempt',
+      kind: 'kind',
+      formerPort: 'former_port',
+      mayHaveSent: 'may_have_sent',
     },
   } as const;
 
   const columns = {
-    ...leaseColumns,
+    ...addressColumns,
     networks: { id: 'id', name: 'name', createdAtMs: 'created_at' },
     network_members: { network: 'network_id', impID: 'imp_id' },
   } as const;
@@ -61,18 +61,18 @@ async function setupTest() {
     perImp: { network_members: 'right' },
   });
 
-  const leases = core.openTables<{ own: object; perImp: TableRows<typeof leaseColumns> }>({
-    feature: 'leases',
+  const addresses = core.openTables<{ own: object; perImp: TableRows<typeof addressColumns> }>({
+    feature: 'services',
     own: {},
-    perImp: { imp_leases: 'stays' },
+    perImp: { unsettled_addresses: 'stays' },
   });
 
-  core.requireOwners(new Set(['leases', 'networks']));
+  core.requireOwners(new Set(['services', 'networks']));
 
-  return { ...database, core, tables, leases, leaseColumns };
+  return { ...database, core, tables, addresses, addressColumns };
 }
 
-test('it projects logical lease fields from the migrated database', async () => {
+test('it projects logical address fields from the migrated database', async () => {
   const ctx = await setupTest();
   const imp = await createImp(ctx.db, buildMockNewImp());
 
@@ -83,41 +83,41 @@ test('it projects logical lease fields from the migrated database', async () => 
 
     invariant(!isRefused(proof));
 
-    await ctx.leases.putFor(trx, proof, 'imp_leases', {
-      principal: 'first',
-      label: 'hold',
-      display: 'initial',
-      createdAtMs: 7,
-      until: 12,
+    await ctx.addresses.putFor(trx, proof, 'unsettled_addresses', {
+      service: 'web',
+      attempt: 'initial',
+      kind: 'add',
+      mayHaveSent: 0,
+      formerPort: 8080,
     });
 
-    await ctx.leases.putFor(trx, proof, 'imp_leases', {
-      principal: 'first',
-      label: 'hold',
-      display: 'replaced',
-      createdAtMs: 9,
-      until: null,
+    await ctx.addresses.putFor(trx, proof, 'unsettled_addresses', {
+      service: 'web',
+      attempt: 'replaced',
+      kind: 'remove',
+      mayHaveSent: 1,
+      formerPort: null,
     });
   });
 
-  const rows = await ctx.leases
+  const rows = await ctx.addresses
     .select()
-    .from('imp_leases')
-    .where('until', '=', null)
-    .whereIn('principal', ['first'])
-    .where('createdAtMs', '>=', 9)
-    .orderBy('display', 'desc')
+    .from('unsettled_addresses')
+    .where('formerPort', '=', null)
+    .whereIn('service', ['web'])
+    .where('mayHaveSent', '>=', 1)
+    .orderBy('attempt', 'desc')
     .limit(1)
     .list();
 
   expect(rows).toStrictEqual([
     {
       impID: id,
-      principal: 'first',
-      label: 'hold',
-      display: 'replaced',
-      createdAtMs: 9,
-      until: null,
+      service: 'web',
+      attempt: 'replaced',
+      kind: 'remove',
+      mayHaveSent: 1,
+      formerPort: null,
     },
   ]);
 });
@@ -400,10 +400,10 @@ test('it refuses a revocation on a stays table even when the runtime caller has 
   await ctx.core.transact(async (trx) => {
     const log = buildStatementLog(ctx.db);
 
-    const attempt: unknown = Reflect.apply(ctx.leases.revokeFor, null, [
+    const attempt: unknown = Reflect.apply(ctx.addresses.revokeFor, null, [
       trx,
       'forged',
-      'imp_leases',
+      'unsettled_addresses',
       {},
     ]);
 
@@ -435,28 +435,28 @@ test('it rejects an inherited filter before issuing a broader delete', async () 
 test('it refuses to reclassify a scoped table by mutating the original registration', async () => {
   const ctx = await setupTest();
 
-  const rules: { imp_leases: 'stays' } = { imp_leases: 'stays' };
+  const rules: { unsettled_addresses: 'stays' } = { unsettled_addresses: 'stays' };
 
   const core = await openTableCore(ctx.db, {
-    columns: ctx.leaseColumns,
+    columns: ctx.addressColumns,
     existing: [],
     reservedLabels: [],
     activity: { isBusy: () => false, uses: () => ({}) },
   });
 
-  const tables = core.openTables<{ own: object; perImp: TableRows<typeof ctx.leaseColumns> }>({
-    feature: 'leases',
+  const tables = core.openTables<{ own: object; perImp: TableRows<typeof ctx.addressColumns> }>({
+    feature: 'services',
     own: {},
     perImp: rules,
   });
 
-  Reflect.set(rules, 'imp_leases', 'right');
+  Reflect.set(rules, 'unsettled_addresses', 'right');
 
   await core.transact(async (trx) => {
     const invocation: unknown = Reflect.apply(tables.revokeFor, null, [
       trx,
       'bad',
-      'imp_leases',
+      'unsettled_addresses',
       {},
     ]);
 

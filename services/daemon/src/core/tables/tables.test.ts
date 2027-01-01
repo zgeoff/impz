@@ -6,13 +6,13 @@ import type { ImpID, Trx } from './types';
 
 function setupTest() {
   return {
-    imp_leases: {
+    unsettled_addresses: {
       impID: 'imp_id',
-      principal: 'principal',
-      label: 'label',
-      display: 'display',
-      until: 'until',
-      createdAtMs: 'created_at',
+      service: 'service',
+      attempt: 'attempt',
+      kind: 'kind',
+      formerPort: 'former_port',
+      mayHaveSent: 'may_have_sent',
     },
   } as const;
 }
@@ -88,60 +88,60 @@ test('it rejects core tables and conflicting ownership and requires retained row
   expectTypeOf<Owner['own']['receipt']>().toEqualTypeOf<'outlives'>();
 });
 
-test('it derives the lease row shape from the migrated SQLite column types', () => {
+test('it derives the address row shape from the migrated SQLite column types', () => {
   const ctx = setupTest();
 
   type Rows = TableRows<typeof ctx>;
 
-  expectTypeOf<Rows['imp_leases']>().toEqualTypeOf<{
+  expectTypeOf<Rows['unsettled_addresses']>().toEqualTypeOf<{
     readonly impID: ImpID;
-    readonly principal: string;
-    readonly label: string;
-    readonly display: string;
-    readonly until: number | null;
-    readonly createdAtMs: number;
+    readonly service: string;
+    readonly attempt: string;
+    readonly kind: string;
+    readonly formerPort: number | null;
+    readonly mayHaveSent: number;
   }>();
 });
 
-test('it binds the opened lease catalog to the exact generated row type', () => {
+test('it binds the opened address catalog to the exact generated row type', () => {
   const ctx = setupTest();
 
   type Rows = TableRows<typeof ctx>;
 
-  interface LeaseTables {
+  interface AddressTables {
     own: object;
     perImp: Rows;
   }
 
   interface Expected {
     readonly impID: ImpID;
-    readonly principal: string;
-    readonly label: string;
-    readonly display: string;
-    readonly until: number | null;
-    readonly createdAtMs: number;
+    readonly service: string;
+    readonly attempt: string;
+    readonly kind: string;
+    readonly formerPort: number | null;
+    readonly mayHaveSent: number;
   }
 
   interface Correct {
     own: object;
-    perImp: { imp_leases: Expected };
+    perImp: { unsettled_addresses: Expected };
   }
 
-  interface WrongEnd {
+  interface WrongPort {
     own: object;
-    perImp: { imp_leases: Omit<Expected, 'until'> & { until: string } };
+    perImp: { unsettled_addresses: Omit<Expected, 'formerPort'> & { formerPort: string } };
   }
 
   interface MissingID {
     own: object;
-    perImp: { imp_leases: Omit<Expected, 'impID'> };
+    perImp: { unsettled_addresses: Omit<Expected, 'impID'> };
   }
 
   const check = (open: OpenTables<Rows>) => {
-    expectTypeOf<Parameters<typeof open<Correct>>[0]>().toEqualTypeOf<TablesSpec<LeaseTables>>();
-    expectTypeOf<Parameters<typeof open<WrongEnd>>[0]>().toBeNever();
+    expectTypeOf<Parameters<typeof open<Correct>>[0]>().toEqualTypeOf<TablesSpec<AddressTables>>();
+    expectTypeOf<Parameters<typeof open<WrongPort>>[0]>().toBeNever();
     expectTypeOf<Parameters<typeof open<MissingID>>[0]>().toBeNever();
-    expectTypeOf<{ imp_leases: true }>().not.toExtend<TablesSpec<LeaseTables>['own']>();
+    expectTypeOf<{ unsettled_addresses: true }>().not.toExtend<TablesSpec<AddressTables>['own']>();
   };
 
   expectTypeOf(check).toBeFunction();
