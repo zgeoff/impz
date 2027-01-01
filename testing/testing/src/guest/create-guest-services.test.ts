@@ -199,6 +199,47 @@ test.each(['remove', 'restart'] as const)('it refuses to %s a missing service', 
   });
 });
 
+test.each(['remove', 'restart'] as const)(
+  'it refuses to %s a service that left only its log, and keeps the others running',
+  async (call) => {
+    const ctx = await setupTest();
+
+    await ctx.services.add({ name: 'box', service: { name: 'db', argv: ['store'] } });
+    await ctx.services.add({ name: 'box', service: { name: 'web', argv: ['serve'] } });
+    await ctx.services.remove({ name: 'box', service: 'web' });
+
+    await expect(ctx.services[call]({ name: 'box', service: 'web' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      data: { kind: 'service', name: 'web' },
+    });
+
+    expect(ctx.runs.map((run) => [run.argv[0], run.closed.aborted])).toStrictEqual([
+      ['store', false],
+      ['serve', true],
+    ]);
+  },
+);
+
+test('it restarts a failed service without its last exit or its count of restarts', async () => {
+  const ctx = await setupTest();
+
+  const run = ctx.handler.current;
+
+  ctx.handler.current = () => ({ code: 4 });
+
+  await ctx.services.add({ name: 'box', service: { name: 'web', argv: ['serve'] } });
+
+  ctx.handler.current = run;
+
+  await ctx.services.restart({ name: 'box', service: 'web' });
+
+  const listed = await ctx.services.list({ name: 'box' });
+
+  expect(listed.services).toMatchObject([
+    { name: 'web', state: 'running', restarts: 0, lastExit: null },
+  ]);
+});
+
 test.each([
   { user: 'worker:', root: true },
   { user: ':dev', root: true },

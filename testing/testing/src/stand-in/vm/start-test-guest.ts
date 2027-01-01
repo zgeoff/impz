@@ -1,16 +1,16 @@
 import { onTestFinished } from 'bun:test';
 import { randomUUID } from 'node:crypto';
-import type { Socket } from 'node:net';
 import type { MessageInitShape } from '@bufbuild/protobuf';
-import { ErrorResponseSchema, FRAME_TYPES, encodeMessageFrame } from '@impz/agent-protocol';
-import type { AgentErrorCode, AgentFrame, InnerStatusSchema, Request } from '@impz/agent-protocol';
+import type { AgentFrame, InnerStatusSchema, Request } from '@impz/agent-protocol';
 import { systemClock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createTestGuests } from '../../guest/create-test-guests';
 import type { TestDialHandler, TestExec, TestExecHandler, TestExit } from '../../types';
 import { STUB_AGENT_VERSION } from './build-stub-vmm';
+import { createGuestFaults } from './create-guest-faults';
+import type { GuestFaultOptions } from './create-guest-faults';
 
-export interface TestGuestStartOptions {
+export interface TestGuestStartOptions extends GuestFaultOptions {
   // runs each program; with none, a program runs until its connection ends or the test ends it
   readonly exec?: TestExecHandler;
   readonly dial?: TestDialHandler;
@@ -21,8 +21,8 @@ export interface TestGuestStartOptions {
   // the guest waits in a boot template for its claim
   readonly isParked?: boolean;
 
-  // the ops an older agent doesn't know, which it answers with UNKNOWN_OP
-  readonly lacks?: readonly string[];
+  // the user that the image names, 'dev' with none
+  readonly imageUser?: string;
 
   // an agent from before the output offsets, which has no offset fields, no session.tap and no
   // session.attach-checked, and keeps no log
@@ -33,11 +33,6 @@ export interface TestGuestStartOptions {
 
   // ends the guest; with none, it ends with the test
   readonly stack?: Readonly<AsyncDisposableStack>;
-}
-
-interface OpFailure {
-  readonly code: AgentErrorCode;
-  readonly message: string;
 }
 
 interface Program {
@@ -61,7 +56,6 @@ export async function startTestGuest(
   // the agent keeps its answer to the last claim alone, until its VM boots again
   const boot = { id: options.bootId ?? randomUUID(), lastClaim: '' };
 
-  const failures = new Map<string, OpFailure>();
   const programs = new Map<string, Program>();
 
   const playProgram: TestExecHandler = (run) =>
@@ -75,23 +69,7 @@ export async function startTestGuest(
       });
     });
 
-  const answerFirst = (socket: Socket, request: Request): boolean => {
-    const failure = failures.get(request.op);
-
-    if (failure !== undefined) {
-      sendError(socket, failure);
-
-      return true;
-    }
-
-    if (options.lacks?.includes(request.op) === true) {
-      sendError(socket, { code: 'UNKNOWN_OP', message: `unknown op ${request.op}` });
-
-      return true;
-    }
-
-    return false;
-  };
+  const faults = createGuestFaults(options);
 
   const guests = createTestGuests(stack, {
     clock: systemClock,
@@ -101,7 +79,9 @@ export async function startTestGuest(
       requests.push(request);
       received.push(frame);
     },
-    answerFirst,
+    answerFirst: faults.answerFirst,
+    sendServiceAnswer: faults.sendServiceAnswer,
+    imageUser: options.imageUser,
     exec: options.exec ?? playProgram,
     ...(options.dial !== undefined && { dial: options.dial }),
     ...(options.isParked !== undefined && { isParked: options.isParked }),
@@ -178,8 +158,14 @@ export async function startTestGuest(
       requireProgram(session).exit(exit);
     },
 
-    failOp: (op: string, failure: OpFailure): void => {
-      failures.set(op, failure);
+    failOp: faults.failOp,
+    cutNextServiceChange: faults.cutNextServiceChange,
+    holdNextAnswer: faults.holdNextAnswer,
+
+    // the open connections to the guest, and what ends each of them while the guest runs on
+    countConnections: () => guests.countConnections(GUEST_ID),
+    cutConnections: (): void => {
+      guests.cutConnections(GUEST_ID);
     },
     reboot: async (): Promise<void> => {
       boot.id = randomUUID();
@@ -204,8 +190,4 @@ function createTestStack(): AsyncDisposableStack {
   onTestFinished(() => stack.disposeAsync());
 
   return stack;
-}
-
-function sendError(socket: Socket, error: OpFailure): void {
-  socket.end(encodeMessageFrame(FRAME_TYPES.response, ErrorResponseSchema, { error }));
 }

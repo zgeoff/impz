@@ -1,14 +1,10 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
-import {
-  buildImpPaths,
-  buildTestVmPaths,
-  startStubServiceAgent,
-  updateImpMove,
-} from '@impz/daemon/test-utils';
+import { buildImpPaths, buildTestVmPaths, updateImpMove } from '@impz/daemon/test-utils';
 import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { waitFor } from '@zgeoff/testing';
@@ -452,8 +448,7 @@ test('it links the URL of each service that has a port', async () => {
 
   const web = await createReadyImp(ctx.client, { name: 'web' });
 
-  await startStubServiceAgent(buildTestVmPaths(ctx.harness.dataDir, web.id).vsockSocket, {
-    knowsServices: true,
+  await startTestGuest(buildTestVmPaths(ctx.harness.dataDir, web.id).vsockSocket, {
     stack: ctx.stack,
   });
 
