@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { open, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ignoreRejection } from '@zgeoff/std';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { createTempDir } from '@zgeoff/testing/fs';
 import { createMoveLife } from './create-move-life';
 import { createStubStartTimer } from './create-stub-start-timer';
@@ -21,9 +21,13 @@ test('it delivers a live peer deadline once and cancels a completed request', ()
   const ctx = setupTest();
   const fired: string[] = [];
 
-  ctx.startTimer(() => fired.push('expired'), 200);
+  ctx.startTimer(() => {
+    fired.push('expired');
+  }, 200);
 
-  const cancel = ctx.startTimer(() => fired.push('cancelled'), 100);
+  const cancel = ctx.startTimer(() => {
+    fired.push('cancelled');
+  }, 100);
 
   cancel();
 
@@ -124,7 +128,9 @@ test('it can restart while an interrupted file transfer waits for a peer that ne
   const resumed: string[] = [];
 
   const writing = ctx.wrapWrite('writeArtifactTree', async () => {
-    ctx.startTimer(() => peer.resolve(new Response()), 300);
+    ctx.startTimer(() => {
+      peer.resolve(new Response());
+    }, 300);
 
     await ctx.send(() => {
       sent.resolve();
@@ -161,4 +167,63 @@ test('it can restart while an interrupted file transfer waits for a peer that ne
     resumed: [],
     caller: 'pending',
   });
+});
+
+test('it parks a receiver that dies while reading the next disk bytes outside a storage call', async () => {
+  const ctx = setupTest();
+  const requested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const delivered = Promise.withResolvers<void>();
+
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull: async (controller) => {
+        requested.resolve();
+
+        await release.promise;
+
+        controller.enqueue(Uint8Array.of(65));
+        controller.close();
+        delivered.resolve();
+      },
+    },
+    { highWaterMark: 0 },
+  );
+
+  const response = await ctx.send(() => Promise.resolve(new Response(body)));
+
+  const reading = toSettledResult(response.text());
+
+  await requested.promise;
+
+  ctx.stop();
+
+  await ctx.waitForFiles();
+
+  release.resolve();
+
+  await delivered.promise;
+
+  const before = Bun.peek.status(reading);
+
+  ctx.unwind();
+
+  const after = await reading;
+
+  expect({ before, after }).toStrictEqual({
+    before: 'pending',
+    after: { status: 'rejected', reason: new Error('the killed program unwinds') },
+  });
+});
+
+test('it breaks a dead sender’s answer so the live peer can retry the read', async () => {
+  const ctx = setupTest();
+
+  const response = await ctx.answer(() => Promise.resolve(new Response('remaining')));
+
+  ctx.stop();
+
+  await ctx.waitForFiles();
+
+  await expect(response.text()).rejects.toThrow('the connection was cut');
 });

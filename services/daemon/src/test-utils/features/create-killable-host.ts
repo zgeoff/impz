@@ -115,39 +115,22 @@ export function createKillableHost(stack: Readonly<AsyncDisposableStack>, deaths
     options,
 
     // a call that this host makes to its peer
-    sendCall: async (send: () => Promise<Response>): Promise<Response> => {
+    sendCall: (send: () => Promise<Response>): Promise<Response> => {
       const life = readCaller();
 
-      if (life === undefined) {
-        return send();
-      }
-
-      const response = await life.send(send);
-
-      // A file transfer can be waiting for the next chunk when the receiver dies.
-      return life.ownsFile() ? cutAtDeath(response, life) : response;
+      return life === undefined ? send() : life.send(send);
     },
 
     // A call that its peer makes to this host. A dead host answers none, and cuts what it was
     // sending.
-    answerCall: async (respond: () => Promise<Response>): Promise<Response> => {
+    answerCall: (respond: () => Promise<Response>): Promise<Response> => {
       const life = readLife();
 
       if (starts.answering !== starts.count) {
-        throw new Error('the connection was refused');
+        return Promise.reject(new Error('the connection was refused'));
       }
 
-      if (life === undefined) {
-        return respond();
-      }
-
-      const answering = respond();
-
-      ignoreRejection(answering, 'a dead host fails its answers once it unwinds');
-
-      const response = await Promise.race([answering, waitForCut(life)]);
-
-      return cutAtDeath(response, life);
+      return life === undefined ? respond() : life.answer(respond);
     },
 
     // Does the work in each life, and answers with what was wrong in each one that ended it
@@ -230,40 +213,6 @@ function wrapWrites(storage: StorageBackend, life: KillPoints): StorageBackend {
     createImpDisk: (...args) => wrapWrite('createImpDisk', () => storage.createImpDisk(...args)),
     removeImpDisk: (...args) => wrapWrite('removeImpDisk', () => storage.removeImpDisk(...args)),
   };
-}
-
-function cutAtDeath(response: Response, life: KillPoints): Response {
-  const sent: ReadableStream<Uint8Array> | null = response.body;
-
-  if (sent === null) {
-    return response;
-  }
-
-  const reader = sent.getReader();
-  const cut = waitForCut(life);
-
-  ignoreRejection(cut, 'a host may die once its answer has gone');
-
-  const body = new ReadableStream<Uint8Array>({
-    pull: async (controller) => {
-      const next = await Promise.race([reader.read(), cut]);
-
-      if (next.done) {
-        controller.close();
-      } else {
-        controller.enqueue(next.value);
-      }
-    },
-    cancel: (reason) => reader.cancel(reason),
-  });
-
-  return new Response(body, response);
-}
-
-async function waitForCut(life: KillPoints): Promise<never> {
-  await life.stopped;
-
-  throw new Error('the connection was cut');
 }
 
 // What the work found wrong, or null when impd died at its point first. Past the end, no point

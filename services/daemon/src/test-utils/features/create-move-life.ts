@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { once } from 'node:events';
-import { toSettledResult } from '@zgeoff/std';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { buildKillPoints } from '../platform/build-kill-points';
@@ -37,10 +36,6 @@ export function createMoveLife(stopAt: StopAt, start: StartTimer = startRealTime
   };
 
   const runFile = async <T>(work: () => Promise<T>): Promise<T> => {
-    if (points.hasStopped()) {
-      return points.runCall(work);
-    }
-
     const finished = Promise.withResolvers<void>();
 
     const finish = () => {
@@ -50,15 +45,11 @@ export function createMoveLife(stopAt: StopAt, start: StartTimer = startRealTime
 
     pending.add(finished.promise);
 
-    const outcome = await toSettledResult(owner.run(finish, () => Promise.try(work)));
-
-    finish();
-
-    return points.runCall(() =>
-      outcome.status === 'rejected'
-        ? Promise.reject(outcome.reason)
-        : Promise.resolve(outcome.value),
-    );
+    try {
+      return await owner.run(finish, work);
+    } finally {
+      finish();
+    }
   };
 
   // The outer file operation cannot continue if the nested call parks. The nested
@@ -92,8 +83,28 @@ export function createMoveLife(stopAt: StopAt, start: StartTimer = startRealTime
       ),
     send: (send: () => Promise<Response>) =>
       waitForCall(
-        points.wrapCall('fetch', (dead) => Promise.race([owner.exit(send), waitForDeath(dead)])),
+        points.wrapCall('fetch', async (dead) => {
+          const sending = owner.exit(send);
+          const death = waitForDeath(dead);
+
+          const response = await Promise.race([sending, death]);
+
+          // A failed read could retry on the restarted host. Park the dead receiver
+          // even when its disk stage outlives the call that opened the file.
+          return wrapResponse(response, (read) =>
+            waitForCall(points.runCall(() => Promise.race([read(), death]))),
+          );
+        }),
       ),
+    answer: async (respond: () => Promise<Response>) => {
+      // The peer is alive. It needs a broken connection so it can retry.
+      const answering = respond();
+      const cut = waitForCut(points.stopped);
+
+      const response = await Promise.race([answering, cut]);
+
+      return wrapResponse(response, (read) => Promise.race([cut, read()]));
+    },
     waitForFiles: async () => {
       await points.stopped;
 
@@ -116,4 +127,41 @@ async function waitForDeath(dead: AbortSignal): Promise<never> {
   }
 
   throw new Error('impd died in the middle of the call');
+}
+
+function wrapResponse(
+  response: Response,
+  run: <T>(read: () => Promise<T>) => Promise<T>,
+): Response {
+  const sent: ReadableStream<Uint8Array> | null = response.body;
+
+  if (sent === null) {
+    return response;
+  }
+
+  const reader = sent.getReader();
+
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull: async (controller) => {
+        const next = await run(() => reader.read());
+
+        if (next.done) {
+          controller.close();
+        } else {
+          controller.enqueue(next.value);
+        }
+      },
+      cancel: (reason) => reader.cancel(reason),
+    },
+    { highWaterMark: 0 },
+  );
+
+  return new Response(body, response);
+}
+
+async function waitForCut(stopped: Promise<void>): Promise<never> {
+  await stopped;
+
+  throw new Error('the connection was cut');
 }
