@@ -39,7 +39,11 @@ const answer = await client.operations.cancel({ id }); // the operation, or refu
 
 ## What an event says
 
-Declare the events in this feature's `public.ts`.
+Declare the events in [`imp-event-schema.ts`](../../../libs/api/src/schemas/imp-event-schema.ts) in
+the API package. Keep them out of this feature's folder, because the core and the client use them in
+a build without this feature too. The test
+`it creates, sleeps and wakes an imp in a build without Events and operations` in
+`scripts/generate/generate-public-api.test.ts` covers that build.
 
 ```ts
 // The imp as it was then: the fields of imps.get that come from its row, with the same names and
