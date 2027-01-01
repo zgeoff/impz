@@ -503,7 +503,7 @@ test('#restoreBackup brings back every carried field of an imp, each with a valu
     owner: { iss: 'https://id.example', sub: 'gardener' },
     httpPort: 8088,
     servicePorts: { api: 9000 },
-    isIdentityResetPending: true,
+    isIdentityResetPending: false,
     start: false,
   });
 

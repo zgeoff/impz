@@ -385,7 +385,7 @@ test('it boots a template copy without a reset after its first boot', async () =
   ]);
 });
 
-test('it boots an imp from a docker image without a reset', async () => {
+test('it gives every new imp an identity', async () => {
   const ctx = await setupTest();
 
   const baseImage = buildMockNewImage({ name: 'base', sizeBytes: 6 });
@@ -396,7 +396,7 @@ test('it boots an imp from a docker image without a reset', async () => {
 
   await ctx.impd.imps.createImp({ name: 'plain', image: 'base' });
 
-  expect(ctx.fake.boots).toStrictEqual([{ hostname: 'plain', isIdentityReset: false }]);
+  expect(ctx.fake.boots).toStrictEqual([{ hostname: 'plain', isIdentityReset: true }]);
 });
 
 test('it marks a template copy made stopped as owing the reset', async () => {

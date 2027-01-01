@@ -879,7 +879,7 @@ test('it carries every field of an imp, each with a value other than its default
     httpPort: 8088,
     servicePorts: { api: 9000 },
     isBackedUp: false,
-    isIdentityResetPending: true,
+    isIdentityResetPending: false,
     isDiskGrowPending: true,
     start: false,
   });
