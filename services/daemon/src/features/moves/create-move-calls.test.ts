@@ -480,7 +480,9 @@ test('it refuses to give a move up for a credential that was removed after the a
 
   const kept = await ctx.client.moves.list();
 
-  expect(kept).toMatchObject([{ ticket, imp: { id: ctx.id }, phase: 'offered' }]);
+  expect(kept).toMatchObject([
+    { ticket, imp: { id: ctx.id, name: 'dev' }, phase: 'offered', isOpen: true },
+  ]);
 });
 
 test('it refuses to give up a move that has handed its imp over', async () => {

@@ -1,5 +1,7 @@
 import { once } from 'node:events';
-import { copyFile, stat } from 'node:fs/promises';
+import { copyFile, mkdtemp, rmdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
 import type { TestImpd, TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { createStubBindMounts } from '@impz/testing/stand-in/vm/create-stub-bind-mounts';
@@ -196,6 +198,9 @@ function wrapWrites(storage: StorageBackend, life: KillPoints): StorageBackend {
 
   return {
     ...storage,
+
+    // what each view of a saved file starts with, so a dead impd begins no other
+    openPart: (...args) => life.runCall(() => storage.openPart(...args)),
     openArtifactTree: (...args) =>
       wrapWrite('openArtifactTree', () => storage.openArtifactTree(...args)),
     writeArtifactTree: (...args) =>
@@ -280,11 +285,15 @@ async function runUntilDeath<T>(
 }
 
 // A dead impd still runs the file steps between two calls that park, such as the few that make the
-// folder of a view before its bind. Each round here takes as long as one such step, so they have all
-// run before the next impd looks at the disk.
+// folder of a view before its bind. Each round here writes to the same disk, where a slow write holds
+// up both, so they have all run before the next impd looks at it.
 async function waitForFileSteps(): Promise<void> {
+  const prefix = join(tmpdir(), 'impd-death-');
+
   for (let round = 0; round < 25; round += 1) {
-    await stat(import.meta.path);
+    const folder = await mkdtemp(prefix);
+
+    await rmdir(folder);
   }
 }
 
