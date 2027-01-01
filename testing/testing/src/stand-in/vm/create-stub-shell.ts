@@ -1,3 +1,4 @@
+import invariant from 'tiny-invariant';
 import type { TestExec, TestExecHandler, TestExit } from '../../types';
 
 interface StubShellOptions {
@@ -26,11 +27,10 @@ const COMMANDS = new Map<string, (command: Readonly<StubCommand>) => TestExit | 
 
 const SIGINT = 2;
 const SIGKILL = 9;
-const SIGTERM = 15;
 
 // The commands of an imp for the `exec` of the fake guest, run as an argv or through `/bin/sh -c`:
 // cat, echo, fail, flood, head, talk and wait, and the script that writes a file. Every other
-// command runs until a signal or its client ends it, and `stubborn` ignores SIGTERM.
+// command runs until a signal or its client ends it, and `stubborn` ends on SIGKILL alone.
 export function createStubShell(options: Readonly<StubShellOptions> = {}) {
   const wait = options.wait ?? Bun.sleep;
 
@@ -50,9 +50,10 @@ export function createStubShell(options: Readonly<StubShellOptions> = {}) {
     const state = { isOver: false };
 
     run.onSignal((signal) => {
+      input.push(`signal:${String(signal)}`);
       signals.push(`${command.text}:${String(signal)}`);
 
-      if (signal === SIGKILL || (signal === SIGTERM && command.verb !== 'stubborn')) {
+      if (signal === SIGKILL || command.verb !== 'stubborn') {
         ended.resolve({ code: 0, signal });
       }
     });
@@ -99,14 +100,13 @@ export function createStubShell(options: Readonly<StubShellOptions> = {}) {
   return {
     exec,
     files,
-
-    // each command, in order, as the guest was asked to run it
     requests,
 
-    // what the commands read on stdin, and `resize:<cols>x<rows>` for each new terminal size
+    // what the commands got, in order: the text they read on stdin, `resize:<cols>x<rows>` for a
+    // new terminal size, and `signal:<signal>`
     input,
 
-    // `<command>:<signal>` for each signal a command got
+    // `<command>:<signal>` for each signal
     signals,
 
     // each command whose client left while it ran
@@ -127,8 +127,8 @@ function parseCommand(argv: readonly string[]): ParsedCommand {
     return { text: argv.join(' '), verb: program, args: argv.slice(1) };
   }
 
-  // a script with a path after its name writes its stdin to that path
-  if (path !== undefined) {
+  // the script that writes a file takes its path as $1
+  if (path !== undefined && script.includes('cat > "$')) {
     return { text: script, verb: 'write', args: [path] };
   }
 
@@ -150,13 +150,17 @@ function createKeptStream() {
     },
   });
 
+  const controller = held.controller;
+
+  invariant(controller !== null, 'a stream starts as it is created');
+
   return {
     stream,
     write: (chunk: Uint8Array): void => {
-      held.controller?.enqueue(chunk);
+      controller.enqueue(chunk);
     },
     close: (): void => {
-      held.controller?.close();
+      controller.close();
     },
   };
 }

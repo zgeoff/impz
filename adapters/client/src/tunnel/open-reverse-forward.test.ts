@@ -58,7 +58,7 @@ test('it listens where impd answers', async () => {
   expect(listening).toStrictEqual({ path: '/tmp/app.sock', port: null });
 });
 
-test('it relays a client in the imp that it accepts', async () => {
+test('it relays each client in the imp that it accepts', async () => {
   const ctx = await setupTest();
   const guest = await ctx.startGuest('box');
 
@@ -89,16 +89,22 @@ test('it relays a client in the imp that it accepts', async () => {
 
   await forward.listening;
 
-  const client = await guest.connect('/tmp/app.sock');
-  const [asked] = await once(client, 'data');
+  const first = await guest.connect('/tmp/app.sock');
+  const [askedFirst] = await once(first, 'data');
+  const second = await guest.connect('/tmp/app.sock');
+  const [askedSecond] = await once(second, 'data');
 
-  client.end(`got ${String(asked)}`);
+  second.end(`second got ${String(askedSecond)}`);
+
+  await finished(second);
+
+  first.end(`first got ${String(askedFirst)}`);
+
+  await finished(first);
 
   await waitFor(() => {
-    expect(replies).toStrictEqual(['got hello']);
+    expect(replies).toStrictEqual(['second got hello', 'first got hello']);
   });
-
-  await finished(client);
 });
 
 test('it ends as lost when its listener in the imp ends', async () => {

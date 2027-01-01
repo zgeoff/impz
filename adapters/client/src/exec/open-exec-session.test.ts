@@ -189,7 +189,7 @@ test('it sends a resize made while the start waits on impd after the start', asy
   const outcome = await held.session.outcome;
 
   expect(outcome).toStrictEqual({ kind: 'exit', code: null, signal: 'SIGTERM' });
-  expect(ctx.shell.input).toStrictEqual(['resize:100x40']);
+  expect(ctx.shell.input).toStrictEqual(['resize:100x40', 'signal:15']);
 });
 
 test('it sends a signal made before the socket opens after the start', async () => {

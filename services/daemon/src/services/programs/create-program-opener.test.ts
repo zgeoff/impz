@@ -241,8 +241,14 @@ test('it runs an exec through the agent for the resolved VM', async () => {
 
   const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
+  const commands: (readonly string[])[] = [];
+
   await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    exec: () => ({ code: 3 }),
+    exec: (run) => {
+      commands.push(run.argv);
+
+      return { code: 3 };
+    },
     stack: ctx.stack,
   });
 
@@ -252,9 +258,10 @@ test('it runs an exec through the agent for the resolved VM', async () => {
 
   const events = await Array.fromAsync(stream.events());
 
-  expect({ impID: stream.impId, exit: events.at(-1) }).toStrictEqual({
+  expect({ impID: stream.impId, commands, events }).toStrictEqual({
     impID: imp.id,
-    exit: { type: 'exit', code: 3, signal: 0 },
+    commands: [['fail']],
+    events: [{ type: 'exit', code: 3, signal: 0 }],
   });
 });
 

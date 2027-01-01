@@ -10,6 +10,7 @@ import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { ORPCError } from '@orpc/client';
 import { waitFor } from '@zgeoff/testing';
 import { http } from 'msw';
+import invariant from 'tiny-invariant';
 import { createImpClient } from '../create-imp-client';
 import { makeStubImpdWithoutFeature } from '../test-utils/make-stub-impd-without-feature';
 import { ExecError } from './exec-error';
@@ -482,7 +483,10 @@ test("#openExec starts a command that requires the broker with the broker's vari
   await handle.exit;
 
   expect(ctx.shell.requests).toMatchObject([
-    { argv: ['fail'], env: expect.toContainKey('HTTPS_PROXY') },
+    {
+      argv: ['fail'],
+      env: expect.objectContaining({ HTTPS_PROXY: expect.stringMatching(/^http:\/\//u) }),
+    },
   ]);
 });
 
@@ -703,7 +707,11 @@ test('#openAttach resumes at its place in the output and gives the offset at the
 
   guest.writeOutput('counted', `${'x'.repeat(95)}tail!`);
 
-  const generation = guest.readSession('counted')?.generation ?? '';
+  const session = guest.readSession('counted');
+
+  invariant(session !== undefined);
+
+  const generation = session.generation;
   const resumeFrom = { executionGeneration: generation, offset: 95 };
 
   const handle = await ctx.client.openAttach('dev', 'counted', { resumeFrom });
@@ -830,7 +838,11 @@ test('#openAttach rejects a resume past the end as an InvalidResumeError with it
 
   guest.writeOutput('main', 'x'.repeat(100));
 
-  const generation = guest.readSession('main')?.generation ?? '';
+  const session = guest.readSession('main');
+
+  invariant(session !== undefined);
+
+  const generation = session.generation;
   const resumeFrom = { executionGeneration: generation, offset: 101 };
 
   const handle = await ctx.client.openAttach('dev', 'main', { resumeFrom });

@@ -96,28 +96,49 @@ test('it prints the bytes that flood asks for, from HEAD to TAIL', async () => {
   const stream = await ctx.open({ argv: ['flood', '5000'] });
   const events = await Array.fromAsync(stream.events());
 
-  const output = Buffer.concat(
-    events.map((event) => (event.type === 'stdout' ? event.data : Buffer.alloc(0))),
-  ).toString();
-
-  expect(output).toBe(`HEAD${'x'.repeat(4992)}TAIL`);
+  expect(events).toStrictEqual([
+    { type: 'stdout', data: new TextEncoder().encode(`HEAD${'x'.repeat(4092)}`) },
+    { type: 'stdout', data: new TextEncoder().encode(`${'x'.repeat(900)}TAIL`) },
+    { type: 'exit', code: 0, signal: 0 },
+  ]);
 });
 
-test('it keeps the file that a script writes, and prints its first bytes', async () => {
+test('it keeps the file that a script writes', async () => {
   const ctx = await setupTest();
-  const writing = await ctx.open({ argv: ['/bin/sh', '-c', 'cat > "$1"', 'sh', '/srv/note'] });
+  const stream = await ctx.open({ argv: ['/bin/sh', '-c', 'cat > "$1"', 'sh', '/srv/note'] });
 
-  writing.writeStdin(new TextEncoder().encode('a note'));
-  writing.closeStdin();
+  stream.writeStdin(new TextEncoder().encode('a note'));
+  stream.closeStdin();
 
-  await Array.fromAsync(writing.events());
-
-  const stream = await ctx.open({ argv: ['head', '-c', '3', '/srv/note'] });
   const events = await Array.fromAsync(stream.events());
+
+  expect(events).toStrictEqual([{ type: 'exit', code: 0, signal: 0 }]);
 
   expect(ctx.shell.files).toStrictEqual(
     new Map([['/srv/note', new TextEncoder().encode('a note')]]),
   );
+});
+
+test('it runs a shell line that takes arguments and writes no file as the command it holds', async () => {
+  const ctx = await setupTest();
+  const stream = await ctx.open({ argv: ['/bin/sh', '-c', 'echo hi', 'sh', '/srv/note'] });
+  const events = await Array.fromAsync(stream.events());
+
+  expect(events).toStrictEqual([
+    { type: 'stdout', data: new TextEncoder().encode('hi\n') },
+    { type: 'exit', code: 0, signal: 0 },
+  ]);
+
+  expect(ctx.shell.files).toStrictEqual(new Map());
+});
+
+test('it prints the first bytes of a file for head', async () => {
+  const ctx = await setupTest();
+
+  ctx.shell.files.set('/srv/note', new TextEncoder().encode('a note'));
+
+  const stream = await ctx.open({ argv: ['head', '-c', '3', '/srv/note'] });
+  const events = await Array.fromAsync(stream.events());
 
   expect(events).toStrictEqual([
     { type: 'stdout', data: new TextEncoder().encode('a n') },
@@ -136,7 +157,16 @@ test('it writes no file under /readonly', async () => {
 
   const events = await Array.fromAsync(stream.events());
 
-  expect(events.at(-1)).toStrictEqual({ type: 'exit', code: 1, signal: 0 });
+  expect(events).toStrictEqual([
+    {
+      type: 'stderr',
+      data: new TextEncoder().encode(
+        "mkdir: can't create directory '/readonly': Read-only file system\n",
+      ),
+    },
+    { type: 'exit', code: 1, signal: 0 },
+  ]);
+
   expect(ctx.shell.files).toStrictEqual(new Map());
 });
 
@@ -156,16 +186,19 @@ test('it ends wait once its time is over', async () => {
   ]);
 });
 
-test('it runs any other command until a signal ends it', async () => {
+test.each([
+  { name: 'SIGINT', signal: 2, code: 130 },
+  { name: 'SIGTERM', signal: 15, code: 143 },
+])('it runs any other command until $name ends it', async (row) => {
   const ctx = await setupTest();
   const stream = await ctx.open({ argv: ['sleepy'] });
 
-  stream.sendSignal(15);
+  stream.sendSignal(row.signal);
 
   const events = await Array.fromAsync(stream.events());
 
-  expect(ctx.shell.signals).toStrictEqual(['sleepy:15']);
-  expect(events).toStrictEqual([{ type: 'exit', code: 143, signal: 15 }]);
+  expect(ctx.shell.signals).toStrictEqual([`sleepy:${String(row.signal)}`]);
+  expect(events).toStrictEqual([{ type: 'exit', code: row.code, signal: row.signal }]);
 });
 
 test('it ends stubborn with SIGKILL alone', async () => {

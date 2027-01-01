@@ -200,20 +200,33 @@ test.each(['session.tap', 'session.attach-checked'])(
   },
 );
 
-test('it says that it kills the group of an exec with a kill grace', async () => {
+test.each([
+  {
+    name: 'the kill grace it was asked for',
+    askedMs: 50,
+    tty: false,
+    grace: { kill_grace_ms: 50 },
+  },
+  {
+    name: 'a minute for a longer kill grace',
+    askedMs: 120_000,
+    tty: false,
+    grace: { kill_grace_ms: 60_000 },
+  },
+  { name: 'no kill grace for a terminal', askedMs: 50, tty: true, grace: {} },
+])('it names $name as an exec starts', async (row) => {
   const ctx = setupTest();
 
   await ctx.startGuest();
 
-  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), {
+  const reply = await ctx.readReply({
+    op: 'exec',
     argv: ['sh'],
-    tty: false,
-    killGraceMs: 2000,
+    tty: row.tty,
+    killGraceMs: row.askedMs,
   });
 
-  onTestFinished(stream.close);
-
-  expect(stream.groupKill).toBeTrue();
+  expect(reply).toStrictEqual({ pid: expect.toBeNumber(), ...row.grace });
 });
 
 test('it ignores the kill grace as an agent from before it', async () => {

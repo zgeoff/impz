@@ -17,8 +17,6 @@ export interface GuestExecOptions {
   readonly imp: string;
   readonly pid: number;
   readonly handler: TestExecHandler;
-
-  // an older agent ignores the kill grace
   readonly lacksKillGrace: boolean;
   readonly reportError: (error: unknown) => void;
 }
