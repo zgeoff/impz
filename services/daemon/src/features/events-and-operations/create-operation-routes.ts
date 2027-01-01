@@ -149,11 +149,10 @@ export function createOperationRoutes(deps: OperationRouteDeps): OperationRoutes
     }
 
     if (deps.lifeKinds.includes(operation.kind)) {
-      return toApiOperation(
-        toWorkedOperation(operation, deps.readWork(operation.id)),
-        parked,
-        kind,
-      );
+      // a later call can resume a parked removal, which then ends after the work that stored it
+      const work = operation.kind === REMOVE_KIND ? null : deps.readWork(operation.id);
+
+      return toApiOperation(toWorkedOperation(operation, work), parked, kind);
     }
 
     return toApiOperation(operation, parked, kind);
@@ -357,15 +356,16 @@ export function createOperationRoutes(deps: OperationRouteDeps): OperationRoutes
             throw buildCaptureTooLateError();
           }
 
-          if (seen.operation.kind === REMOVE_KIND) {
-            return false;
-          }
-
           if (
             deps.lifeKinds.includes(seen.operation.kind) &&
             deps.operations.readParked(id) === null
           ) {
             throw buildLifeTooLateError();
+          }
+
+          // a parked removal stays, for the next remove to finish
+          if (seen.operation.kind === REMOVE_KIND) {
+            return false;
           }
 
           return seen.operation.kind === RESTORE_KIND || deps.operations.readParked(id) === null;
@@ -447,6 +447,6 @@ function buildCaptureTooLateError() {
 
 function buildLifeTooLateError() {
   return new ImpdError('TOO_LATE', {
-    message: 'A start, a sleep or a stop of an imp runs to its end.',
+    message: 'A start, a sleep, a stop or a removal of an imp runs to its end.',
   });
 }

@@ -264,8 +264,7 @@ internal paths. An ordinary removal resumes a retryable removal or ends
 [other parked work](./core/life.md#parked-work). A create still undoes its own work.
 
 Removal cancels nothing and cannot be cancelled. For a parked removal, `operations.cancel` still
-returns the operation unchanged. Until 17.30, keep the current operation visibility and return `{}`
-only after removal succeeds.
+returns the operation unchanged.
 
 At [startup](./core/start-and-stop.md#start), skip matching and repair for each imp with an open
 removal, even when parked. Protect every VM ID in the removal from the orphan sweep, including a

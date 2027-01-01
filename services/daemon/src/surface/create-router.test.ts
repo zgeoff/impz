@@ -436,7 +436,7 @@ test('#imps.remove refuses the id of an imp that a new imp under the name replac
 
   const first = await createReadyImp(ctx.client, { name: 'scratch', image: 'base' });
 
-  await ctx.client.imps.remove({ name: 'scratch' });
+  await ctx.client.imps.remove({ name: 'scratch', waitSeconds: 25 });
 
   const second = await createReadyImp(ctx.client, { name: 'scratch', image: 'base' });
 
@@ -462,7 +462,7 @@ test('#imps.remove removes the imp whose id the call names', async () => {
 
   const created = await createReadyImp(ctx.client, { name: 'scratch', image: 'base' });
 
-  await ctx.client.imps.remove({ name: 'scratch', id: created.id });
+  await ctx.client.imps.remove({ name: 'scratch', id: created.id, waitSeconds: 25 });
 
   const gone = await readImpByName(ctx.db, 'scratch');
 

@@ -80,7 +80,7 @@ test.each([
   {
     name: 'remove',
     end: (ctx: Awaited<ReturnType<typeof setupTest>>) =>
-      ctx.impd.client.imps.remove({ name: 'box' }),
+      ctx.impd.client.imps.remove({ name: 'box', waitSeconds: 25 }),
   },
 ])('it aborts the session’s closed signal on a $name of its imp', async (row) => {
   const ctx = await setupTest();

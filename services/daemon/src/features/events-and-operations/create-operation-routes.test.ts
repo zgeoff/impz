@@ -124,6 +124,58 @@ test('#operations.get answers for an imp that is gone only to who started it and
   await expect(hidden).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
+test('#operations.wait gives the end of a removal to who asked for it, and hides it from others', async () => {
+  const ctx = await setupTest();
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const made = await ctx.client.tokens.create({ name: 'owner', scope: 'manage', imps: ['dev'] });
+  const other = await ctx.createCaller('other', 'manage', ['dev*']);
+
+  const owner = ctx.buildRawClient(made.secret);
+  const held = ctx.fake.hold('stop');
+
+  const removed = await owner.imps.remove({ name: 'dev' });
+
+  const id = removed.operationID ?? '';
+
+  await held.reached;
+
+  held.release();
+
+  const ended = await waitForOperation(owner, id);
+  const listed = await owner.operations.list();
+
+  expect([removed.state, ended.state]).toStrictEqual(['running', 'succeeded']);
+  expect(listed.map((entry) => entry.id)).toContain(id);
+
+  await expect(other.operations.get({ id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+});
+
+test('#operations.cancel refuses a removal that runs, and the imp goes', async () => {
+  const ctx = await setupTest();
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const held = ctx.fake.hold('stop');
+
+  const removed = await ctx.buildRawClient('test-token').imps.remove({ name: 'dev' });
+
+  const id = removed.operationID ?? '';
+
+  await held.reached;
+
+  await expect(ctx.client.operations.cancel({ id })).rejects.toMatchObject({ code: 'TOO_LATE' });
+
+  held.release();
+
+  await waitForOperation(ctx.client, id);
+
+  const imps = await ctx.client.imps.list();
+
+  expect(imps).toBeEmpty();
+});
+
 test('#operations.get hides the work that impd starts itself', async () => {
   const ctx = await setupTest();
 

@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ImpClient } from '@impz/client';
+import { waitForChangeEnd } from '@impz/client/internal';
 import { pickOwnedTickets } from './pick-owned-tickets';
 
 // the calls that end the moves of an imp
@@ -10,11 +11,12 @@ type MoveEndingCalls = Pick<ImpClient['moves'], 'list' | 'abort' | 'status'>;
 interface ImpRemovalClient {
   readonly imps: Pick<ImpClient['imps'], 'remove'>;
   readonly moves: MoveEndingCalls;
+  readonly operations: Pick<ImpClient['operations'], 'wait'>;
 }
 
 export interface ResetBaselineOptions {
   readonly client: Pick<ImpClient, 'imps' | 'networks' | 'secrets' | 'auth' | 'tokens' | 'images'> &
-    Readonly<{ moves: MoveEndingCalls }>;
+    Pick<ImpRemovalClient, 'moves' | 'operations'>;
 
   readonly prefixes: readonly string[];
 
@@ -164,11 +166,13 @@ async function waitForMoveEnd(
 }
 
 async function removeImpUnlessGone(
-  client: Readonly<Pick<ImpRemovalClient, 'imps'>>,
+  client: Readonly<Pick<ImpRemovalClient, 'imps' | 'operations'>>,
   name: string,
 ): Promise<void> {
   try {
-    await client.imps.remove({ name });
+    const removed = await client.imps.remove({ name, waitSeconds: 25 });
+
+    await waitForChangeEnd(client, removed);
   } catch (error) {
     if (!isNotFound(error)) {
       throw error;

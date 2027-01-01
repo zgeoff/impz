@@ -1,4 +1,5 @@
 import type { Imp } from '@impz/client';
+import { waitForImpChange } from '@impz/client/internal';
 import { formatBytes, formatDuration } from '@impz/shared';
 import { useMutation } from '@tanstack/react-query';
 import { Button } from '../button/button';
@@ -26,12 +27,15 @@ export function CpuPanel(props: CpuPanelProps) {
   const weight = imp.cpu?.weight ?? 100;
 
   const update = useMutation({
-    mutationFn: (change: CpuChange) =>
-      impd.client.imps.update({
+    mutationFn: async (change: CpuChange) => {
+      const changed = await impd.client.imps.update({
         name: imp.id,
         cpuLimit: change.cpuLimit,
         ...(change.cpuWeight !== undefined && { cpuWeight: change.cpuWeight }),
-      }),
+      });
+
+      return waitForImpChange(impd.client, changed);
+    },
     onSettled: refresh,
   });
 

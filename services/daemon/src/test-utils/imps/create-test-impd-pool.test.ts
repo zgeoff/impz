@@ -126,10 +126,6 @@ test('it fails the case and boots a fresh impd when the reset fails', async () =
   ).rejects.toMatchObject({
     code: 'PARKED',
     message: 'The removal needs recovery before it can finish.',
-    data: {
-      operationId: expect.any(String),
-      why: 'The removal needs recovery before it can finish.',
-    },
   });
 
   const second = await pool.withImpd((lease) => Promise.resolve(lease.ctx.impd));

@@ -2,6 +2,7 @@ import { pickServiceAddresses } from '@impz/api';
 import type { ForkResult } from '@impz/api';
 import { CONSOLE_SHELL, EXEC_REQUIREMENTS, requireFeatures } from '@impz/client';
 import type { ExecRequirement } from '@impz/client';
+import { waitForChangeEnd } from '@impz/client/internal';
 import { detachKeyArg, nameArg, operandsArg, requireSessionName } from '../args/name-arg';
 import { labelArg, projectArg, readPlacementArgs } from '../args/read-placement-args';
 import { requirePlacementFeature } from '../args/require-placement-feature';
@@ -16,7 +17,9 @@ import { createExecIO, runExec } from '../exec/create-exec-io';
 import { DEFAULT_SESSION, parseDetachKey } from '../exec/parse-detach-key';
 import { requireCommands } from '../exec/require-commands';
 import { listSavedTargets, runOnHosts } from '../hosts/run-on-hosts';
+import { WAIT_SECONDS } from '../operations/constants';
 import { runImpChange } from '../operations/run-imp-change';
+import { waitWithProgress } from '../operations/wait-with-progress';
 import { formatHostImps } from '../output/format-host-imps';
 import { formatImp } from '../output/format-imp';
 import { formatImps } from '../output/format-imps';
@@ -119,9 +122,18 @@ export const removeCommand = defineCommand({
   args: { name: nameArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      await client.imps.remove({ name: ctx.values.name });
+      const impz = ctx.extensions.impz;
 
-      ctx.extensions.impz.print({}, null);
+      const removed = await client.imps.remove({
+        name: ctx.values.name,
+        waitSeconds: WAIT_SECONDS,
+      });
+
+      await waitForChangeEnd(client, removed, {
+        waitFor: (id) => waitWithProgress(client, impz.io, { id, host: impz.host }),
+      });
+
+      impz.print({}, null);
     }),
 });
 

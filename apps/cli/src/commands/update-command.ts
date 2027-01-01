@@ -5,6 +5,7 @@ import { requirePlacementFeature } from '../args/require-placement-feature';
 import { defineCommand } from '../cli/define-command';
 import { runAction } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
+import { runImpChange } from '../operations/run-imp-change';
 import { formatImp } from '../output/format-imp';
 import { parseCount, parseSize } from '../parse/parse-size';
 
@@ -72,15 +73,20 @@ export const updateCommand = defineCommand({
 
       await requirePlacementFeature(client, change, 'ignore the project and labels');
 
-      const imp = await client.imps.update({ name: ctx.values.name, ...change });
+      const impz = ctx.extensions.impz;
+
+      const imp = await runImpChange(client, impz.io, {
+        host: impz.host,
+        send: (waits) => client.imps.update({ name: ctx.values.name, ...change, ...waits }),
+      });
 
       // the update holds either way, so each of these warns and the exit stays 0
       for (const warning of [imp.warning, imp.public?.warning]) {
         if (warning !== undefined) {
-          ctx.extensions.impz.io.printError(`impz: ${warning}`);
+          impz.io.printError(`impz: ${warning}`);
         }
       }
 
-      ctx.extensions.impz.print(imp, formatImp);
+      impz.print(imp, formatImp);
     }),
 });
