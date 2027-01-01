@@ -22,36 +22,36 @@ async function setupTest() {
   return { ...database, imp, store: buildCheckpointStore(database.db) };
 }
 
-test.each([
-  { path: 'same', ids: ['cp-older', 'cp-newer'] },
-  { path: 'kept', ids: ['cp-older', 'cp-newer'] },
-] as const)('#readCopied reads what a $path copy brings along, oldest first', async (row) => {
-  const ctx = await setupTest();
+test.each([['same'], ['kept']] as const)(
+  '#readCopied reads what a %s copy brings along, oldest first',
+  async (path) => {
+    const ctx = await setupTest();
 
-  await seedAdoptedCheckpoint(
-    ctx.db,
-    buildMockNewCheckpoint({
-      id: 'cp-newer',
-      impId: ctx.imp.id,
-      label: 'newer',
-      createdAt: new Date('2026-10-02T00:00:00Z'),
-    }),
-  );
+    const newer = await seedAdoptedCheckpoint(
+      ctx.db,
+      buildMockNewCheckpoint({
+        id: 'cp-newer',
+        impId: ctx.imp.id,
+        label: 'newer',
+        createdAt: new Date('2026-10-02T00:00:00Z'),
+      }),
+    );
 
-  await seedAdoptedCheckpoint(
-    ctx.db,
-    buildMockNewCheckpoint({
-      id: 'cp-older',
-      impId: ctx.imp.id,
-      label: 'older',
-      createdAt: new Date('2026-10-01T00:00:00Z'),
-    }),
-  );
+    const older = await seedAdoptedCheckpoint(
+      ctx.db,
+      buildMockNewCheckpoint({
+        id: 'cp-older',
+        impId: ctx.imp.id,
+        label: 'older',
+        createdAt: new Date('2026-10-01T00:00:00Z'),
+      }),
+    );
 
-  const copied = await checkpointCopies.readCopied(row.path, ctx.store, ctx.imp.id);
+    const copied = await checkpointCopies.readCopied(path, ctx.store, ctx.imp.id);
 
-  expect(copied.map((checkpoint) => checkpoint.id)).toStrictEqual([...row.ids]);
-});
+    expect(copied).toStrictEqual([older, newer]);
+  },
+);
 
 test('#readCopied leaves out a deleted checkpoint that only a fork holds', async () => {
   const ctx = await setupTest();

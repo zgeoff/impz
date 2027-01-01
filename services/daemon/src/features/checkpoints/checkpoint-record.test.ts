@@ -130,7 +130,7 @@ test('#listCheckpoints lists newest first', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  await seedAdoptedCheckpoint(
+  const older = await seedAdoptedCheckpoint(
     ctx.db,
     buildMockNewCheckpoint({
       id: 'cp-b',
@@ -140,7 +140,7 @@ test('#listCheckpoints lists newest first', async () => {
     }),
   );
 
-  await seedAdoptedCheckpoint(
+  const newer = await seedAdoptedCheckpoint(
     ctx.db,
     buildMockNewCheckpoint({
       id: 'cp-a',
@@ -152,7 +152,7 @@ test('#listCheckpoints lists newest first', async () => {
 
   const checkpoints = await listCheckpoints(ctx.store, imp.id);
 
-  expect(checkpoints.map((checkpoint) => checkpoint.id)).toStrictEqual(['cp-a', 'cp-b']);
+  expect(checkpoints).toStrictEqual([newer, older]);
 });
 
 test('#listCheckpoints puts the larger id first when two were made at once', async () => {
@@ -164,21 +164,29 @@ test('#listCheckpoints puts the larger id first when two were made at once', asy
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  for (const id of ['cp-1', 'cp-2']) {
-    await seedAdoptedCheckpoint(
-      ctx.db,
-      buildMockNewCheckpoint({
-        id,
-        impId: imp.id,
-        label: id,
-        createdAt: new Date(1_800_000_000_000),
-      }),
-    );
-  }
+  const smaller = await seedAdoptedCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({
+      id: 'cp-1',
+      impId: imp.id,
+      label: 'one',
+      createdAt: new Date(1_800_000_000_000),
+    }),
+  );
+
+  const larger = await seedAdoptedCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({
+      id: 'cp-2',
+      impId: imp.id,
+      label: 'two',
+      createdAt: new Date(1_800_000_000_000),
+    }),
+  );
 
   const checkpoints = await listCheckpoints(ctx.store, imp.id);
 
-  expect(checkpoints.map((checkpoint) => checkpoint.id)).toStrictEqual(['cp-2', 'cp-1']);
+  expect(checkpoints).toStrictEqual([larger, smaller]);
 });
 
 test('#listCheckpoints leaves out another imp’s checkpoints', async () => {

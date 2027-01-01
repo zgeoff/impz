@@ -19,7 +19,7 @@ export interface CheckpointStore {
   // those that their imp holds, newest first
   readonly listHeld: (
     holderPrefix: string,
-    filter: Readonly<{ id?: string; impID?: string }>,
+    wanted: Readonly<{ id: string } | { impID: string }>,
   ) => Promise<CheckpointRecord[]>;
 
   // those of the IDs that their imp holds no longer, newest first

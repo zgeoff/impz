@@ -32,19 +32,15 @@ export function buildCheckpointReader(db: ImpQueries) {
     // others hold them too.
     listHeld: async (
       holderPrefix: string,
-      filter: Readonly<{ id?: string; impID?: string }>,
+      wanted: Readonly<{ id: string } | { impID: string }>,
     ): Promise<SavedCheckpoint[]> => {
-      let query = selectHeld(db, holderPrefix).select([...FILE_COLUMNS, 'file_holds.label']);
+      const held = selectHeld(db, holderPrefix).select([...FILE_COLUMNS, 'file_holds.label']);
 
-      if (filter.id !== undefined) {
-        query = query.where('artifacts.id', '=', filter.id);
-      }
-
-      if (filter.impID !== undefined) {
-        query = query.where('artifacts.origin_imp_id', '=', filter.impID);
-      }
-
-      const rows = await query
+      const rows = await (
+        'id' in wanted
+          ? held.where('artifacts.id', '=', wanted.id)
+          : held.where('artifacts.origin_imp_id', '=', wanted.impID)
+      )
         .orderBy('artifacts.created_at', 'desc')
         .orderBy('artifacts.id', 'desc')
         .execute();
@@ -165,8 +161,7 @@ const CheckpointMetaSchema = z.object({
   identity: CheckpointIdentitySchema,
 });
 
-/* @internal */
-export function parseCheckpointMeta(json: string | null) {
+function parseCheckpointMeta(json: string | null) {
   const raw: unknown = json === null ? {} : JSON.parse(json);
   const meta = CheckpointMetaSchema.parse(raw);
 
