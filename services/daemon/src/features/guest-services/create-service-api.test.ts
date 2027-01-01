@@ -129,7 +129,6 @@ async function setupTest(
       {
         runtime: {
           openGuest: imps.openGuest,
-          dial: imps.dialImp,
           findPaths: harness.impd.storage.resolveImpPaths,
         },
         readLegacyServices: () => Promise.resolve(undefined),

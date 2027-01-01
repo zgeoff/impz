@@ -1,7 +1,8 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import invariant from 'tiny-invariant';
 import { buildClaimToken } from '../../core/claims/build-claim-token';
-import { createImp, readImpById } from '../../platform/db/list-imps';
+import { createImp, readImpById, readImpByName } from '../../platform/db/list-imps';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildTargetCaller } from '../../services/access/build-target-caller';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
@@ -9,6 +10,7 @@ import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
+import { seedOperation } from '../../test-utils/platform/seed-operation';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -17,7 +19,16 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack, {});
 
-  return { db: harness.db, createTestImage: harness.createTestImage, turns: harness.impd.imps };
+  return {
+    db: harness.db,
+    createTestImage: harness.createTestImage,
+    restartImpd: harness.restartImpd,
+
+    // a restart builds new ones
+    get turns() {
+      return harness.impd.imps;
+    },
+  };
 }
 
 test('#withImp refuses an imp whose move is in flight', async () => {
@@ -260,6 +271,107 @@ test('#withImp repairs a sleeping imp whose memory is lost for a call from impd 
   );
 
   expect(state).toBe('stopped');
+});
+
+test('#readParked answers PARKED with the operation that is parked on the imp', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  const operationID = await seedOperation(ctx.db, {
+    kind: 'sample.task',
+    targetId: imp.id,
+    state: 'queued',
+    params: {},
+    nowMs: Date.now(),
+  });
+
+  const before = ctx.turns.readParked(imp.id);
+
+  await ctx.restartImpd();
+
+  const after = ctx.turns.readParked(imp.id);
+
+  expect(before).toBeNull();
+
+  expect(after).toStrictEqual({
+    kind: 'refused',
+    code: 'PARKED',
+    message: expect.toStartWith(`Operation ${operationID} is parked: `),
+  });
+});
+
+test('#findParked names the operation that is parked on the imp', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  const operationID = await seedOperation(ctx.db, {
+    kind: 'sample.task',
+    targetId: imp.id,
+    state: 'queued',
+    params: {},
+    nowMs: Date.now(),
+  });
+
+  const before = ctx.turns.findParked(imp.id);
+
+  await ctx.restartImpd();
+
+  const after = ctx.turns.findParked(imp.id);
+
+  expect(before).toBeNull();
+  expect(after).toStrictEqual({ operationID, why: expect.toInclude('sample.task') });
+});
+
+test('#tryWhileRunning runs the action only on the VM that the caller names', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.turns.createImp({ name: 'dev' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  const action = mock(() => Promise.resolve());
+
+  invariant(imp?.vmId !== undefined && imp.vmId !== null);
+
+  const onOther = await ctx.turns.tryWhileRunning(imp.id, action, 'another-vm');
+
+  const callsOnOther = action.mock.calls.length;
+
+  const onSame = await ctx.turns.tryWhileRunning(imp.id, action, imp.vmId);
+
+  expect({ onOther, callsOnOther, onSame, calls: action.mock.calls.length }).toStrictEqual({
+    onOther: false,
+    callsOnOther: 0,
+    onSame: true,
+    calls: 1,
+  });
+});
+
+test('#tryWhileRunning runs nothing on a sleeping imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.turns.createImp({ name: 'dev' });
+
+  await ctx.turns.sleepImp({ kind: 'name', name: 'dev' });
+
+  const action = mock(() => Promise.resolve());
+
+  const ran = await ctx.turns.tryWhileRunning(imp.id, action);
+
+  expect({ ran, calls: action.mock.calls }).toStrictEqual({ ran: false, calls: [] });
 });
 
 test('#tryWithImp does not pass caller-supplied exceptions to the internal turn owner', async () => {

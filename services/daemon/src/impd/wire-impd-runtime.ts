@@ -7,7 +7,6 @@ import type { TailscaleStatus } from '../services/access/auth/tailscale-status';
 import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
 import { buildUploadsDir } from '../vm/storage/build-imp-paths';
 import { buildWakeProxyAssembly } from './build-wake-proxy-assembly';
-import type { ProxyDrivers } from './build-wake-proxy-assembly';
 import { buildWatchdogDrivers } from './build-watchdog-drivers';
 import type { Counters } from './create-impd-tables';
 import { createImpdTables } from './create-impd-tables';
@@ -17,6 +16,7 @@ import type { SessionRuntime } from './create-sessions-link';
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
 import type {
   CommandDrivers,
+  GuestRuntime,
   GuestServiceDrivers,
   IdleSleepAssembly,
   TelemetryAssembly,
@@ -32,16 +32,14 @@ interface StartTurns {
   ) => Promise<Result>;
 }
 
-type Runtime = Pick<CommandDrivers['programRuntime'], 'openGuest'> &
+type Runtime = Pick<GuestRuntime, 'openGuest'> &
   StartTurns &
   Counters &
   SessionRuntime &
   Omit<IdleSleepAssembly, 'settings'> &
   WatchdogRuntime &
-  Pick<TelemetryAssembly, 'readUsage'> &
-  Pick<ProxyDrivers, 'openGuest'> &
-  Pick<GuestServiceDrivers['runtime'], 'openGuest'> & {
-    readonly dialImp: GuestServiceDrivers['runtime']['dial'];
+  Pick<TelemetryAssembly, 'readUsage'> & {
+    readonly dialImp: CommandDrivers['programRuntime']['dial'];
     readonly readSleptServices: (
       imp: Readonly<{ id: string }>,
     ) => ReturnType<GuestServiceDrivers['readLegacyServices']>;
@@ -168,7 +166,6 @@ function buildRuntimeBindings(
     guestServices: {
       runtime: {
         openGuest: (target, options) => readRuntime().openGuest(target, options),
-        dial: (imp) => readRuntime().dialImp(imp),
         findPaths: deps.storage.resolveImpPaths,
       },
       readLegacyServices: (id) => readRuntime().readSleptServices({ id }),

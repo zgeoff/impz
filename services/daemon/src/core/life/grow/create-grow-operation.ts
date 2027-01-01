@@ -6,7 +6,6 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import type { TargetCaller } from '../../../platform/db/read-imp-by-target';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
@@ -20,6 +19,7 @@ import { writeImpFact } from '../../state/write-imp-fact';
 import type { ImpID } from '../../tables/types';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
+import type { WorkCaller } from '../../write-imp/ask';
 import { EMPTY_DISK, MISSING_DISK } from './measure-imp-disk';
 
 export { GROW_KIND, GROW_RECOVERY } from '../../events/constants';
@@ -264,7 +264,7 @@ export function createGrowOperation() {
     start: async (
       imp: HeldRecord,
       targetBytes: number,
-      caller: TargetCaller | undefined,
+      caller: WorkCaller | undefined,
       calls: GrowCalls,
     ) => {
       const beforeBytes = await calls.disk.readDiskBytes(toTagged<ImpID>(imp.id));
@@ -272,7 +272,7 @@ export function createGrowOperation() {
       const params = Params.parse({ beforeBytes, targetBytes, vmId: imp.vmId });
 
       const queued = await withImpTransaction(calls.db, async (trx, now) => {
-        await caller?.requireLive(trx, now);
+        await caller?.requireAllowed(trx);
 
         return queueOperation(
           trx,

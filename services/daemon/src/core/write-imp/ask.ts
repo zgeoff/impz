@@ -1,3 +1,4 @@
+import type { PrincipalId } from '@impz/api';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { Refused } from '../tables/refused';
@@ -30,6 +31,13 @@ export type RequireCheck = (
 // An imp whose guest a call opens. The check runs after each wait: once the call has the imp's turn,
 // and again once the guest has started. A start that fails ends the call with its own error.
 export type CheckedTarget = ImpTarget & { readonly by?: Check };
+
+// On whose word stored work starts. Call the check in the transaction that stores the work, so that
+// no change of the imp or of the caller's rights lands between the two. It throws a refusal.
+export interface WorkCaller {
+  readonly id: PrincipalId;
+  readonly requireAllowed: (trx: ImpTransaction) => Promise<void>;
+}
 
 // the same for a call that names no imp
 export type HostCheck = (trx: Trx) => Promise<Refused | null>;

@@ -6,7 +6,6 @@ import * as z from 'zod';
 import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import type { TargetCaller } from '../../../platform/db/read-imp-by-target';
 import { withImpSavepoint, withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
@@ -19,6 +18,7 @@ import { isRefused } from '../../tables/refused';
 import type { Refused } from '../../tables/refused';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
+import type { WorkCaller } from '../../write-imp/ask';
 import type { ClaimToken } from '../../write-imp/claim';
 import type { SleepRequest } from '../sleep/types';
 import { prepareStop } from './prepare-stop';
@@ -56,7 +56,7 @@ interface StopDeps {
 
 export interface StopOwner {
   readonly parentId?: string;
-  readonly caller?: TargetCaller | undefined;
+  readonly caller?: WorkCaller | undefined;
 
   // the claim that the caller holds the imp by, so a stop that parks can take the imp again
   readonly token?: ClaimToken;
@@ -219,7 +219,7 @@ export function createStoredStops(deps: StopDeps) {
       };
 
       const queued = await withImpTransaction(deps.db, async (trx, now) => {
-        await caller?.requireLive(trx, now);
+        await caller?.requireAllowed(trx);
 
         return queueOperation(
           trx,
@@ -284,7 +284,7 @@ export function createStoredStops(deps: StopDeps) {
       imp: HeldRecord,
       how: OptionalSleepHow | 'forced',
       transition: (request: SleepRequest) => Promise<HeldRecord>,
-      caller?: TargetCaller,
+      caller?: WorkCaller,
     ) => {
       const notice = { to: 'sleeping' as const, how };
       const names = how === 'forced' ? required() : [];
@@ -311,7 +311,7 @@ export function createStoredStops(deps: StopDeps) {
           notice: { to: 'sleeping', how, required: names },
           principal: caller === undefined ? 'impd' : formatOperationPrincipal(caller.id),
           check: async (trx) => {
-            await caller?.requireLive(trx, deps.db.log.now());
+            await caller?.requireAllowed(trx);
           },
         });
       } finally {

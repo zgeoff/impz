@@ -122,7 +122,6 @@ export async function createImpdTables(
       guestServices: options?.guestServices ?? {
         runtime: {
           openGuest: requireGuestRuntime,
-          dial: requireGuestRuntime,
           findPaths: requireGuestRuntime,
         },
         readLegacyServices: requireGuestRuntime,

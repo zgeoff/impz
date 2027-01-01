@@ -1,8 +1,7 @@
 import type { Config } from '../config';
 import type { AgentDial } from '../core/drivers/vm/types';
 import type { Files } from '../core/files/types';
-import type { openGuest } from '../core/uses/open-guest';
-import type { CheckedTarget } from '../core/write-imp/ask';
+import type { OpenImpGuest } from '../core/uses/create-guest-opener';
 import { createSessionLogStore } from '../drivers/session-logs/create-session-log-store';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { SessionsDeps } from './create-parts';
@@ -10,12 +9,7 @@ import type { ImpdDeps } from './impd-deps';
 import { toSessionImp } from './to-session-imp';
 
 export interface SessionRuntime {
-  readonly openGuest: (
-    target: CheckedTarget,
-    options:
-      | { readonly countAs: 'exec'; readonly mode: 'wake' }
-      | { readonly countAs: null; readonly mode: 'now' },
-  ) => ReturnType<typeof openGuest<ImpRecord>>;
+  readonly openGuest: OpenImpGuest;
   readonly dialImp: (imp: Pick<ImpRecord, 'name' | 'vmId'>) => AgentDial;
 }
 
@@ -40,16 +34,14 @@ export function createSessionsLink(
     dialImp: (imp) => readImps().dialImp({ name: imp.name, vmId: imp.vmID }),
     openGuest: (target, use) => readImps().openGuest(target, use),
     lookAtGuest: async (imp) => {
-      const runtime = readImps();
-
-      const guest = await runtime.openGuest(
+      const guest = await readImps().openGuest(
         { kind: 'resolved', imp },
         { countAs: null, mode: 'now' },
       );
 
       return {
         imp: toSessionImp(guest.imp),
-        dial: guest.available ? runtime.dialImp(guest.imp) : null,
+        dial: guest.available ? guest.dial : null,
         isGone: !guest.available && guest.isGone,
         end: guest.end,
       };

@@ -1,32 +1,30 @@
-const CONNECTION_KINDS = ['exec', 'proxy', 'ssh', 'tunnel'] as const;
-
-export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
-
 interface Use {
-  readonly kind: ConnectionKind;
+  readonly countAs: string;
   readonly end: () => void;
   vmId: string | null;
 }
 
-export interface ActivityTracker {
-  readonly open: (impId: string, kind: ConnectionKind) => () => void;
+// The open uses of each imp, under the word that each opener counts as. The core never reads the
+// word.
+export interface UseTracker {
+  readonly open: (impId: string, countAs: string) => () => void;
   readonly reserve: (
     impId: string,
-    kind: ConnectionKind,
+    countAs: string,
     onEnd: () => void,
   ) => { readonly bind: (vmId: string | null) => void; readonly end: () => void };
   readonly endVm: (impId: string, vmId: string) => void;
-  readonly count: (impId: string, kind?: ConnectionKind) => number;
+  readonly count: (impId: string, countAs?: string) => number;
 }
 
-export function buildActivityTracker(): ActivityTracker {
+export function createUseTracker(): UseTracker {
   const uses = new Map<string, Set<Use>>();
 
-  const reserve: ActivityTracker['reserve'] = (id, kind, onEnd) => {
+  const reserve: UseTracker['reserve'] = (id, countAs, onEnd) => {
     const group = uses.get(id) ?? new Set<Use>();
 
     const use: Use = {
-      kind,
+      countAs,
       vmId: null,
       end: () => {
         if (!group.delete(use)) {
@@ -56,7 +54,7 @@ export function buildActivityTracker(): ActivityTracker {
 
   return {
     reserve,
-    open: (id, kind) => reserve(id, kind, () => {}).end,
+    open: (id, countAs) => reserve(id, countAs, () => {}).end,
     endVm: (id, vmId) => {
       for (const use of uses.get(id) ?? []) {
         if (use.vmId === vmId) {
@@ -64,17 +62,17 @@ export function buildActivityTracker(): ActivityTracker {
         }
       }
     },
-    count: (id, kind) => {
+    count: (id, countAs) => {
       const group = uses.get(id);
 
-      if (group === undefined || kind === undefined) {
+      if (group === undefined || countAs === undefined) {
         return group?.size ?? 0;
       }
 
       let total = 0;
 
       for (const use of group) {
-        if (kind === use.kind) {
+        if (countAs === use.countAs) {
           total += 1;
         }
       }
