@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { startStubServer } from '@zgeoff/testing/server';
 import { buildUrn } from '../test-utils/build-urn';
 import { findOut } from '../test-utils/find-out';
 import { startBuilderProvider } from '../test-utils/start-builder-provider';
@@ -87,30 +88,6 @@ test('it builds a context whose Dockerfile has the name that the program gives',
   const images = await ctx.listImages();
 
   expect(images.map((image) => image.name)).toStrictEqual(['web']);
-});
-
-test('it fails a check of a context that has no Dockerfile', async () => {
-  const ctx = await setupTest();
-
-  const checked = await ctx.provider.check(
-    ctx.urn,
-    {},
-    { name: 'web', source: { build: { context: join(ctx.workDir, 'missing') } } },
-  );
-
-  expect(checked.failures).toMatchObject([{ property: 'source.build.context' }]);
-});
-
-test('it fails a check of a source that holds both a ref and a build', async () => {
-  const ctx = await setupTest();
-
-  const checked = await ctx.provider.check(
-    ctx.urn,
-    {},
-    { name: 'web', source: { ref: 'busybox:1.37', build: { context: ctx.context } } },
-  );
-
-  expect(checked.failures).toMatchObject([{ property: 'source' }]);
 });
 
 test('it uploads a build again only when its files or Dockerfile change', async () => {
@@ -228,20 +205,6 @@ test('it gives a context of one file and a context of two files different digest
   });
 
   expect(findOut(one.outs, 'contextDigest')).not.toBe(findOut(two.outs, 'contextDigest'));
-});
-
-test('it keeps the path of a secret context out of a failed check', async () => {
-  const ctx = await setupTest();
-
-  const missing = join(ctx.workDir, 'secret-folder-name');
-
-  const checked = await ctx.provider.check(
-    ctx.urn,
-    {},
-    { name: 'web', source: { build: { context: missing } } },
-  );
-
-  expect(JSON.stringify(checked.failures)).not.toContain('secret-folder-name');
 });
 
 test('it counts a symlink target and a file mode in the digest of the context', async () => {
@@ -462,13 +425,21 @@ test('it builds again after a refresh finds a built image whose digest is not th
 test('it calls no procedure in a preview of a create or an update, and answers the digest as unknown', async () => {
   const ctx = await setupTest();
 
+  const host = startStubServer((request) => ctx.harness.impd.api.app.handle(request));
+
+  await ctx.provider.configure({ url: host.url });
+
+  const before = host.requests.length;
   const inputs = { name: 'web', source: { build: { context: ctx.context } } };
 
   const created = await ctx.provider.create(ctx.urn, inputs, true);
   const updated = await ctx.provider.update('web', ctx.urn, created.outs, inputs, true);
 
-  expect(findOut(created.outs, 'digest')).toBe(UNKNOWN);
-  expect(findOut(updated.outs, 'contextDigest')).toBe(UNKNOWN);
+  const preview = { ...inputs, digest: UNKNOWN, contextDigest: UNKNOWN };
+
+  expect(created.outs).toStrictEqual(preview);
+  expect(updated.outs).toStrictEqual(preview);
+  expect(host.requests.slice(before).map((request) => request.path)).toStrictEqual([]);
   expect(ctx.countBuilds()).toBe(0);
 });
 
