@@ -1,10 +1,10 @@
 import { createHostFaultReader } from '../drivers/host/create-host-fault-reader';
 import { readGuestNetBytes } from '../drivers/network/read-guest-net-bytes';
-import { growFilesystem } from '../imps/imps/grow-disk-file';
 import type { CommandRunner } from '../platform/process/command-runner';
 import { probeTransparentHugePages } from '../vm/backends/firecracker/probe-transparent-huge-pages';
 import { probeUffdDevice } from '../vm/backends/firecracker/probe-uffd-device';
 import { HOST_TAINT_PATH, createKernelOopsWatch } from '../vm/host/create-kernel-oops-watch';
+import { growFilesystem } from '../vm/storage/grow-filesystem';
 import type { ImpBoundaries } from './impd-deps';
 
 export function resolveImpBoundaries(

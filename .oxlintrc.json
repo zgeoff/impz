@@ -400,6 +400,10 @@
           "daemon-core-remove": ["services/daemon/src/core/life/remove/**"],
           "daemon-core-restore": ["services/daemon/src/core/life/restore/**"],
           "daemon-core-grow": ["services/daemon/src/core/life/grow/**"],
+          "daemon-grow-dependencies": [
+            "services/daemon/src/platform/errors/build-disk-too-small-error.ts",
+            "services/daemon/src/vm/agent-client/is-agent-error.ts"
+          ],
           "daemon-core-restart": ["services/daemon/src/core/life/restart/**"],
           "daemon-core-boot": ["services/daemon/src/core/life/boot/**"],
           "daemon-restart-dependencies": [
@@ -976,6 +980,8 @@
               "daemon-imp-operation-kinds",
               "daemon-operation-starter-format",
               "daemon-core-create",
+              "daemon-disk-contract",
+              "daemon-driver-types",
               "daemon-platform",
               "daemon-held-record",
               "daemon-state-input",
@@ -1186,13 +1192,16 @@
             "allow": [
               "daemon-operation-starter-format",
               "daemon-core-grow",
+              "daemon-grow-dependencies",
               "daemon-imp-operation-kinds",
               "daemon-disk-contract",
               "daemon-driver-types",
               "daemon-held-record",
               "daemon-stop-input",
               "daemon-state-input",
-              "daemon-target-check"
+              "daemon-target-check",
+              "daemon-turn-entry",
+              "daemon-vm-contract"
             ],
             "reason": "Pass disk and VM calls to growth under its imp turn."
           },

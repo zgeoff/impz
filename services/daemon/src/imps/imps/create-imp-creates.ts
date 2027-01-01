@@ -29,7 +29,7 @@ import { buildRecoveryTurn } from '../../core/turns/build-recovery-turn';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
-import type { CheckedTarget, WorkCaller } from '../../core/write-imp/ask';
+import type { CheckedTarget } from '../../core/write-imp/ask';
 import { buildWorkCaller } from '../../core/write-imp/build-work-caller';
 import type { Claim, ClaimToken } from '../../core/write-imp/claim';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -46,11 +46,6 @@ import { prepareNewImp, requireCreatable } from './prepare-new-imp';
 import type { CreateImpInput } from './prepare-new-imp';
 
 export interface ImpCreates {
-  readonly startGrow: (
-    imp: HeldRecord,
-    targetBytes: number,
-    caller: WorkCaller | undefined,
-  ) => Promise<ImpRecord>;
   readonly startRestart: (imp: HeldRecord) => Promise<void>;
   readonly startRestore: (
     imp: HeldRecord,
@@ -91,8 +86,8 @@ interface ImpCreateParts {
     Parameters<typeof createImpCreation>[0],
     'diskSizing' | 'clearDisk' | 'removeImp'
   >;
-  readonly fitHost: (imp: HeldRecord) => Promise<boolean | 'skipped'>;
   readonly registered: readonly StopPart[];
+  readonly resumeGrow: (imp: HeldRecord, id: string) => Promise<void>;
   readonly resumeRemoval: (imp: HeldRecord, id: string) => Promise<void>;
   readonly context: ImpContext;
   readonly turns: ImpTurns;
@@ -116,16 +111,6 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
     invariant(!isRefused(finish));
 
     return (trx: ImpTransaction) => finish((write) => withImpSavepoint(trx, write));
-  };
-
-  const growCalls = {
-    ids: operations.ids,
-    findRunner: operations.findRunner,
-    db: context.db,
-    disk: context.disk,
-    fitGuest: parts.ops.fitGuest,
-    fitHost: parts.fitHost,
-    waitForWriter: context.waitForWriter,
   };
 
   const restoreCalls = buildRestoreCalls(context, parts.ops, prepareRestart);
@@ -230,7 +215,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
   });
 
   const resume = new Map<string, (imp: HeldRecord, id: string) => Promise<void>>([
-    [GROW_KIND, (imp, id) => operations.grows.runHeld(imp, id, growCalls)],
+    [GROW_KIND, parts.resumeGrow],
     [REMOVE_KIND, parts.resumeRemoval],
     [RESTART_KIND, runRestart],
     [RESTORE_KIND, runRestore],
@@ -398,8 +383,6 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
   };
 
   return {
-    startGrow: (imp, targetBytes, caller) =>
-      operations.grows.start(imp, targetBytes, caller, growCalls),
     startRestart: async (imp) => {
       const queued = await operations.restarts.queue(imp, context.db, operations.ids);
 

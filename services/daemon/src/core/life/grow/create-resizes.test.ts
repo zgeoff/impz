@@ -3,14 +3,12 @@ import {
   closeSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   openSync,
   rmSync,
   statSync,
   truncateSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
@@ -18,16 +16,16 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { createImp, readImpByName } from '../../platform/db/list-imps';
-import { runChecked } from '../../platform/process/run-checked';
-import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
-import { buildStubDiskTools } from '../../test-utils/imps/build-stub-disk-tools';
-import { getStubPid } from '../../test-utils/imps/get-stub-pid';
-import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
-import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
-import { buildImpPaths } from '../../vm/storage/build-imp-paths';
-import { growFilesystem } from './grow-disk-file';
+import { createImp, readImpByName } from '../../../platform/db/list-imps';
+import { runChecked } from '../../../platform/process/run-checked';
+import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
+import { buildStubDiskTools } from '../../../test-utils/imps/build-stub-disk-tools';
+import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
+import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
+import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
+import { buildImpPaths } from '../../../vm/storage/build-imp-paths';
+import { growFilesystem } from '../../../vm/storage/grow-filesystem';
 
 async function setupTest(
   config: Readonly<{
@@ -47,13 +45,7 @@ async function setupTest(
     ...(config.growFilesystem !== undefined && { growFilesystem: config.growFilesystem }),
   });
 
-  const directory = mkdtempSync(join(tmpdir(), 'impd-grow-test-'));
-
-  onTestFinished(() => {
-    rmSync(directory, { recursive: true, force: true });
-  });
-
-  return Object.assign(harness, { directory });
+  return harness;
 }
 
 test('it makes a new disk the size asked for', async () => {
@@ -532,83 +524,6 @@ test('it reports the reserve, the low disk and the imp disks in system info', as
   expect(info.storage.impDiskBytes).toBe(4 * 1024 ** 3);
 });
 
-test.skipIf(Bun.which('mkfs.ext4') === null || Bun.which('resize2fs') === null)(
-  'it grows a clean filesystem to fill its file',
-  async () => {
-    const ctx = await setupTest();
-
-    const disk = join(ctx.directory, 'disk.ext4');
-
-    writeFileSync(disk, '');
-    truncateSync(disk, 64 * 1024 * 1024);
-
-    await runChecked(['mkfs.ext4', '-q', '-F', '-b', '4096', disk], {}, runCommand);
-
-    truncateSync(disk, 256 * 1024 * 1024);
-
-    const isGrown = await growFilesystem(disk, runCommand);
-    const header = await runChecked(['dumpe2fs', '-h', disk], {}, runCommand);
-
-    expect(isGrown).toBeTrue();
-    expect(header).toMatch(/^Block count:\s+65536$/mu);
-  },
-);
-
-test.skipIf(Bun.which('mkfs.ext4') === null || Bun.which('resize2fs') === null)(
-  'it leaves the new inode tables of a grown filesystem as holes a check accepts',
-  async () => {
-    const ctx = await setupTest();
-
-    const disk = join(ctx.directory, 'disk.ext4');
-
-    writeFileSync(disk, '');
-    truncateSync(disk, 64 * 1024 * 1024);
-
-    await runChecked(['mkfs.ext4', '-q', '-F', '-b', '4096', disk], {}, runCommand);
-
-    truncateSync(disk, 256 * 1024 * 1024);
-
-    const allocatedBefore = statSync(disk).blocks * 512;
-
-    const isGrown = await growFilesystem(disk, runCommand);
-
-    const allocatedAfter = statSync(disk).blocks * 512;
-
-    const header = await runChecked(['dumpe2fs', '-h', disk], {}, runCommand);
-
-    expect(isGrown).toBeTrue();
-    expect(header).toMatch(/^Block count:\s+65536$/mu);
-    expect(allocatedAfter - allocatedBefore).toBeLessThan(1024 * 1024);
-
-    await expect(runChecked(['e2fsck', '-fn', disk], {}, runCommand)).toResolve();
-  },
-);
-
-test.skipIf(Bun.which('mkfs.ext4') === null || Bun.which('resize2fs') === null)(
-  'it leaves an unclean filesystem for the guest to grow',
-  async () => {
-    const ctx = await setupTest();
-
-    const disk = join(ctx.directory, 'disk.ext4');
-
-    writeFileSync(disk, '');
-    truncateSync(disk, 64 * 1024 * 1024);
-
-    await runChecked(['mkfs.ext4', '-q', '-F', '-b', '4096', disk], {}, runCommand);
-
-    // A VM killed with its filesystem mounted leaves this state.
-    await runChecked(['debugfs', '-w', '-R', 'ssv state 0', disk], {}, runCommand);
-
-    truncateSync(disk, 256 * 1024 * 1024);
-
-    const isGrown = await growFilesystem(disk, runCommand);
-    const header = await runChecked(['dumpe2fs', '-h', disk], {}, runCommand);
-
-    expect(isGrown).toBeFalse();
-    expect(header).toMatch(/^Block count:\s+16384$/mu);
-  },
-);
-
 test('it returns the same size without another operation or fitting a pending guest', async () => {
   const ctx = await setupTest();
 
@@ -807,24 +722,6 @@ test('it rechecks the caller at queue time after waiting for the disk budget', a
   expect(work).toBeEmpty();
 });
 
-test.each([
-  'Filesystem state: clean',
-  'Filesystem state: clean\nFilesystem features:\nJournal inode: 8',
-  'Filesystem state: clean\nFilesystem features: needs_recovery extent',
-  'Filesystem state: clean\nFilesystem features: ???',
-])('it never runs resize2fs after this incomplete or unsafe header %s', async (header) => {
-  const calls: string[] = [];
-
-  const fitted = await growFilesystem('/disk', (argv) => {
-    calls.push(argv.join(' '));
-
-    return Promise.resolve({ exitCode: 0, stdout: header, stderr: '' });
-  });
-
-  expect(fitted).toBeFalse();
-  expect(calls).toStrictEqual(['dumpe2fs -h /disk']);
-});
-
 test('it refuses to fit a stopped disk when its VM group file is corrupt', async () => {
   const ctx = await setupTest();
 
@@ -929,7 +826,7 @@ test('it holds the turn before reading a dirty header while an orphaned filesyst
       '-e',
       [
         "import {runCommand} from '@impz/process-bun';",
-        "import {resizeFilesystem} from '../../vm/storage/wait-for-disk-writer.ts';",
+        "import {resizeFilesystem} from '../../../vm/storage/wait-for-disk-writer.ts';",
         'await resizeFilesystem(process.env.DISK,runCommand);',
       ].join('\n'),
     ],

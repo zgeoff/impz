@@ -34,10 +34,7 @@ export function createImpdServices(
     beginner: Pick<Beginner, 'begin' | 'runApart' | 'noteStored'>;
     capture: ReturnType<ImpdStorage['createCapture']>;
     templateOperation: ReturnType<typeof createTemplateOperation>;
-    creates: Pick<
-      ReturnType<Imps['connectCreates']>,
-      'startRestore' | 'runCreate' | 'requireCreatable'
-    >;
+    creates: Pick<Imps['creates'], 'startRestore' | 'runCreate' | 'requireCreatable'>;
     saved: Awaited<ReturnType<typeof createImpdFiles>>;
     core: CheckpointCore;
   }>,

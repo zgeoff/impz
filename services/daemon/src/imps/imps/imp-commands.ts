@@ -3,7 +3,7 @@ import type { ImpRef } from '@impz/api';
 import invariant from 'tiny-invariant';
 import { requireHeldClaim } from '../../core/claims/require-held-claim';
 import { requireFreeName } from '../../core/create/require-free-name';
-import type { CreateDiskSizing } from '../../core/create/types';
+import { fitStoppedDisk } from '../../core/life/grow/fit-stopped-disk';
 import { checkLiveness } from '../../core/life/match/check-liveness';
 import { requireTransition } from '../../core/state/require-transition';
 import { isRefused } from '../../core/tables/refused';
@@ -21,15 +21,10 @@ import type { ImpQueries } from '../../platform/db/open-database';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { buildDiskTooSmallError } from '../../platform/errors/build-disk-too-small-error';
 import {
   buildIdChangedError,
   buildInvalidStateError,
 } from '../../platform/errors/build-not-found-error';
-import { ImpdError } from '../../platform/errors/impd-error';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { MIB, growDiskFile, readFileBytes } from './grow-disk-file';
-import { growStoppedFilesystem } from './grow-stopped-filesystem';
 import type { ImpContext } from './imp-context';
 import type { ImpVmOps } from './imp-vm-ops';
 import { removeImpDisk, removeLockedImp, stopLockedImp, stopRemovedImp } from './remove-locked-imp';
@@ -70,8 +65,6 @@ export interface ImpCommands {
 
   readonly wakeImp: (name: CheckedTarget, restartError?: boolean) => Promise<ImpRecord>;
 
-  readonly resizeDisk: (name: CheckedTarget, diskMib: number) => Promise<ImpRecord>;
-
   // A memory snapshot fixes the vCPU count, so it changes only while the imp
   // is stopped.
   readonly updateImp: (
@@ -81,11 +74,6 @@ export interface ImpCommands {
 }
 
 interface ImpCommandParts {
-  readonly startGrow: (
-    imp: HeldRecord,
-    targetBytes: number,
-    caller: WorkCaller | undefined,
-  ) => Promise<ImpRecord>;
   readonly remove: (imp: HeldRecord, caller?: WorkCaller) => Promise<void>;
   readonly context: ImpContext;
   readonly turns: ImpTurns;
@@ -198,81 +186,23 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         return running;
       }),
 
-    resizeDisk: (name, diskMib) =>
-      turns.withImp(name, async (imp) => {
-        if (imp.state === 'creating') {
-          throw buildInvalidStateError(
-            imp.state,
-            ['running', 'sleeping', 'stopped', 'error'],
-            'resize',
-          );
-        }
-
-        if (imp.state !== 'running' && imp.vmId !== null) {
-          throw new ImpdError('VM_ALIVE', {
-            message: 'Stop the surviving VM before resizing its disk.',
-          });
-        }
-
-        const diskBytes = diskMib * MIB;
-
-        if (!Number.isSafeInteger(diskBytes)) {
-          throw new ImpdError('BAD_REQUEST', { message: 'The requested disk size is too large.' });
-        }
-
-        if (diskBytes < imp.diskBytes) {
-          throw buildDiskTooSmallError(diskBytes, imp.diskBytes, 'the disk now; a disk only grows');
-        }
-
-        if (diskBytes === imp.diskBytes) {
-          return imp;
-        }
-
-        // The disk is sparse. Only admission checks the reserve, never replay.
-        await context.diskBudget.requireRoom(0);
-
-        return parts.startGrow(imp, diskBytes, buildWorkCaller(context, name, imp));
-      }),
-
     updateImp: (name, change) => updateImp({ context, turns }, name, change),
   };
 }
 
-export function fitHostDisk(context: ImpContext, imp: HeldRecord): Promise<boolean | 'skipped'> {
-  try {
-    if (!context.vms.probeDiskFree(imp.id)) {
-      return Promise.resolve('skipped');
-    }
-  } catch (error) {
-    getImpdLogger('imps')
-      .with({ imp: imp.name })
-      .warning('cannot confirm that the disk is free: {error}', { error: String(error) });
-
-    return Promise.resolve('skipped');
-  }
-
-  return growStoppedFilesystem(context, imp.name, context.findPaths(imp.id).disk);
-}
-
 export function buildCreateCalls(context: ImpContext) {
   return {
-    diskSizing: buildCreateDiskSizing(context),
+    diskSizing: {
+      db: context.db,
+      disk: context.disk,
+      fitFilesystem: (imp: HeldRecord) => fitStoppedDisk(context, imp),
+    },
     clearDisk: async (imp: HeldRecord) => {
       await stopLockedImp(context, imp);
 
       await context.storage.removeImpDisk(imp.id, []);
     },
     removeImp: (imp: HeldRecord) => removeLockedImp(context, imp),
-  };
-}
-
-function buildCreateDiskSizing(context: ImpContext): CreateDiskSizing {
-  return {
-    db: context.db,
-    readCloneBytes: (id) => readFileBytes(context.findPaths(id).disk),
-    growDiskFile: (id, bytes) => growDiskFile(context.disk, id, bytes),
-    fitFilesystem: (imp) =>
-      growStoppedFilesystem(context, imp.name, context.findPaths(imp.id).disk),
   };
 }
 

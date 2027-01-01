@@ -378,7 +378,7 @@ Each line is a test of this feature, on the test daemon unless it says more.
 - [x] A disk smaller than its image's is refused, and a larger one is filled:
       `it refuses a disk smaller than its image filesystem` and
       `it grows the filesystem of a new disk on the host before the first boot` in
-      `imps/imps/grow-disk-file.test.ts`
+      `core/life/grow/create-resizes.test.ts`
 - [ ] "it makes the imp from newer files when its image is replaced meanwhile"
 - [ ] "it names no imp that the caller can't see when a name is taken"
 - [ ] "it gives a field for each one of the imp's schema", with every part in the list

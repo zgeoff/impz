@@ -1,9 +1,9 @@
 import { rmSync } from 'node:fs';
-import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import invariant from 'tiny-invariant';
+import { findImpHandle } from '../../core/drivers/vm/find-imp-handle';
 import type { VmHandle } from '../../core/drivers/vm/vm-handle';
 import type { ChildVmOps } from '../../core/life/boot/build-child-boot';
+import { growGuestDisk } from '../../core/life/grow/grow-guest-disk';
 import { lookAtNewVM } from '../../core/life/match/look-at-running-vms';
 import type { MatchDependencies } from '../../core/life/match/types';
 import { createPausedGuests } from '../../core/life/sleep/create-paused-guests';
@@ -18,18 +18,11 @@ import type { StoredStops } from '../../core/life/stop/create-stored-stops';
 import type { ReadSnapshotMetadata } from '../../core/life/stop/types';
 import { createWakes } from '../../core/life/wake/create-wakes';
 import type { FoundImpFact, ObservedImpFact, WriteWithFact } from '../../core/state/types';
-import { commitImpFact } from '../../core/state/write-imp-fact';
-import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
-import { buildAgentOutdatedApiError } from '../../platform/errors/build-not-found-error';
-import { ImpdError } from '../../platform/errors/impd-error';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { readImageArtifact } from '../../services/images/storage/create-image';
-import { isAgentError } from '../../vm/agent-client/is-agent-error';
 import { checkAdoptedMergeFlag, checkMergeFlag } from './check-merge-flag';
-import { findImpHandle } from './find-imp-handle';
 import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpContext } from './imp-context';
 import { updateLockedImpState } from './update-locked-imp-state';
@@ -55,7 +48,6 @@ export interface ImpVmOps extends ChildVmOps, Pick<Starts, 'startNewImp'>, StopO
 
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
 
-  readonly fitGuest: (imp: HeldRecord) => Promise<void>;
   readonly pausedGuests: PausedGuests;
 
   readonly stopVmStarts: () => void;
@@ -219,51 +211,12 @@ export function createImpVmOps(
 
   const sleeps = createSleeps(sleepDeps);
 
-  const fitGuest = async (imp: HeldRecord): Promise<void> => {
-    try {
-      const handle = findImpHandle(imp);
-
-      if (handle === null) {
-        throw new Error(`${formatImpRef(imp)} has no VM to grow into its disk`);
-      }
-
-      await context.vms.growDisk(handle, imp.diskBytes);
-    } catch (error) {
-      const message = getErrorMessage(error);
-
-      getImpdLogger('imps')
-        .with({ imp: imp.name })
-        .warning('the guest did not grow into its disk: {message}', { message });
-
-      if (isAgentError(error, 'AGENT_OUTDATED')) {
-        throw buildAgentOutdatedApiError(
-          "the disk grew, but the imp's agent is too old to grow its filesystem while it runs; its next boot does (stop and start the imp)",
-        );
-      }
-
-      throw new ImpdError('INTERNAL_SERVER_ERROR', {
-        message: `the disk grew, but the guest did not grow its filesystem (its next wake or boot does): ${message}`,
-        cause: error,
-      });
-    }
-  };
-
-  const growGuestDisk = async (imp: HeldRecord) => {
-    await fitGuest(imp);
-
-    const updated = await commitImpFact(context.db, imp, { kind: 'disk-fitted', vmID: imp.vmId });
-
-    invariant(updated);
-
-    return toHeldRecord(imp, updated);
-  };
-
   const wakes = createWakes({
     ...context,
     ...startCalls,
     startFallback: starts.startFallback,
     writeFallback: starts.writeFallback,
-    growGuestDisk,
+    growGuestDisk: (imp) => growGuestDisk(context, imp),
   });
 
   return {
@@ -297,7 +250,6 @@ export function createImpVmOps(
     ...buildStopOperations(sleeps, stored),
     pausedGuests: createPausedGuests({ ...sleepDeps, runInSlot: sleeps.runInSlot }),
     requireRunningImp: starts.startImp,
-    fitGuest,
     stopVmStarts: () => {
       isStopping = true;
     },

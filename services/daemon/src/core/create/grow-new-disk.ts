@@ -1,6 +1,8 @@
+import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { writeImpFact } from '../state/write-imp-fact';
+import type { ImpID } from '../tables/types';
 import type { HeldRecord } from '../turns/types';
 import type { CreateDiskSizing } from './types';
 
@@ -15,9 +17,17 @@ export async function growNewDisk(
   imp: HeldRecord,
   size: NewDiskSize,
 ): Promise<void> {
-  const cloneBytes = sizing.readCloneBytes(imp.id);
+  const id = toTagged<ImpID>(imp.id);
 
-  const sizedBytes = await sizing.growDiskFile(imp.id, size.diskBytes ?? 0);
+  const cloneBytes = await sizing.disk.readDiskBytes(id);
+
+  invariant(cloneBytes !== null, `the new disk of imp ${imp.id} is missing`);
+
+  await sizing.disk.growDisk(id, size.diskBytes ?? 0);
+
+  const sizedBytes = await sizing.disk.readDiskBytes(id);
+
+  invariant(sizedBytes !== null, `the disk of imp ${imp.id} went while it was sized`);
 
   if (sizedBytes > cloneBytes) {
     await sizing.fitFilesystem(imp);

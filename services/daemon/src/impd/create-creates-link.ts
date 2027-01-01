@@ -31,9 +31,10 @@ interface CreatesLink {
     ReturnType<typeof createParkedRemovals>['definition'],
   ];
 
-  readonly connect: (
-    imps: Pick<Imps, 'connectCreates' | 'observeStop' | 'readStopGuest'>,
-  ) => ImpCreates;
+  readonly work: ImpCreateOperations;
+
+  // gives the operations the steps that the imp service has
+  readonly connect: (imps: Pick<Imps, 'creates' | 'observeStop' | 'readStopGuest'>) => ImpCreates;
 }
 
 // The steps of a create run in the imp service, which is built from the runner that runs them
@@ -100,21 +101,20 @@ export function createCreatesLink(
       removals.definition,
     ],
     removals,
+    work: {
+      ...deps,
+      definition,
+      grows,
+      restores,
+      restarts,
+      canUndoCaptureStage: capture.canUndoStage,
+    },
     connect: (imps) => {
-      const creates = imps.connectCreates({
-        ...deps,
-        definition,
-        grows,
-        restores,
-        restarts,
-        canUndoCaptureStage: capture.canUndoStage,
-      });
-
-      holder.creates = creates;
+      holder.creates = imps.creates;
       holder.stop = imps.observeStop;
       holder.guest = imps.readStopGuest;
 
-      return creates;
+      return imps.creates;
     },
   };
 }

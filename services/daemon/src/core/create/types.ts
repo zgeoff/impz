@@ -9,6 +9,7 @@ import type {
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { DiskOperations } from '../drivers/disk/types';
 import type { HeldRecord } from '../turns/types';
 
 export type CreateParams = Record<string, JsonValue>;
@@ -106,7 +107,6 @@ export interface HeldCreate {
 
 export interface CreateDiskSizing {
   readonly db: ImpDatabase;
-  readonly readCloneBytes: (id: string) => number;
-  readonly growDiskFile: (id: string, bytes: number) => Promise<number>;
+  readonly disk: Pick<DiskOperations, 'readDiskBytes' | 'growDisk'>;
   readonly fitFilesystem: (imp: HeldRecord) => Promise<boolean>;
 }
