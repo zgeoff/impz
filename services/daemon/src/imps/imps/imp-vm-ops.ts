@@ -3,6 +3,7 @@ import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import type { ChildVmOps } from '../../core/life/boot/build-child-boot';
+import { lookAtNewVM } from '../../core/life/match/look-at-running-vms';
 import type { MatchDependencies } from '../../core/life/match/types';
 import { createPausedGuests } from '../../core/life/sleep/create-paused-guests';
 import type { PausedGuests } from '../../core/life/sleep/create-paused-guests';
@@ -147,6 +148,11 @@ export function createImpVmOps(
     return finishStop(imp, trigger);
   };
 
+  const startMeasuring = async (imp: HeldRecord, handle: VmHandle): Promise<void> => {
+    await lookAtNewVM(context, imp.id, handle);
+    await startCounting(context, imp, handle);
+  };
+
   // what a boot and a wake both ask of the imps
   const startCalls: Pick<
     StartDependencies,
@@ -166,7 +172,7 @@ export function createImpVmOps(
       holdSurvivorPool(context, imp, findImpHandle({ vmId: vmID }), pages);
     },
     observeGuest: async (imp, handle) => {
-      await startCounting(context, imp, handle);
+      await startMeasuring(imp, handle);
       await checkMergeFlag(context, imp, handle);
     },
     updateState,
@@ -281,7 +287,7 @@ export function createImpVmOps(
       holdSurvivor: (imp, vmID) => {
         holdSurvivorPool(context, imp, findImpHandle({ vmId: vmID }));
       },
-      startCounting: (imp, handle) => startCounting(context, imp, handle),
+      startCounting: startMeasuring,
       checkAdoptedMerge: (imp, handle) => checkAdoptedMergeFlag(context, imp, handle),
       updateState,
     },

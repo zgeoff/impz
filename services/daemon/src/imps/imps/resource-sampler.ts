@@ -29,10 +29,7 @@ interface SampledVm {
 interface SamplerReaders {
   readonly now: () => number;
 
-  readonly host: Pick<
-    HostResources,
-    'cgroups' | 'readCpuTicks' | 'readVmMemory' | 'threads' | 'readUsage'
-  >;
+  readonly host: Pick<HostResources, 'cgroups' | 'readCpuTicks' | 'readVmMemory' | 'readUsage'>;
 
   readonly readNetBytes: (tap: string) => GuestNetBytes | null;
   readonly starts: UsageStarts;
@@ -56,13 +53,8 @@ interface Tracked {
   // the start that is on the disk
   readonly stored: UsageStart | null;
   readonly last: Reading | null;
-  readonly seenAt: number | null;
   readonly lastAt: number;
   readonly sample: ResourceSample;
-
-  // A thread that an oops killed leaves the task list before the process dies,
-  // so the set keeps every thread seen at any look.
-  readonly threadIds: ReadonlySet<number>;
 }
 
 export interface ResourceSampler {
@@ -71,10 +63,6 @@ export interface ResourceSampler {
   readonly startCounting: (vm: SampledVm) => Promise<void>;
 
   readonly readSample: (vm: SampledVm) => Promise<ResourceSample>;
-
-  readonly readLastSeenAt: (impId: string) => Date | null;
-
-  readonly listThreadOwners: (threadId: number) => readonly string[];
 
   readonly keepOnly: (impIds: ReadonlySet<string>) => void;
 }
@@ -156,14 +144,8 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
 
     const counters = await readCounters(vm);
     const memory = await readers.host.readVmMemory(vm.handle);
-    const readThreads = await readers.host.threads?.readThreadIds(vm.handle);
 
-    const threads = readThreads ?? [];
     const previous = tracked.get(vm.impId);
-
-    const observed =
-      counters !== null || memory.ramMib !== null || memory.rssMib !== null || threads.length > 0;
-
     const countedVmId = counting.get(vm.impId);
     const isEarlierBoot = countedVmId !== undefined && countedVmId !== vm.handle.vmId;
 
@@ -189,10 +171,8 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
       start,
       stored: isEarlierBoot ? stored : writeStart(vm, start, stored),
       last,
-      seenAt: observed ? now : (known?.seenAt ?? null),
       lastAt: counters === null ? (known?.lastAt ?? now) : now,
       sample: buildSample({ now, start, last, memory, cpuPercent: delta?.cpuPercent }),
-      threadIds: new Set([...(known?.threadIds ?? []), ...threads]),
     };
 
     if (!isEarlierBoot) {
@@ -227,15 +207,6 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
 
       return read.entry.sample;
     },
-    readLastSeenAt: (impId) => {
-      const seen = tracked.get(impId);
-
-      return seen === undefined || seen.seenAt === null ? null : new Date(seen.seenAt);
-    },
-    listThreadOwners: (threadId) =>
-      [...tracked.values()]
-        .filter((entry) => entry.threadIds.has(threadId))
-        .map((entry) => entry.vmId),
     keepOnly: (impIds) => {
       for (const impId of tracked.keys()) {
         if (!impIds.has(impId)) {

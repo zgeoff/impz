@@ -7,8 +7,6 @@ import type { ImpHost, ImpMemory, ImpVms } from './imp-context';
 export async function readRunningImpUsage(
   context: ImpHost & ImpVms & ImpMemory,
 ): Promise<ResourceDelta[]> {
-  const finishSample = context.faults.startSample();
-
   const imps = await listImps(context.db);
 
   const deltas: ResourceDelta[] = [];
@@ -35,14 +33,6 @@ export async function readRunningImpUsage(
     }
   }
 
-  const flag = context.kernelOops.readFlag();
-
-  finishSample(imps, flag === 'clear');
-
-  if (flag === 'set') {
-    context.faults.sampleKernelFault();
-  }
-
   context.resources.keepOnly(running);
 
   return deltas;
@@ -58,8 +48,4 @@ export async function startCounting(
     handle,
     tap: context.findUsageInterface(imp),
   });
-
-  if (context.kernelOops.readFlag() === 'clear') {
-    context.faults.rememberClearSample(imp.id, handle.vmId);
-  }
 }

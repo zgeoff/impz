@@ -9,6 +9,8 @@ import { GROW_KIND, GROW_RECOVERY } from '../../core/life/grow/create-grow-opera
 import type { StartHookCalls } from '../../core/life/hooks/types';
 import type { SlotLeases } from '../../core/life/leases/create-slot-leases';
 import type { MemoryLoads } from '../../core/life/load/types';
+import { createVMSightings } from '../../core/life/match/create-vm-sightings';
+import type { VMSightings } from '../../core/life/match/create-vm-sightings';
 import { RESTART_KIND, RESTART_RECOVERY } from '../../core/life/restart/create-restart-operation';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
@@ -229,6 +231,7 @@ export interface ImpVms {
   // until the adoption ends, so its liveness reads the handle here
   readonly adoptedHandles: Map<string, VmHandle & { readonly hasLiveStrays?: boolean }>;
   readonly faults: ReturnType<typeof createKernelFaultReader>;
+  readonly sightings: VMSightings;
   readonly findAddress: (slot: number) => SlotAddress;
   readonly findUsageInterface: (imp: Readonly<{ id: string; slot: number }>) => string | null;
 
@@ -371,6 +374,12 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     starts: deps.usageStarts,
   });
 
+  const sightings = createVMSightings({
+    now,
+    probeVm: deps.vms.probeVm,
+    threads: deps.host.threads,
+  });
+
   const vms: ImpVms = {
     disk: deps.disk,
     tracker: buildActivityTracker(),
@@ -387,11 +396,12 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     adoptedHandles: new Map(),
     faults: createKernelFaultReader({
       readOopsSeenAt: deps.kernelOops.readOopsSeenAt,
-      sampleOopsOwners: () => deps.kernelOops.sampleOopsOwners?.(resources.listThreadOwners),
+      sampleOopsOwners: () => deps.kernelOops.sampleOopsOwners?.(sightings.listThreadOwners),
       readCurrentBootId: deps.kernelOops.readCurrentBootId,
-      readOopsOwners: () => deps.kernelOops.readOopsOwners(resources.listThreadOwners),
+      readOopsOwners: () => deps.kernelOops.readOopsOwners(sightings.listThreadOwners),
       readVMStart: deps.readVMStart,
     }),
+    sightings,
     findPaths: (impId) => deps.storage.resolveImpPaths(impId),
     findAddress,
     findUsageInterface: (imp) => {

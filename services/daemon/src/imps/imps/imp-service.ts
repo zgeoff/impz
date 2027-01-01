@@ -5,6 +5,7 @@ import invariant from 'tiny-invariant';
 import { restoreNetwork } from '../../core/life/leases/restore-network';
 import type { LoadCalls } from '../../core/life/load/types';
 import { createMatching } from '../../core/life/match/create-matching';
+import { lookAtRunningVMs } from '../../core/life/match/look-at-running-vms';
 import { readOpenWakes } from '../../core/life/match/read-open-wakes';
 import type { Matching } from '../../core/life/match/types';
 import type { StoredStops } from '../../core/life/stop/create-stored-stops';
@@ -121,6 +122,7 @@ export type ImpService = ImpCommands &
     readonly events: ImpEventLog;
     readonly toApi: ImpCheckpointHooks['toApi'];
 
+    readonly lookAtVMs: () => Promise<void>;
     readonly sampleResources: () => Promise<void>;
     readonly subscribeResources: (listener: ResourceListener) => () => void;
     readonly readCpuHost: () => { readonly hostCpus: number; readonly limitsEnforced: boolean };
@@ -292,6 +294,7 @@ export function createImpService(
       return creates;
     },
     events,
+    lookAtVMs: () => lookAtRunningVMs(context),
     sampleResources: async () => {
       const deltas = await readRunningImpUsage(context);
 

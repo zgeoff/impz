@@ -106,7 +106,7 @@ export async function checkLiveness(
 
   const fact = lostVm
     ? pickLostFact(sleptAt, {
-        awakeUntil: readLastSeenAlive(context, imp),
+        awakeUntil: readLastSeenAlive(context, imp, handle),
         oom,
         fault: context.faults.readKernelFault(imp),
       })
@@ -210,10 +210,11 @@ function pickLostFact(sleptAt: Date | null, lost: Readonly<LostVM>): FoundImpFac
 }
 
 function readLastSeenAlive(
-  context: Pick<LivenessDependencies, 'resources'>,
+  context: Pick<LivenessDependencies, 'sightings'>,
   imp: Readonly<ImpRecord>,
+  handle: VmHandle | null,
 ): Date {
-  const sampled = context.resources.readLastSeenAt(imp.id)?.getTime() ?? 0;
+  const seenAt = handle === null ? null : context.sightings.readLastSeenAt(handle.vmId);
 
-  return new Date(Math.max(sampled, imp.lastActiveAt.getTime()));
+  return new Date(Math.max(seenAt?.getTime() ?? 0, imp.lastActiveAt.getTime()));
 }
