@@ -1,7 +1,7 @@
 import type { PublicAuth } from '@impz/api';
 import type { Refused } from '../../core/tables/refused';
 import type { OpenTables } from '../../core/tables/tables';
-import type { ImpID, Trx } from '../../core/tables/types';
+import type { ImpID, Log, Trx } from '../../core/tables/types';
 import type { Imp } from '../../core/write-imp/imp';
 import type { ImpWriter } from '../../core/write-imp/imp-writer';
 import type { FoundLabel, ProxyRoute } from '../../services/wake-proxy/types';
@@ -73,6 +73,10 @@ export interface PublicExposureDeps {
     readonly place: PublicPlace | null;
   } | null;
   readonly nowMs: () => number;
+
+  // a new random credential on each call
+  readonly mintSecret: () => string;
+  readonly log: Log;
 
   // aborted once impd stops: a pass under way then changes nothing more
   readonly stopping: AbortSignal;

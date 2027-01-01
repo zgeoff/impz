@@ -679,17 +679,11 @@
           "daemon-tailnet-names-config": [
             "services/daemon/src/features/tailnet-names/tailnet-names-config.ts"
           ],
-          "daemon-public-exposure": ["services/daemon/src/features/public-exposure/**"],
           "daemon-public-exposure-copy-part": [
             "services/daemon/src/features/public-exposure/exposure-copy-part.ts"
           ],
           "daemon-public-exposure-test-utils": [
             "services/daemon/src/features/public-exposure/test-utils/**"
-          ],
-          "daemon-public-exposure-inputs": [
-            "services/daemon/src/core/definition/define-copy-part.ts",
-            "services/daemon/src/platform/process/get-impd-logger.ts",
-            "services/daemon/src/platform/secrets/{hash-secret,is-same-digest,mint-secret}.ts"
           ],
           "daemon-config-loader": ["services/daemon/src/config.ts"],
           "daemon-feature-config": [
@@ -1546,7 +1540,7 @@
               "services/daemon/src/features/events-and-operations/**",
               "services/daemon/src/features/forks/*.test.ts",
               "services/daemon/src/features/sign-in/**/{*.test,test-utils/*}.ts",
-              "services/daemon/src/features/public-exposure/**",
+              "services/daemon/src/features/public-exposure/{*.test,test-utils/*}.ts",
               "services/daemon/src/features/credential-broker/**",
               "services/daemon/src/features/moves/**/*.test.ts",
               "services/daemon/src/services/guest-activity/*.test.ts",
@@ -1690,18 +1684,6 @@
             "ignore": ["**/*.test.ts"],
             "allow": ["daemon-wake-proxy", "daemon-part-contracts", "daemon-wake-proxy-inputs"],
             "reason": "The wake proxy is a registered part. It uses the HTTP and process helpers of the platform, and the composition root passes in the calls to imps."
-          },
-          {
-            "name": "daemon-public-exposure-dependencies",
-            "from": ["daemon-public-exposure"],
-            "ignore": ["**/*.test.ts", "**/test-utils/**"],
-            "allow": [
-              "daemon-public-exposure",
-              "daemon-part-contracts",
-              "daemon-public-exposure-inputs",
-              "daemon-wake-proxy-contract"
-            ],
-            "reason": "Public exposure is a registered part. It uses the process and secret helpers of the platform, and the composition root passes in the wake proxy, the listeners and the DNS provider."
           },
           {
             "name": "daemon-checkpoints-dependencies",

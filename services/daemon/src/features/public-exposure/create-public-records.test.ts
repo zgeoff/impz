@@ -4,6 +4,7 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, http } from 'msw';
 import type { Imp } from '../../core/write-imp/imp';
 import { buildHttpsTools } from '../../impd/build-https-tools';
+import { buildImpdLog } from '../../impd/build-impd-log';
 import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
 import { createStubCloudflareApi } from '../../test-utils/network/create-stub-cloudflare-api';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -53,6 +54,7 @@ async function setupTest() {
     address: '203.0.113.7',
     listPublicImps: () => Promise.resolve([...publicImps]),
     nowMs: clock.now,
+    log: buildImpdLog('public'),
     stopping: stopping.signal,
   };
 

@@ -1,8 +1,8 @@
 import { formatHostLabel } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { createSemaphore } from '@impz/shared/limits/semaphore';
+import type { Log } from '../../core/tables/types';
 import type { Imp } from '../../core/write-imp/imp';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildPublicOwner } from './build-public-owner';
 import type { PublicDns } from './types';
 
@@ -16,6 +16,7 @@ interface PublicRecordsDeps {
   readonly address: string | null;
   readonly listPublicImps: () => Promise<readonly Imp[]>;
   readonly nowMs: () => number;
+  readonly log: Log;
 
   // aborted once impd stops: a pass under way then changes nothing more
   readonly stopping: AbortSignal;
@@ -23,7 +24,6 @@ interface PublicRecordsDeps {
 
 // Keeps one DNS record per public imp, which points at the host's public address.
 export function createPublicRecords(deps: PublicRecordsDeps) {
-  const logger = getImpdLogger('public');
   const owner = buildPublicOwner(deps.domain);
 
   // one pass at a time
@@ -78,13 +78,13 @@ export function createPublicRecords(deps: PublicRecordsDeps) {
   const writeName = async (name: string, address: string): Promise<void> => {
     await deps.dns.setA(name, address, owner);
 
-    logger.info('{name} points at {address} (public)', { name, address });
+    deps.log.info('{name} points at {address} (public)', { name, address });
   };
 
   const removeName = async (name: string): Promise<void> => {
     await deps.dns.removeA(name, owner);
 
-    logger.info('removed {name} (no longer public)', { name });
+    deps.log.info('removed {name} (no longer public)', { name });
   };
 
   const runPass = async (): Promise<void> => {
@@ -170,7 +170,7 @@ export function createPublicRecords(deps: PublicRecordsDeps) {
       if (message !== view.loggedError && !deps.stopping.aborted) {
         view.loggedError = message;
 
-        logger.warning('public records: {error}', { error: message });
+        deps.log.warn('public records: {error}', { error: message });
       }
     }
   };

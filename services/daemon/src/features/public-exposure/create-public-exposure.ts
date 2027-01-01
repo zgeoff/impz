@@ -5,7 +5,6 @@ import type { Call, Handlers } from '../../api/types';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import type { Imp } from '../../core/write-imp/imp';
-import { mintSecret } from '../../platform/secrets/mint-secret';
 import { buildCredentialHash } from './build-credential-hash';
 import { collectPublicImps } from './collect-public-imps';
 import type { ExposureStore } from './create-exposure-store';
@@ -42,6 +41,7 @@ export function createPublicExposure(store: ExposureStore, deps: PublicExposureD
           address: place?.address ?? null,
           listPublicImps: listExposed,
           nowMs: deps.nowMs,
+          log: deps.log,
           stopping: deps.stopping,
         });
 
@@ -80,7 +80,7 @@ export function createPublicExposure(store: ExposureStore, deps: PublicExposureD
           return buildRefused('PRECONDITION_FAILED', `public imps need ${missing} on the host`);
         }
 
-        const credential = input.auth === 'none' ? null : mintSecret();
+        const credential = input.auth === 'none' ? null : deps.mintSecret();
         const user = input.auth === 'basic' ? (input.user ?? DEFAULT_USER) : null;
 
         const imp = await setExposure(call, {
