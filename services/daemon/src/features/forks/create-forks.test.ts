@@ -8,7 +8,7 @@ import { TEST_TOKEN } from '@impz/testing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
-import { startStubServiceAgent } from '@impz/testing/stand-in/vm/start-stub-service-agent';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { RPCHandler } from '@orpc/server/fetch';
 import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
@@ -574,7 +574,7 @@ test.each(['fulfilled', 'rejected'] as const)(
 
     await using stack = new AsyncDisposableStack();
 
-    const agent = await startStubServiceAgent(vsock, { knowsServices: true, stack });
+    const guest = await startTestGuest(vsock, { stack });
 
     const disk = ctx.storage.resolveImpPaths(ctx.source.id).disk;
 
@@ -589,7 +589,7 @@ test.each(['fulfilled', 'rejected'] as const)(
     await ctx.client.services.remove({ name: 'dev', service: 'web' });
 
     if (addStatus === 'rejected') {
-      agent.cutNextMutation('before');
+      guest.cutNextServiceChange('before');
     }
 
     const added = await toSettledResult(
@@ -602,7 +602,7 @@ test.each(['fulfilled', 'rejected'] as const)(
 
     await writeFile(disk, 'later live disk');
 
-    const requests = agent.requests.length;
+    const requests = guest.requests.length;
     const seen = ctx.steps.length;
 
     const fork = await ctx.client.imps.fork({ source: 'dev', name: 'old', checkpoint: 'v1' });
@@ -614,7 +614,7 @@ test.each(['fulfilled', 'rejected'] as const)(
       status: added.status,
       copied,
       ports: stored?.servicePorts,
-      sourceRequests: agent.requests.slice(requests).map((request) => request.op),
+      sourceRequests: guest.requests.slice(requests).map((request) => request.op),
       isSourceFrozen: ctx.steps.slice(seen).includes('freeze'),
       source: source.state,
     }).toStrictEqual({
@@ -908,7 +908,7 @@ test.each([
 
     await using stack = new AsyncDisposableStack();
 
-    const agent = await startStubServiceAgent(vsock, { knowsServices: true, stack });
+    const guest = await startTestGuest(vsock, { stack });
 
     if (example.former !== 'absent') {
       await ctx.client.services.add({
@@ -918,7 +918,7 @@ test.each([
       });
     }
 
-    agent.cutNextMutation('before');
+    guest.cutNextServiceChange('before');
 
     await expect(
       ctx.client.services.add({
@@ -938,7 +938,7 @@ test.each([
     }
 
     const request = { source: 'dev', name: 'forked', memory: example.capture === 'memory' };
-    const requests = agent.requests.length;
+    const requests = guest.requests.length;
     const wakes = ctx.fake.wakes.length;
     const snapshots = ctx.fake.snapshotTypes.length;
     const boots = ctx.fake.boots.length;
@@ -954,7 +954,7 @@ test.each([
       held,
       state: source.state,
       names,
-      requests: agent.requests.length - requests,
+      requests: guest.requests.length - requests,
       wakes: ctx.fake.wakes.length - wakes,
       snapshots: ctx.fake.snapshotTypes.length - snapshots,
       steps: ctx.steps.slice(seen),
@@ -1011,11 +1011,11 @@ test('it forks a checkpoint while an address of its source is changing', async (
 
   await using stack = new AsyncDisposableStack();
 
-  const agent = await startStubServiceAgent(vsock, { knowsServices: true, stack });
+  const guest = await startTestGuest(vsock, { stack });
 
   await ctx.client.checkpoints.create({ name: 'dev', label: 'v1' });
 
-  agent.cutNextMutation('before');
+  guest.cutNextServiceChange('before');
 
   await expect(
     ctx.client.services.add({

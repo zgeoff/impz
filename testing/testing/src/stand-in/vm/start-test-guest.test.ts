@@ -449,6 +449,53 @@ test('it lists no steps of its claim after a reboot', async () => {
   expect(reply).toHaveProperty('boot_steps', []);
 });
 
+test('it runs a service that names no user as the user of its image', async () => {
+  const ctx = setupTest();
+
+  await ctx.startGuest({ imageUser: '1050' });
+  await ctx.readReply({ op: 'services.add', def: { name: 'web', argv: ['serve'] } });
+
+  const listed = await ctx.readReply({ op: 'services.list' });
+
+  expect(listed).toStrictEqual({
+    services: [
+      {
+        name: 'web',
+        state: 'running',
+        pid: expect.toBeNumber(),
+        restarts: 0,
+        root: false,
+        def: { name: 'web', argv: ['serve'], env: [], restart: 'always', source: 'api' },
+      },
+    ],
+    image_user: '1050',
+  });
+});
+
+test('it cuts its open connections, and takes new ones', async () => {
+  const ctx = setupTest();
+
+  const guest = await ctx.startGuest();
+  const stream = await ctx.openSession('main');
+
+  const before = guest.countConnections();
+
+  guest.cutConnections();
+
+  const events = await Array.fromAsync(stream.events());
+
+  const after = guest.countConnections();
+
+  const reply = await ctx.readReply({ op: 'ping' });
+
+  expect({ before, events, after, reply }).toStrictEqual({
+    before: 1,
+    events: [],
+    after: 0,
+    reply: expect.toContainEntry(['ok', true]),
+  });
+});
+
 test('it answers no connection once it is closed', async () => {
   const ctx = setupTest();
 

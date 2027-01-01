@@ -29,6 +29,12 @@ interface GuestServicesOptions {
   readonly allocatePid: () => number;
   readonly reportError: (error: unknown) => void;
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
+
+  // the user that the image names, whom a service runs as when it names none
+  readonly imageUser?: string | undefined;
+
+  // sends the answer to each op but services.logs; with none, the guest sends it at once
+  readonly sendAnswer?: ((socket: Socket, request: Request, frame: Uint8Array) => void) | undefined;
 }
 
 type ServiceLog = ReturnType<typeof createGuestServiceLog>;
@@ -50,9 +56,13 @@ export interface GuestServices {
   readonly restore: (snapshot: GuestServicesSnapshot | undefined) => void;
 }
 
+type SendFrame = (frame: Uint8Array) => void;
+
 const IMAGE_USER = 'dev';
 
 export function createGuestServices(options: GuestServicesOptions): GuestServices {
+  const imageUser = options.imageUser ?? IMAGE_USER;
+
   const definitions = new Map<string, Definition>();
   const prepared = new Map<string, string>();
   const logs = new Map<string, ServiceLog>();
@@ -66,13 +76,13 @@ export function createGuestServices(options: GuestServicesOptions): GuestService
     services.set(def.name, startService(options, def, log));
   };
 
-  const takeAttempt = (socket: Socket, name: string, attempt: string): boolean => {
+  const takeAttempt = (send: SendFrame, name: string, attempt: string): boolean => {
     if (attempt === '') {
       return true;
     }
 
     if (prepared.get(name) !== attempt) {
-      sendError(socket, 'BAD_REQUEST', 'service attempt is no longer prepared');
+      sendError(send, 'BAD_REQUEST', 'service attempt is no longer prepared');
 
       return false;
     }
@@ -82,11 +92,11 @@ export function createGuestServices(options: GuestServicesOptions): GuestService
     return true;
   };
 
-  const add = (socket: Socket, request: Request): void => {
+  const add = (send: SendFrame, request: Request): void => {
     const def = request.def;
 
     if (def === undefined) {
-      sendError(socket, 'BAD_REQUEST', 'def is required');
+      sendError(send, 'BAD_REQUEST', 'def is required');
 
       return;
     }
@@ -99,36 +109,36 @@ export function createGuestServices(options: GuestServicesOptions): GuestService
     const nonRoot = checked && request.serviceNonRoot === true;
 
     if (!SERVICE_NAME_PATTERN.test(name)) {
-      sendBadName(socket, name);
+      sendBadName(send, name);
 
       return;
     }
 
     if (def.argv.length === 0) {
-      sendError(socket, 'BAD_REQUEST', 'argv is empty');
+      sendError(send, 'BAD_REQUEST', 'argv is empty');
 
       return;
     }
 
     if (!ServiceRestartSchema.safeParse(restart).success) {
-      sendError(socket, 'BAD_REQUEST', `restart "${restart}": want always, on-failure or never`);
+      sendError(send, 'BAD_REQUEST', `restart "${restart}": want always, on-failure or never`);
 
       return;
     }
 
-    if (!takeAttempt(socket, name, attempt)) {
+    if (!takeAttempt(send, name, attempt)) {
       return;
     }
 
     if (old !== undefined && request.replace !== true) {
-      sendError(socket, 'SERVICE_EXISTS', `service ${name} exists`);
+      sendError(send, 'SERVICE_EXISTS', `service ${name} exists`);
     } else if (
       nonRoot &&
-      (isRoot(pickServiceUser(def)) ||
-        (def.user !== undefined && def.user !== '' && def.user !== IMAGE_USER) ||
-        (old !== undefined && isRoot(pickServiceUser(old))))
+      (isRoot(def.user, imageUser) ||
+        (def.user !== undefined && def.user !== '' && def.user !== imageUser) ||
+        (old !== undefined && isRoot(old.user, imageUser)))
     ) {
-      sendError(socket, 'SERVICE_FORBIDDEN', `managing service ${name} needs manage`);
+      sendError(send, 'SERVICE_FORBIDDEN', `managing service ${name} needs manage`);
     } else {
       const definition = {
         ...def,
@@ -142,11 +152,11 @@ export function createGuestServices(options: GuestServicesOptions): GuestService
       definitions.set(name, definition);
 
       start(definition);
-      sendOK(socket);
+      sendOK(send);
     }
   };
 
-  const change = (socket: Socket, request: Request): void => {
+  const change = (send: SendFrame, request: Request): void => {
     const name = request.service ?? '';
     const def = definitions.get(name);
     const checkedRemove = request.op === 'services.remove-checked';
@@ -154,23 +164,23 @@ export function createGuestServices(options: GuestServicesOptions): GuestService
     const attempt = checkedRemove ? (request.serviceAttempt ?? '') : '';
 
     if (!SERVICE_NAME_PATTERN.test(name)) {
-      sendBadName(socket, name);
+      sendBadName(send, name);
 
       return;
     }
 
-    if (!takeAttempt(socket, name, attempt)) {
+    if (!takeAttempt(send, name, attempt)) {
       return;
     }
 
     if (
       checked &&
       request.serviceNonRoot === true &&
-      (def === undefined || isRoot(pickServiceUser(def)))
+      (def === undefined || isRoot(def.user, imageUser))
     ) {
-      sendError(socket, 'SERVICE_FORBIDDEN', `managing service ${name} needs manage`);
+      sendError(send, 'SERVICE_FORBIDDEN', `managing service ${name} needs manage`);
     } else if (def === undefined) {
-      sendError(socket, 'NO_SERVICE', `no service ${name}`);
+      sendError(send, 'NO_SERVICE', `no service ${name}`);
     } else {
       if (request.op === 'services.remove' || request.op === 'services.remove-checked') {
         services.get(name)?.stop();
@@ -180,19 +190,19 @@ export function createGuestServices(options: GuestServicesOptions): GuestService
         start(def);
       }
 
-      sendOK(socket);
+      sendOK(send);
     }
   };
 
-  const openLog = (socket: Socket, request: Request): void => {
+  const openLog = (socket: Socket, send: SendFrame, request: Request): void => {
     const name = request.service ?? '';
     const log = logs.get(name);
     const lines = request.lines ?? 0;
 
     if (lines < 0 || lines > SERVICE_LOG_MAX_LINES) {
-      sendError(socket, 'BAD_REQUEST', `lines: want 0 to ${SERVICE_LOG_MAX_LINES}`);
+      sendError(send, 'BAD_REQUEST', `lines: want 0 to ${SERVICE_LOG_MAX_LINES}`);
     } else if (log === undefined) {
-      sendError(socket, 'NO_SERVICE', `no service ${name}`);
+      sendError(send, 'NO_SERVICE', `no service ${name}`);
     } else {
       log.open(socket, request);
     }
@@ -200,16 +210,24 @@ export function createGuestServices(options: GuestServicesOptions): GuestService
 
   return {
     handleRequest: (socket, request) => {
+      const send = (frame: Uint8Array): void => {
+        if (options.sendAnswer === undefined) {
+          socket.end(frame);
+        } else {
+          options.sendAnswer(socket, request, frame);
+        }
+      };
+
       match(request.op)
         .with('services.list', () => {
           const listed = [...services.entries()]
             .toSorted(([left], [right]) => (left < right ? -1 : 1))
             .map(([, service]) => service.readStatus());
 
-          socket.end(
+          send(
             encodeMessageFrame(FRAME_TYPES.response, ServicesListSchema, {
               services: listed,
-              imageUser: IMAGE_USER,
+              imageUser,
             }),
           );
         })
@@ -218,13 +236,13 @@ export function createGuestServices(options: GuestServicesOptions): GuestService
           const attempt = request.serviceAttempt ?? '';
 
           if (!SERVICE_NAME_PATTERN.test(name)) {
-            sendBadName(socket, name);
+            sendBadName(send, name);
 
             return;
           }
 
           if (attempt === '') {
-            sendError(socket, 'BAD_REQUEST', 'service_attempt is required');
+            sendError(send, 'BAD_REQUEST', 'service_attempt is required');
 
             return;
           }
@@ -232,7 +250,7 @@ export function createGuestServices(options: GuestServicesOptions): GuestService
           if (op === 'services.prepare') {
             prepared.set(name, attempt);
 
-            sendOK(socket);
+            sendOK(send);
 
             return;
           }
@@ -243,7 +261,7 @@ export function createGuestServices(options: GuestServicesOptions): GuestService
 
           const def = definitions.get(name);
 
-          socket.end(
+          send(
             encodeMessageFrame(FRAME_TYPES.response, ServicesListSchema, {
               services:
                 def === undefined ? [] : [{ name, def: { addressAttempt: def.addressAttempt } }],
@@ -251,7 +269,7 @@ export function createGuestServices(options: GuestServicesOptions): GuestService
           );
         })
         .with('services.add', 'services.add-checked', () => {
-          add(socket, request);
+          add(send, request);
         })
         .with(
           'services.remove',
@@ -259,14 +277,14 @@ export function createGuestServices(options: GuestServicesOptions): GuestService
           'services.remove-checked',
           'services.restart-checked',
           () => {
-            change(socket, request);
+            change(send, request);
           },
         )
         .with('services.logs', () => {
-          openLog(socket, request);
+          openLog(socket, send, request);
         })
         .otherwise(() => {
-          sendError(socket, 'UNKNOWN_OP', `unknown op ${request.op}`);
+          sendError(send, 'UNKNOWN_OP', `unknown op ${request.op}`);
         });
     },
     snapshot: () => ({
@@ -321,7 +339,7 @@ const STABLE_AFTER_MS = 30_000;
 const SIGTERM = 15;
 
 function startService(options: GuestServicesOptions, def: Definition, log: ServiceLog) {
-  const user = pickServiceUser(def);
+  const imageUser = options.imageUser ?? IMAGE_USER;
   let process: GuestProcess | undefined;
   let cancelRetry: (() => void) | undefined;
   let retryAtMs: number | undefined;
@@ -386,7 +404,7 @@ function startService(options: GuestServicesOptions, def: Definition, log: Servi
         argv: def.argv,
         env: def.env,
         cwd: def.cwd === '' ? '/' : (def.cwd ?? '/'),
-        user,
+        user: pickServiceUser(def.user, imageUser),
       }),
       imp: options.imp,
       handler: options.handler,
@@ -423,7 +441,7 @@ function startService(options: GuestServicesOptions, def: Definition, log: Servi
     readStatus: (): MessageInitShape<typeof ServiceStatusSchema> => ({
       name: def.name,
       def,
-      root: isRoot(user),
+      root: isRoot(def.user, imageUser),
       state: getState(),
       ...(pid !== undefined && { pid }),
       restarts,
@@ -454,41 +472,39 @@ function startService(options: GuestServicesOptions, def: Definition, log: Servi
   };
 }
 
-function pickServiceUser(def: Readonly<ServiceDef>): string {
-  return def.user === '' ? IMAGE_USER : (def.user ?? IMAGE_USER);
+function pickServiceUser(user: string | undefined, imageUser: string): string {
+  return user === undefined || user === '' ? imageUser : user;
 }
 
-function isRoot(spec: string): boolean {
-  const [user = '', group, extra] = spec.split(':');
+function isRoot(spec: string | undefined, imageUser: string): boolean {
+  const [user = '', group, extra] = pickServiceUser(spec, imageUser).split(':');
 
   if (
     extra !== undefined ||
-    (group !== undefined && group !== 'root' && group !== IMAGE_USER && !isAccountID(group))
+    (group !== undefined && group !== 'root' && group !== imageUser && !isAccountID(group))
   ) {
     return true;
   }
 
-  return user !== IMAGE_USER && (!isAccountID(user) || Number(user) === 0);
+  return user !== imageUser && (!isAccountID(user) || Number(user) === 0);
 }
 
 function isAccountID(value: string): boolean {
   return /^\d+$/u.test(value) && Number(value) <= 2_147_483_647;
 }
 
-function sendError(socket: Socket, code: AgentErrorCode, message: string): void {
-  socket.end(
-    encodeMessageFrame(FRAME_TYPES.response, ErrorResponseSchema, { error: { code, message } }),
-  );
+function sendError(send: SendFrame, code: AgentErrorCode, message: string): void {
+  send(encodeMessageFrame(FRAME_TYPES.response, ErrorResponseSchema, { error: { code, message } }));
 }
 
-function sendBadName(socket: Socket, name: string): void {
+function sendBadName(send: SendFrame, name: string): void {
   sendError(
-    socket,
+    send,
     'BAD_REQUEST',
     `name ${name}: want a lowercase letter or digit, then up to 62 of a-z 0-9 -`,
   );
 }
 
-function sendOK(socket: Socket): void {
-  socket.end(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
+function sendOK(send: SendFrame): void {
+  send(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
 }

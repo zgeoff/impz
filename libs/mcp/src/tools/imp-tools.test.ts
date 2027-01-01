@@ -4,7 +4,6 @@ import {
   buildStubImpdReleaseFetch,
   readImpByName,
   startStubImpdRelease,
-  startStubServiceAgent,
 } from '@impz/daemon/test-utils';
 import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
@@ -1526,10 +1525,7 @@ test('it gives the URL of each service that has a port', async () => {
 
   const imp = await createReadyImp(ctx.rootClient, { name: 'dev' });
 
-  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, { stack: ctx.stack });
 
   await ctx.rootClient.services.add({
     name: 'dev',
