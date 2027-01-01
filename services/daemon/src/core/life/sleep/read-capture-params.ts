@@ -1,7 +1,5 @@
 import type { JsonValue } from '@bufbuild/protobuf';
 import type { ImpRecord } from '../../../platform/db/list-imps';
-import { buildSnapshotIdentity, encodeSnapshotMeta } from '../../../vm/sleep/snapshot-meta';
-import type { SnapshotMeta } from '../../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../../vm/sleep/vm-identity';
 import type { HostIdentity } from '../../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
@@ -9,6 +7,8 @@ import { MemoryCaptureParamsSchema } from '../../capture/memory-capture-params';
 import type { MemoryCaptureParams } from '../../capture/memory-capture-params';
 import type { VmPlacement } from '../../drivers/vm/types';
 import type { VmHandle } from '../../drivers/vm/vm-handle';
+import { buildSnapshotIdentity, encodeSnapshotMeta } from '../saved-memory/snapshot-meta';
+import type { SnapshotMeta } from '../saved-memory/snapshot-meta';
 import type { SleepMemory } from '../saved-memory/types';
 
 export interface CaptureParamsDeps {

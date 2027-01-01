@@ -5,5 +5,5 @@ export type { JailUser } from '../backends/firecracker/create-jails';
 export { dropTouchedBlocks, keepTouchedBlocks } from '../backends/firecracker/keep-touched-blocks';
 export type { GroupIndex } from '../backends/firecracker/create-group-index';
 export type { GroupRecord } from '../backends/firecracker/group-record';
-export { readColdBootReason } from '../backends/firecracker/read-cold-boot-reason';
-export { formatUnusableMemory } from '../backends/firecracker/format-unusable-memory';
+export { findIncompatibility } from '../backends/firecracker/find-incompatibility';
+export { toHostMemoryIdentity } from '../backends/firecracker/to-host-memory-identity';

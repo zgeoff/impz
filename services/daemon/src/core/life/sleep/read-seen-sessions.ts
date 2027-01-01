@@ -1,8 +1,8 @@
 import { toSettledResult } from '@zgeoff/std';
-import type { AgentDial } from '../../core/drivers/vm/types';
-import { toSeenSessions } from './seen-session';
-import type { SeenSession } from './seen-session';
-import { sendActivity } from './send-agent-request';
+import { toSeenSessions } from '../../../vm/agent-client/seen-session';
+import type { SeenSession } from '../../../vm/agent-client/seen-session';
+import { sendActivity } from '../../../vm/agent-client/send-agent-request';
+import type { AgentDial } from '../../drivers/vm/types';
 
 // The sessions of a running guest, all detached, for the memory it sleeps with. An agent that
 // doesn't answer, or keeps no list, leaves the ones that impd saw last.

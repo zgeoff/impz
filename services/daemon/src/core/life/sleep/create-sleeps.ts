@@ -7,7 +7,6 @@ import { isImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../../platform/process/semaphore';
 import { dropTouchedBlocks, keepTouchedBlocks } from '../../../vm/runtime';
-import { buildSnapshotIdentity, encodeSnapshotMeta } from '../../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../../vm/sleep/vm-identity';
 import { waitForGuestAge } from '../../../vm/sleep/wait-for-guest-age';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
@@ -17,7 +16,8 @@ import { OOM_KILL_TRIGGER } from '../../state/constants';
 import { requireTransition } from '../../state/require-transition';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
-import { writeIdentity } from '../boot/write-boot-identity';
+import { updateBootIdentity } from '../boot/write-boot-identity';
+import { buildSnapshotIdentity, encodeSnapshotMeta } from '../saved-memory/snapshot-meta';
 import { buildPlacement } from '../start/build-placement';
 import { formatTimings } from '../start/format-timings';
 import { readFailedVM } from './read-failed-vm';
@@ -127,9 +127,11 @@ export function createSleeps(deps: Readonly<SleepsDependencies>): Sleeps {
 
     keepTouchedBlocks(paths);
 
-    if (booted !== null && (booted.bootReason !== null || (booted.fallback ?? null) !== null)) {
-      writeIdentity(imp, paths, { ...booted, bootReason: null, fallback: null });
-    }
+    await updateBootIdentity(imp, paths, (identity) =>
+      identity.bootReason === null && (identity.fallback ?? null) === null
+        ? null
+        : { ...identity, bootReason: null, fallback: null },
+    );
 
     const sleepMs = Math.round(deps.sleepTiming.now() - startedAtMs);
 

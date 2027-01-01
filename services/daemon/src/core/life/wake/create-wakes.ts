@@ -5,10 +5,6 @@ import { readImpById, updateImpActivity } from '../../../platform/db/list-imps';
 import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../../platform/process/semaphore';
-import { formatUnusableMemory } from '../../../vm/runtime';
-import { toMemoryIdentity } from '../../../vm/sleep/to-memory-identity';
-import { readVmIdentity } from '../../../vm/sleep/vm-identity';
-import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
 import type { RunningVm } from '../../drivers/vm/types';
 import { buildVmId } from '../../drivers/vm/vm-handle';
 import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
@@ -19,8 +15,10 @@ import { hasKernelFault } from '../../state/decide-imp-change';
 import { writeUnknownBoot } from '../../state/list-cold-boots';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
-import { writeIdentity } from '../boot/write-boot-identity';
+import { updateBootIdentity } from '../boot/write-boot-identity';
+import { formatUnusableMemory } from '../load/format-unusable-memory';
 import type { Fallback, WakeAdmission, WakeRequest } from '../load/types';
+import { toMemoryIdentity } from '../saved-memory/to-memory-identity';
 import { buildPlacement } from '../start/build-placement';
 import { formatTimings } from '../start/format-timings';
 import { findElasticPoolMib, getPoolChargeMib } from '../start/get-pool-charge-mib';
@@ -299,7 +297,12 @@ export function createWakes(deps: Readonly<WakesDependencies>): Wakes {
       });
 
     if (hugePages === 'None') {
-      writeHostPagesIdentity(imp, paths);
+      // the guest left its 2 MiB pages behind, and holds no pool pages from here on
+      await updateBootIdentity(imp, paths, (booted) => {
+        const { hugePages: _, ...onHostPages } = booted;
+
+        return onHostPages;
+      });
     }
 
     await deps.observeGuest(imp, woken.handle);
@@ -367,15 +370,4 @@ function formatFallbackReason(fallback: Readonly<Fallback>): string {
   }
 
   return formatUnusableMemory(reason);
-}
-
-// the guest left its 2 MiB pages behind, and holds no pool pages from here on
-function writeHostPagesIdentity(imp: HeldRecord, paths: ImpPaths): void {
-  const booted = readVmIdentity(paths);
-
-  if (booted !== null) {
-    const { hugePages: _, ...onHostPages } = booted;
-
-    writeIdentity(imp, paths, onHostPages);
-  }
 }

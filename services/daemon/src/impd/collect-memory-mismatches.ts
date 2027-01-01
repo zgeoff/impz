@@ -1,6 +1,6 @@
+import type { SnapshotMeta } from '../core/life/saved-memory/snapshot-meta';
 import type { HostFacts, Json } from '../core/tables/types';
 import { UNKNOWN_CPU } from '../vm/sleep/cpu-identity';
-import type { SnapshotMeta } from '../vm/sleep/snapshot-meta';
 
 type SavedWith = Pick<
   SnapshotMeta,

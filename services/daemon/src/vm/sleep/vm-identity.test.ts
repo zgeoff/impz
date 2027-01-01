@@ -31,7 +31,6 @@ test('#readVmIdentity reads an identity written before guest architectures as x8
       systemDrive: 'drive-1',
       systemDrivePath: '/var/lib/imp/system/drives/drive-1.squashfs',
       agentVersion: '1.0.0',
-      bootReason: null,
     }),
   );
 
@@ -46,7 +45,6 @@ test('#readVmIdentity reads back the architecture a VM was booted on', async () 
   writeVmIdentity(ctx.paths, {
     ...buildMockHostIdentity({ arch: 'arm64' }),
     agentVersion: '1.0.0',
-    bootReason: null,
   });
 
   expect(readVmIdentity(ctx.paths)?.arch).toBe('arm64');

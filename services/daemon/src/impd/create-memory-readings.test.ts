@@ -1358,7 +1358,6 @@ test.each([
   writeVmIdentity(ctx.paths, {
     ...buildMockHostIdentity(),
     agentVersion: '1.0',
-    bootReason: null,
     hugePages: 'None',
   });
 
@@ -1526,7 +1525,7 @@ test('it uses host pages when a readable legacy identity omits the page type', a
     apiSocket: ctx.paths.apiSocket,
   });
 
-  writeVmIdentity(ctx.paths, { ...buildMockHostIdentity(), agentVersion: '1.0', bootReason: null });
+  writeVmIdentity(ctx.paths, { ...buildMockHostIdentity(), agentVersion: '1.0' });
 
   const found = await ctx.readings.readInventory();
 
@@ -1540,7 +1539,6 @@ test('it retains a pool charge for an adopted survivor with the previous VM iden
   writeVmIdentity(ctx.paths, {
     ...buildMockHostIdentity(),
     agentVersion: '1.0',
-    bootReason: null,
     hugePages: 'None',
   });
 

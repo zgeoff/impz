@@ -4,9 +4,9 @@ import { ServicesListSchema, SessionInfoSchema, decodeAgentMessage } from '@impz
 import type { ServiceStatus, ServicesList } from '@impz/agent-protocol';
 import { GuestArchSchema } from '@impz/api';
 import * as z from 'zod';
-import { hasAgentNameForms } from '../agent-client/has-agent-name-forms';
-import type { SeenSession } from '../agent-client/seen-session';
-import type { HostIdentity, VmIdentity } from './vm-identity';
+import { hasAgentNameForms } from '../../../vm/agent-client/has-agent-name-forms';
+import type { SeenSession } from '../../../vm/agent-client/seen-session';
+import type { HostIdentity, VmIdentity } from '../../../vm/sleep/vm-identity';
 
 // A Firecracker memory snapshot holds the guest kernel and the page cache of the system drive it
 // reopens by path, so it is tied to the identity of the VM that wrote it.

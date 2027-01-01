@@ -1,7 +1,7 @@
 import { expect, expectTypeOf, test } from 'bun:test';
 import { create } from '@bufbuild/protobuf';
 import { ServicesListSchema } from '@impz/agent-protocol';
-import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
+import { buildMockHostIdentity } from '../../../test-utils/vm/build-mock-host-identity';
 import { SnapshotMetaSchema, buildSnapshotIdentity, encodeSnapshotMeta } from './snapshot-meta';
 
 test('#encodeSnapshotMeta types feature contributions separately from lifecycle fields', () => {

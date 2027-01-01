@@ -1,4 +1,4 @@
-import type { UnusableMemory } from '../../../core/drivers/vm/types';
+import type { UnusableMemory } from '../../drivers/vm/types';
 
 const LEGACY_NAMES = {
   vmmVersion: 'firecrackerVersion',

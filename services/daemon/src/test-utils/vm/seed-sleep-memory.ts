@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import * as z from 'zod';
 import type { Artifact, ArtifactService } from '../../core/files/artifacts/types';
 import { buildSleepTag } from '../../core/files/build-sleep-tag';
-import { encodeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
-import type { SnapshotIdentity } from '../../vm/sleep/snapshot-meta';
+import { encodeSnapshotMeta } from '../../core/life/saved-memory/snapshot-meta';
+import type { SnapshotIdentity } from '../../core/life/saved-memory/snapshot-meta';
 import { buildSleepStageKey } from '../../vm/storage/build-sleep-stage-key';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 
