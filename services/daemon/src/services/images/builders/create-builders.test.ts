@@ -1456,6 +1456,9 @@ test('it says why a builder whose create could not end is parked', async () => {
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
     },
+
+    // the retry of the removal never comes, which on a real timer would log into a later test
+    startTimer: createFakeClock().schedule,
   });
 
   // each run of the last step fails at its commit, and leaves the create open
