@@ -39,7 +39,7 @@ export interface AuditedImp {
   readonly name: string;
 }
 
-export interface AuditedCall {
+interface AuditedCall {
   readonly procedure: string;
   readonly actor: AuditActor;
   readonly imp: AuditedImp | null;

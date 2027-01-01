@@ -35,7 +35,8 @@
         "identity/auth/",
         "network/egress/",
         "network/networks/",
-        "network/broker/"
+        "network/broker/",
+        "network/"
       ],
       "oldPaths": {
         "identity/": 17,
@@ -43,7 +44,6 @@
         "impd/create-impd-services.ts": 17,
         "impd/start-impd-tickers.ts": 17,
         "imps/": 17,
-        "network/": 17,
         "surface/": 17
       }
     }
@@ -483,7 +483,6 @@
             "services/daemon/src/platform/errors/{impd-error,build-not-found-error}.ts"
           ],
           "daemon-imps": ["services/daemon/src/imps/**"],
-          "daemon-network": ["services/daemon/src/network/**"],
           "daemon-identity": ["services/daemon/src/identity/**"],
           "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
           "daemon-capture-contract": [
@@ -925,7 +924,7 @@
               "**/test-setup.ts"
             ],
             "allow": ["daemon-platform", "daemon-host-net", "daemon-network-contract"],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, surface"
+            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, identity, surface"
           },
           {
             "name": "daemon-layer-vm",
@@ -942,7 +941,7 @@
               "daemon-vm-contract",
               "daemon-disk-contract"
             ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, surface"
+            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, identity, surface"
           },
           {
             "name": "daemon-vm-no-database",
@@ -1478,27 +1477,7 @@
               "daemon-held-record",
               "daemon-vm-contract"
             ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, surface"
-          },
-          {
-            "name": "daemon-layer-network",
-            "from": ["daemon-network"],
-            "ignore": [
-              "**/*.{test,e2e}.{ts,tsx}",
-              "**/{test-utils,smoke,mocks}/**",
-              "**/test-setup.ts"
-            ],
-            "allow": [
-              "daemon-tailnet-names-config",
-              "daemon-access-entries",
-              "daemon-platform",
-              "daemon-host-net",
-              "daemon-vm",
-              "daemon-imps",
-              "daemon-network",
-              "daemon-vm-contract"
-            ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, surface"
+            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, identity, surface"
           },
           {
             "name": "daemon-layer-identity",
@@ -1515,10 +1494,9 @@
               "daemon-host-net",
               "daemon-vm",
               "daemon-imps",
-              "daemon-network",
               "daemon-identity"
             ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, surface"
+            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, identity, surface"
           },
           {
             "name": "daemon-part-dependencies",
@@ -1835,7 +1813,6 @@
               "daemon-wake-proxy-peers"
             ],
             "ignore": [
-              "services/daemon/src/network/network-config.ts",
               "services/daemon/src/test-utils/network/create-stub-tailscale-api.ts",
               // write the exposure of an imp, to test what else reads or keeps it
               "services/daemon/src/core/capture/create-paused-capture.test.ts",
@@ -2069,7 +2046,6 @@
               "daemon-host-net",
               "daemon-vm",
               "daemon-imps",
-              "daemon-network",
               "daemon-identity",
               "daemon-surface",
               "daemon-core-create",
@@ -2084,7 +2060,7 @@
               "daemon-sign-in-entries",
               "daemon-wake-proxy-peers"
             ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, surface"
+            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, identity, surface"
           },
           {
             "name": "daemon-vm-folder-config",
@@ -2369,7 +2345,6 @@
               "daemon-host-net",
               "daemon-vm",
               "daemon-imps",
-              "daemon-network",
               "daemon-identity",
               "daemon-surface",
               "daemon-api",
