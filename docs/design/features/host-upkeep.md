@@ -285,8 +285,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `deploy/restore-db.test.ts`, the test for a send ticket is
       `it names and refuses an imp whose move began $began the copy, with the source $source and the hand-over in a send ticket`.
       Those for the tables of an older release are
-      `it refuses a copied open ticket after the target took the imp` and
-      `it names a removed imp handed over after the copy and leaves the committed WAL untouched`
+      `it refuses a copied open ticket after the target took the imp`,
+      `it preserves handovers of other imps across a successful restore and rejects an older copy`
+      and `it names a removed imp handed over after the copy and leaves the committed WAL untouched`
 - [x] The record of a hand-over outlives any copy:
       `it still knows that it handed an imp over when it starts again a year later` in
       `features/moves/tickets/create-move-tickets.test.ts`

@@ -1061,11 +1061,13 @@ test.each([
 
     expect({
       exitCode: result.exitCode,
+      stdout: result.stdout.toString(),
       stderr: result.stderr.toString(),
       calls: ctx.readCalls(),
       marker: ctx.readMarker(ctx.current),
     }).toStrictEqual({
       exitCode: 1,
+      stdout: '',
       stderr: expect.toInclude('imp maple (seed) was handed over after the copy'),
       calls: 'systemctl stop imp-host\n',
       marker: 'current',
