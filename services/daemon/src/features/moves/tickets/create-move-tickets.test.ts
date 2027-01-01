@@ -114,7 +114,6 @@ test.each(['stopped', 'sleeping', 'running'] as const)(
 
     expect(trial).toStrictEqual({
       deaths: [null, null],
-      pointsAfterDeath: 0,
       endedAt: 'target',
       wrong: [],
     });
@@ -133,7 +132,6 @@ test.each(['source', 'target'] as const)(
 
     expect(trial).toStrictEqual({
       deaths: [null, null],
-      pointsAfterDeath: 0,
       endedAt: 'source',
       wrong: [],
     });

@@ -38,6 +38,9 @@ export interface MoveHostsOptions {
 
   // whether the target keeps the grants of an imp that the source sends
   readonly isGrantsKept?: boolean;
+
+  // whether both hosts start on records in which they trust each other already
+  readonly isTrusted?: boolean;
 }
 
 // a host whose guests can wake on the memory of another
@@ -108,23 +111,25 @@ export async function createMoveHosts(
   hosts.source = source;
   hosts.target = target;
 
-  // each host trusts the other's key, as an operator does with impz hosts trust
   const sourceKey = await source.client.hosts.readKey();
   const targetKey = await target.client.hosts.readKey();
 
-  await target.client.hosts.trust({
-    name: 'source',
-    key: sourceKey.key,
-    url: SOURCE_URL,
-    ...(options.isGrantsKept !== undefined && { isGrantsKept: options.isGrantsKept }),
-  });
+  // each host trusts the other's key, as an operator does with impz hosts trust
+  if (options.isTrusted !== true) {
+    await target.client.hosts.trust({
+      name: 'source',
+      key: sourceKey.key,
+      url: SOURCE_URL,
+      ...(options.isGrantsKept !== undefined && { isGrantsKept: options.isGrantsKept }),
+    });
 
-  await source.client.hosts.trust({
-    name: 'target',
-    key: targetKey.key,
-    url: TARGET_URL,
-    isGrantsKept: true,
-  });
+    await source.client.hosts.trust({
+      name: 'target',
+      key: targetKey.key,
+      url: TARGET_URL,
+      isGrantsKept: true,
+    });
+  }
 
   return {
     source,

@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite';
 import { open } from 'node:fs/promises';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -5,16 +6,20 @@ import { ignoreRejection, pick, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { openHostDatabase } from '../../impd/open-host-database';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { runSql } from '../platform/run-sql';
 import { runWithStack } from '../platform/run-with-stack';
 import { listGrants } from '../secrets/list-grants';
 import { runArtifactRetention } from '../vm/run-artifact-retention';
+import { captureHost } from './capture-host';
+import { createHostCopy } from './create-host-copy';
 import { createKillableHost } from './create-killable-host';
 import type { Deaths } from './create-killable-host';
 import { createMoveHosts, createUbuntuImage } from './create-move-hosts';
 import type { MoveHosts, PeerHook } from './create-move-hosts';
 import { NOTHING_LEFT, readMoveLeftovers } from './read-move-leftovers';
+import type { CapturedHost } from './types';
 
 type Side = 'source' | 'target';
 
@@ -39,9 +44,6 @@ export interface MoveTrialInput extends Deaths {
 export interface MoveTrial {
   // the point of each death, and null when the move ended first
   readonly deaths: readonly [string | null, string | null];
-
-  // how many points the impd that started after the first death passed
-  readonly pointsAfterDeath: number;
 
   // the host that has the imp
   readonly endedAt: Side;
@@ -69,12 +71,15 @@ export function runMoveTrial(input: Readonly<MoveTrialInput>): Promise<MoveTrial
     const isSource = input.victim === 'source';
     const sendCall: PeerHook = (request, forward) => victim.sendCall(() => forward(request));
     const answerCall: PeerHook = (request, forward) => victim.answerCall(() => forward(request));
+    const state = input.state === 'sleeping' ? 'sleeping' : 'stopped';
+
+    const captured = await readCapturedMove(state);
 
     const hosts = await createMoveHosts(stack, {
       isShared: true,
-      isGrantsKept: true,
-      source: isSource ? killable : own,
-      target: isSource ? own : killable,
+      isTrusted: true,
+      source: { ...(isSource ? killable : own), ...createHostCopy(stack, captured.source) },
+      target: { ...(isSource ? own : killable), ...createHostCopy(stack, captured.target) },
       hook: isSource ? sendCall : answerCall,
       targetHook: async (request, forward) => {
         if (new URL(request.url).pathname === '/move/set/index') {
@@ -85,7 +90,9 @@ export function runMoveTrial(input: Readonly<MoveTrialInput>): Promise<MoveTrial
       },
     });
 
-    const imp = await seedMovingImp(hosts, input.state);
+    if (input.state === 'running') {
+      await hosts.source.client.imps.start({ name: 'dev' });
+    }
 
     if (input.givenUpAt !== undefined) {
       const giver = hosts[input.givenUpAt];
@@ -139,17 +146,18 @@ export function runMoveTrial(input: Readonly<MoveTrialInput>): Promise<MoveTrial
       },
     });
 
-    const died = victim.readDeaths();
+    const deaths = victim.readDeaths();
 
     const endedAt = await readEndingHost(hosts);
 
-    const state = input.state === 'sleeping' ? 'sleeping' : 'stopped';
-
     // an imp whose move ended before it began is as its owner left it
     const states = endedAt === 'source' ? [input.state, state] : [state];
-    const wrong = [...seen, ...late, ...(await readEnd(hosts, endedAt, { imp, states }))];
 
-    if (endedAt === 'source' && input.givenUpAt === undefined && died.deaths[0] === null) {
+    const end = await readEnd(hosts, endedAt, { imp: captured.imp, states });
+
+    const wrong = [...seen, ...late.flat(), ...end];
+
+    if (endedAt === 'source' && input.givenUpAt === undefined && deaths[0] === null) {
       wrong.push('the imp never left the source');
     }
 
@@ -158,12 +166,51 @@ export function runMoveTrial(input: Readonly<MoveTrialInput>): Promise<MoveTrial
 
     victim.unwind();
 
-    return { ...died, endedAt, wrong };
+    return { deaths, endedAt, wrong };
+  });
+}
+
+type CapturedState = 'stopped' | 'sleeping';
+
+interface CapturedMove extends Readonly<Record<Side, CapturedHost>> {
+  // the ID of the imp
+  readonly imp: string;
+}
+
+// Two hosts and their imp take longer to make than a move, so each process makes them once.
+const CAPTURED = new Map<CapturedState, Promise<CapturedMove>>();
+
+function readCapturedMove(state: CapturedState): Promise<CapturedMove> {
+  const captured = CAPTURED.get(state) ?? captureMove(state);
+
+  CAPTURED.set(state, captured);
+
+  return captured;
+}
+
+function captureMove(state: CapturedState): Promise<CapturedMove> {
+  return runWithStack(async (stack) => {
+    const records = { source: new Database(':memory:'), target: new Database(':memory:') };
+
+    const hosts = await createMoveHosts(stack, {
+      isShared: true,
+      isGrantsKept: true,
+      source: { openDatabase: (now) => openHostDatabase(records.source, now) },
+      target: { openDatabase: (now) => openHostDatabase(records.target, now) },
+    });
+
+    const imp = await seedMovingImp(hosts, state);
+
+    return {
+      imp,
+      source: captureHost(hosts.source.dataDir, records.source),
+      target: captureHost(hosts.target.dataDir, records.target),
+    };
   });
 }
 
 // An imp with two checkpoints, a grant and settings of its own, whose disk says what it holds
-async function seedMovingImp(hosts: MoveHosts, state: MoveTrialInput['state']): Promise<string> {
+async function seedMovingImp(hosts: MoveHosts, state: CapturedState): Promise<string> {
   const source = hosts.source;
 
   for (const host of [source, hosts.target]) {
@@ -194,11 +241,8 @@ async function seedMovingImp(hosts: MoveHosts, state: MoveTrialInput['state']): 
 
   await writeLetter(disk, 'C');
 
-  if (state !== 'stopped') {
-    await source.client.imps.start({ name: 'dev' });
-  }
-
   if (state === 'sleeping') {
+    await source.client.imps.start({ name: 'dev' });
     await source.client.imps.sleep({ name: 'dev' });
   }
 

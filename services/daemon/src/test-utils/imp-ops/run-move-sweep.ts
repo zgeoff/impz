@@ -1,5 +1,5 @@
 import { runMoveTrial } from './run-move-trial';
-import type { MoveTrial, MoveTrialInput } from './run-move-trial';
+import type { MoveTrialInput } from './run-move-trial';
 
 interface MoveSweepInput extends Pick<MoveTrialInput, 'victim' | 'state' | 'givenUpAt'> {
   // the part of the points to run, from 0, so that one test stays short
@@ -10,8 +10,8 @@ interface MoveSweepInput extends Pick<MoveTrialInput, 'victim' | 'state' | 'give
   // to run. Part 0 checks that the move ends before it.
   readonly endPoint: number;
 
-  // Whether each impd that starts after a death dies too: at the point of the same number, or at its
-  // last one when it passes fewer.
+  // Whether each impd that starts after a death dies too: at the point of the same number, or once it
+  // has ended its work when it passes fewer.
   readonly isTwice?: boolean;
 }
 
@@ -42,10 +42,11 @@ export async function runMoveSweep(input: Readonly<MoveSweepInput>): Promise<Mov
   }
 
   for (let stopAt = part + 1; stopAt < endPoint; stopAt += parts) {
-    const trial =
-      isTwice === true
-        ? await runTwice({ ...trialInput, stopAt })
-        : await runMoveTrial({ ...trialInput, stopAt });
+    const trial = await runMoveTrial({
+      ...trialInput,
+      stopAt,
+      ...(isTwice === true && { stopAgainAt: stopAt }),
+    });
 
     const deaths = trial.deaths.filter((death) => death !== null);
 
@@ -61,20 +62,4 @@ export async function runMoveSweep(input: Readonly<MoveSweepInput>): Promise<Mov
   }
 
   return { deaths: [...counts], wrong };
-}
-
-// The number of points after a restart differs by a few from run to run, so this takes the last one
-// it saw until the host dies there. That number falls each time, so the runs end.
-async function runTwice(input: Readonly<MoveTrialInput>): Promise<MoveTrial> {
-  const wrong: string[] = [];
-
-  let trial = await runMoveTrial({ ...input, stopAgainAt: input.stopAt });
-
-  while (trial.deaths[0] !== null && trial.deaths[1] === null && trial.pointsAfterDeath > 0) {
-    wrong.push(...trial.wrong);
-
-    trial = await runMoveTrial({ ...input, stopAgainAt: trial.pointsAfterDeath });
-  }
-
-  return { ...trial, wrong: [...wrong, ...trial.wrong] };
 }

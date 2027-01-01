@@ -16,7 +16,8 @@ export interface Deaths {
   // dies
   readonly stopAt: number;
 
-  // the point that the host dies at again, counted from its restart
+  // The point that the host dies at again, counted from its restart. When it ends its work first, it
+  // dies then, with the records that a death at its last point leaves.
   readonly stopAgainAt?: number;
 }
 
@@ -131,12 +132,12 @@ export function createKillableHost(stack: Readonly<AsyncDisposableStack>, deaths
       return cutAtDeath(response, life);
     },
 
-    // Does the work in each life, and answers with what the last one gave
-    runLives: async <T>(work: Lives<T>): Promise<T> => {
+    // Does the work in each life, and answers with what each life that ended it gave
+    runLives: async <T>(work: Lives<T>): Promise<readonly T[]> => {
       const born = await runUntilDeath(first, work.begin);
 
       if (born !== null) {
-        return born.value;
+        return [born.value];
       }
 
       await work.onDeath(1);
@@ -147,15 +148,23 @@ export function createKillableHost(stack: Readonly<AsyncDisposableStack>, deaths
         return work.goOn();
       });
 
+      if (again !== null && deaths.stopAgainAt === undefined) {
+        return [again.value];
+      }
+
       if (again !== null) {
-        return again.value;
+        second.stop();
+
+        await waitForDeadHost(second);
       }
 
       await work.onDeath(2);
 
       await restart(work.host);
 
-      return work.goOn();
+      const last = await work.goOn();
+
+      return again === null ? [last] : [again.value, last];
     },
 
     // closes the files that a real death would have closed
@@ -164,11 +173,8 @@ export function createKillableHost(stack: Readonly<AsyncDisposableStack>, deaths
       second.unwind();
     },
 
-    // the point of each death, and null for a life that ended by itself
-    readDeaths: () => ({
-      deaths: [readDeath(first), readDeath(second)] as const,
-      pointsAfterDeath: second.trace.length,
-    }),
+    // the last point before each death, and null for a life that ended by itself
+    readDeaths: () => [readDeath(first), readDeath(second)] as const,
   };
 }
 
@@ -275,13 +281,17 @@ async function runUntilDeath<T>(
   life.disarm();
 
   if (life.hasStopped()) {
-    await life.stopped;
-    await waitForFileSteps();
+    await waitForDeadHost(life);
 
     return null;
   }
 
   return done;
+}
+
+async function waitForDeadHost(life: KillPoints): Promise<void> {
+  await life.stopped;
+  await waitForFileSteps();
 }
 
 // A dead impd still runs the file steps between two calls that park, such as the few that make the
