@@ -7,7 +7,7 @@
 #   systemctl daemon-reload && systemctl enable --now imp-host
 #   deploy/upgrade.sh   to a new image
 #
-# /var/lib/imp must be XFS with reflink.
+# With XFS storage, /var/lib/imp must have reflink.
 [Unit]
 Description=imp host (impd, Firecracker, tailscaled)
 After=network-online.target

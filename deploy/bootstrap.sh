@@ -1525,7 +1525,7 @@ unit_imp_host() {
 #   systemctl daemon-reload && systemctl enable --now imp-host
 #   deploy/upgrade.sh   to a new image
 #
-# /var/lib/imp must be XFS with reflink.
+# With XFS storage, /var/lib/imp must have reflink.
 [Unit]
 Description=imp host (impd, Firecracker, tailscaled)
 After=network-online.target
@@ -1609,8 +1609,9 @@ env_template() {
 # IMP_HOST_IMAGE=ghcr.io/zgeoff/imp-host:9.0.0-rc.16
 # x-release-please-end
 
-# A tagged, non-ephemeral auth key. Without one the host is local-only: the
-# API listens on 127.0.0.1:7070 and no imp is reachable from elsewhere.
+# A tagged, non-ephemeral auth key. Without one, a host that has not joined a
+# tailnet is local-only: the API listens on 127.0.0.1:7070 and no imp is
+# reachable from elsewhere.
 TAILSCALE_AUTHKEY=
 IMP_TAILSCALE_HOSTNAME=imp
 

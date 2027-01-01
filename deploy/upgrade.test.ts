@@ -212,7 +212,10 @@ test.each([
     );
 
     expect(result.stderr.toString()).toInclude(
-      'put back the imp-host.service.bak-<time> (and imp-docker-proxy.service.bak-<time>) units',
+      'put back the imp-host.service.bak-<time> (and imp-docker-proxy.service.bak-<time>) units ' +
+        'that the upgrade from it kept, or run systemctl stop imp-host, ' +
+        'then podman network rm imp-host if the host has IPv6, ' +
+        'then deploy/bootstrap.sh of its release.\n',
     );
 
     expect(readFileSync(join(ctx.directoryPath, 'imp-host.service'), 'utf8')).toBe(
@@ -246,7 +249,7 @@ test('it refuses --compose, saying the systemd unit replaces the Compose recipe'
   expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toStrictEqual({
     exitCode: 1,
     stderr:
-      'upgrade: the Compose recipe is gone, and a systemd unit replaces it: take imp-host down with docker compose, then run deploy/bootstrap.sh, which installs the unit. Nothing changed.\n',
+      "upgrade: the Compose recipe is gone, and a systemd unit replaces it: mount imp's data at /var/lib/imp if it is elsewhere, take imp-host down with docker compose, then run deploy/bootstrap.sh, which installs the unit. Nothing changed.\n",
   });
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe('');
