@@ -49,6 +49,11 @@ export const PUBLIC = {
   // True on an impd that reads a rule's `identity` and has an issuer. An impd without it drops the
   // field unread and sends the guest's own header.
   flags: { secretIdentity: 'has no identity issuer, or is older than identity tokens' },
+
+  // of a command that must have the broker
+  errors: {
+    BROKER_NOT_READY: { status: 412, message: 'The guest is not set up for the broker' },
+  },
   procedures: {
     audit: {
       list: procedure(AUDIT).input(AuditInputSchema).output(z.array(AuditEntrySchema)),

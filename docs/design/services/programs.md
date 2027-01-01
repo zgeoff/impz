@@ -119,8 +119,13 @@ const openPrepared = (ask: Ask, start: ProgramStart) =>
       return prepared;
     }
 
-    if (prepared === null || prepared.vmID !== guest.vmID) {
-      return buildRefused(setUp.refusal, 'this guest is not set up');
+    // the wiring's text, such as 'the imp has no grant; grant it a secret first'
+    if (prepared === null) {
+      return buildRefused(setUp.refusal, setUp.whenNone);
+    }
+
+    if (prepared.vmID !== guest.vmID) {
+      return buildRefused(setUp.refusal, 'the imp booted again; run the command again');
     }
 
     const clash = findClash(prepared.env, start.env);
@@ -238,7 +243,7 @@ const tables = deps.openTables<ProgramTables>({
 
 | Boundary                         | Held by                                                             | What that can't see                 |
 | -------------------------------- | ------------------------------------------------------------------- | ----------------------------------- |
-| the service knows no feature     | a type: it gets functions and a refusal's code                      | nothing known                       |
+| the service knows no feature     | a type: it gets functions, a refusal's code and a text              | nothing known                       |
 | the agent comes as calls         | lint: it imports only types from the agent client and `platform/db` | nothing known                       |
 | the turn stays short             | the two limits of 10 s                                              | a `prepare` that ignores its signal |
 | nobody opens a program around it | review: `openStream` is in no feature's deps                        | a feature that asks a driver for it |
@@ -262,9 +267,6 @@ const tables = deps.openTables<ProgramTables>({
   thrown error. Commands and SSH already call `openProgram` as this page shows it, through the
   [wiring](../../../services/daemon/src/impd/programs/make-open-program.ts). Remove that file when
   the core opens the guest by its ID.
-- Give `addSetUp` a refusal code and a `prepare` that returns null when there is nothing to give.
-  Now the [wiring](../../../services/daemon/src/impd/create-parts.ts) gives it functions that make
-  the broker's errors.
 - Remove [`ProgramRuntime`](../../../services/daemon/src/services/programs/types.ts), the calls of
   the imp runtime that the service opens a guest with, when the core opens the guest by its ID.
 
@@ -273,7 +275,7 @@ const tables = deps.openTables<ProgramTables>({
 A ticked line names the test that proves it. Unless a line names another file, the tests are in
 [create-programs.test.ts](../../../services/daemon/src/services/programs/create-programs.test.ts)
 and
-[check-broker-attach.test.ts](../../../services/daemon/src/services/programs/check-broker-attach.test.ts).
+[check-joined-session.test.ts](../../../services/daemon/src/services/programs/check-joined-session.test.ts).
 
 - [x] A second program opens while the first one runs, and waits for nothing:
       `it opens a second program while the first program still has a use`

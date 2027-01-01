@@ -348,7 +348,7 @@ test("it passes a requirement to impd, whose refusal comes back as the tool's er
         content: [
           {
             type: 'text',
-            text: 'PRECONDITION_FAILED: the broker is not ready for this exec: the imp has no grant, so impd sets no broker variables',
+            text: 'BROKER_NOT_READY: the imp has no grant, so the broker has nothing for it; grant it a secret first',
           },
         ],
         isError: true,

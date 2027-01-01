@@ -506,9 +506,7 @@
           "daemon-exec-budget-refusal": [
             "services/daemon/src/core/host-memory/ram-budget-error.ts"
           ],
-          "daemon-program-contract": [
-            "services/daemon/src/services/programs/{broker-exec-env,types}.ts"
-          ],
+          "daemon-program-contract": ["services/daemon/src/services/programs/types.ts"],
           "daemon-programs": ["services/daemon/src/services/programs/**"],
           "daemon-images": ["services/daemon/src/services/images/**"],
           "daemon-images-contract": [
@@ -839,9 +837,8 @@
             "services/daemon/src/platform/db/{list-imps,list-visible-rows,open-database,read-broker-peer,to-imp-owner,types}.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/platform/http/{no-idle-timeout-s,open-upstream-socket,send-or-close,send-upstream-or-close,send-with-ca,to-sendable-close-code,types}.ts",
-            "services/daemon/src/platform/process/{build-exit-error,counted-limit,get-impd-logger,start-real-timer,start-timer,tap-stream,ticker}.ts",
+            "services/daemon/src/platform/process/{counted-limit,get-impd-logger,start-real-timer,start-timer,tap-stream,ticker}.ts",
             "services/daemon/src/vm/agent-client/exec-stream.ts",
-            "services/daemon/src/services/programs/broker-exec-env.ts",
             "services/daemon/src/core/drivers/vm/types.ts"
           ],
           "daemon-broker-audit": [

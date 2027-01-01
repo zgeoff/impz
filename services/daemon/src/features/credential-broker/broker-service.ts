@@ -2,6 +2,8 @@ import type { Socket } from 'node:net';
 import { join } from 'node:path';
 import type { EgressMode, EgressPolicy } from '@impz/api';
 import type { AgentDial } from '../../core/drivers/vm/types';
+import { buildRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
 import type { Imp } from '../../core/write-imp/imp';
 import type { ImpWriter } from '../../core/write-imp/imp-writer';
 import type { GuestAttribution } from '../../host-net/attribution/types';
@@ -11,7 +13,7 @@ import type { ReachPolicy } from '../../host-net/net/reach-policy';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { SendWithCA } from '../../platform/http/send-with-ca';
 import type { TickerTimer } from '../../platform/process/ticker';
-import type { ReadBrokerExecEnv } from '../../services/programs/broker-exec-env';
+import type { GuestSetUp } from '../../services/programs/types';
 import type { SecretsAndGrants } from '../../services/secrets-and-grants/types';
 import type { BrokerTables } from './audit/types';
 import type { BrokerConfig } from './broker-config';
@@ -29,8 +31,19 @@ import { createBrokerProxy } from './proxy/create-broker-proxy';
 import { loadOrCreateBrokerCa } from './tls/broker-ca';
 import type { ResolveUpstream, UpstreamFetch } from './tls/create-forwarder';
 
+interface PreparedImp extends Omit<TrustedImp, 'vmId'> {
+  readonly vmId: string | null;
+  readonly slot: number;
+}
+
 export interface BrokerService {
-  readonly readExecEnv: ReadBrokerExecEnv;
+  // Gives a program of a granted imp the variables of the broker, once this VM has the certificate.
+  // null for an imp with no grant.
+  readonly prepareGuest: (
+    imp: PreparedImp,
+    dial: AgentDial,
+    signal?: AbortSignal,
+  ) => Promise<GuestSetUp | Refused | null>;
 
   // Puts this host's certificate in a guest that just started, for programs that already run in it.
   // An imp with no grant needs none. A failure is an event, and never fails the start. The signal
@@ -188,23 +201,28 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
   };
 
   return {
-    readExecEnv: async (imp, dial, signal) => {
+    prepareGuest: async (imp, dial, signal) => {
       const variables = await secrets.listVariables(imp.id);
 
       signal?.throwIfAborted();
 
       if (variables === null) {
-        return { kind: 'ungranted' };
+        return null;
       }
 
       if (imp.vmId === null) {
-        return { kind: 'untrusted', detail: 'the imp is not running' };
+        return buildRefused('BROKER_NOT_READY', 'the imp is not running; start it first');
       }
 
-      const outcome = await trust.ensure({ id: imp.id, name: imp.name, vmId: imp.vmId }, dial);
+      const guest = { id: imp.id, name: imp.name, vmId: imp.vmId };
+
+      const outcome = await trust.ensure(guest, dial);
 
       if (!outcome.installed) {
-        return { kind: 'untrusted', detail: outcome.detail };
+        return buildRefused(
+          'BROKER_NOT_READY',
+          `this imp's certificate could not be installed: ${outcome.detail}; run the command again`,
+        );
       }
 
       const gateway =
@@ -217,7 +235,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
         placeholder: PLACEHOLDER,
       });
 
-      return { kind: 'ready', env };
+      return { vmId: guest.vmId, env };
     },
 
     setUpGuest: async (guest, dial, signal) => {

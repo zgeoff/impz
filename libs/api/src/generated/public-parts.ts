@@ -70,6 +70,7 @@ export const partFlagGaps = {
 } as const;
 
 export const partErrors = {
+  BROKER_NOT_READY: publicParts['credential-broker'].errors.BROKER_NOT_READY,
   NAME_RESERVED: publicParts['guest-services'].errors.NAME_RESERVED,
   BUILD_FAILED: publicParts['image-builds'].errors.BUILD_FAILED,
   LEASED: publicParts.leases.errors.LEASED,
@@ -103,6 +104,7 @@ export const partClaimErrors = {
 export const partStopErrors = { LEASED: partErrors.LEASED };
 
 export const partStatuses = {
+  BROKER_NOT_READY: publicParts['credential-broker'].errors.BROKER_NOT_READY.status,
   NAME_RESERVED: publicParts['guest-services'].errors.NAME_RESERVED.status,
   BUILD_FAILED: publicParts['image-builds'].errors.BUILD_FAILED.status,
   LEASED: publicParts.leases.errors.LEASED.status,

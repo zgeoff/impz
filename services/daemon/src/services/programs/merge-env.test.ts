@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mergeEnv, readEnvKey } from './merge-env';
+import { mergeEnv, parseEnvKey } from './merge-env';
 
 test('#mergeEnv lets the caller win key by key, with each key once in first-seen order', () => {
   expect(mergeEnv(['A=1', 'B=2'], ['B=3', 'C=4'])).toStrictEqual(['A=1', 'B=3', 'C=4']);
@@ -18,6 +18,6 @@ test.each([
   ['X=a=b', 'X'],
   ['EMPTY=', 'EMPTY'],
   ['BARE', 'BARE'],
-])('#readEnvKey reads the key of %s as %s', (entry, key) => {
-  expect(readEnvKey(entry)).toBe(key);
+])('#parseEnvKey reads the key of %s as %s', (entry, key) => {
+  expect(parseEnvKey(entry)).toBe(key);
 });

@@ -330,8 +330,8 @@ test('it answers the next exec socket with the error frame and closes it', async
 
   ctx.impd.refuseExec({
     code: 'PRECONDITION_FAILED',
-    message: 'the broker is not ready',
-    data: { reason: 'broker_not_ready' },
+    message: 'the exec cannot start',
+    data: { reason: 'impd_outdated' },
   });
 
   const exec = await ctx.openSocket('/exec');
@@ -341,8 +341,8 @@ test('it answers the next exec socket with the error frame and closes it', async
     {
       type: 'error',
       code: 'PRECONDITION_FAILED',
-      message: 'the broker is not ready',
-      data: { reason: 'broker_not_ready' },
+      message: 'the exec cannot start',
+      data: { reason: 'impd_outdated' },
     },
   ]);
 

@@ -4,7 +4,6 @@ import type { AgentDial } from '../../../core/drivers/vm/types';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import type { StartTimer } from '../../../platform/process/start-timer';
-import { PROXY_VARIABLE } from '../../../services/programs/broker-exec-env';
 import { openExecStream } from '../../../vm/agent-client/exec-stream';
 import type { ExecEvent } from '../../../vm/agent-client/exec-stream';
 import type { CertificateRows } from './create-certificate-rows';
@@ -44,7 +43,7 @@ export function buildBrokerEnv(input: BrokerEnvInput): readonly string[] {
 
   // both spellings, since tools disagree on which they read
   return [
-    `${PROXY_VARIABLE}=${input.proxyUrl}`,
+    `HTTPS_PROXY=${input.proxyUrl}`,
     `https_proxy=${input.proxyUrl}`,
     `NO_PROXY=${local}`,
     `no_proxy=${local}`,

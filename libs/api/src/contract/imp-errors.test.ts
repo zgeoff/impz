@@ -117,15 +117,15 @@ test('#PRECONDITION_FAILED accepts no data', () => {
   });
 });
 
-test('#PRECONDITION_FAILED accepts an exec requirement the broker was not ready for', () => {
-  const payload = { reason: 'broker_not_ready', detail: 'the broker is starting' } as const;
+test('#PRECONDITION_FAILED accepts an exec requirement that an old impd cannot check', () => {
+  const payload = { reason: 'impd_outdated', detail: 'this impd has no such check' } as const;
 
   expect(IMP_ERRORS.PRECONDITION_FAILED.data.safeParse(payload).data).toStrictEqual(payload);
 });
 
-test('#PRECONDITION_FAILED rejects a reason outside the list', () => {
+test('#PRECONDITION_FAILED rejects any other reason', () => {
   const result = IMP_ERRORS.PRECONDITION_FAILED.data.safeParse({
-    reason: 'no_disk',
+    reason: 'broker_not_ready',
     detail: 'the broker is starting',
   });
 

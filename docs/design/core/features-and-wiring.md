@@ -53,7 +53,11 @@ export const createParts = ({ core, drivers, host, settings, nowMs, log }: PartD
 
   const programs = createPrograms({ ...base, now: nowMs, openStream: drivers.openStream });
 
-  programs.addSetUp({ refusal: 'BROKER_NOT_READY', prepare: broker.prepareGuest });
+  programs.addSetUp({
+    refusal: 'BROKER_NOT_READY',
+    whenNone: 'the imp has no grant; grant it a secret first',
+    prepare: broker.prepareGuest,
+  });
 
   const commands = createCommands({
     ...base,

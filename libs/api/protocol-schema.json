@@ -25168,10 +25168,7 @@
         "properties": {
           "reason": {
             "type": "string",
-            "enum": [
-              "broker_not_ready",
-              "impd_outdated"
-            ]
+            "const": "impd_outdated"
           },
           "detail": {
             "type": "string"
@@ -25506,6 +25503,10 @@
     },
     "FREEZE_LOST": {
       "status": 409,
+      "data": {}
+    },
+    "BROKER_NOT_READY": {
+      "status": 412,
       "data": {}
     },
     "NAME_RESERVED": {

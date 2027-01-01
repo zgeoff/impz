@@ -264,7 +264,7 @@ test('it sends the real credential in place of the placeholder to a granted host
 
   invariant(imp);
 
-  await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
+  await ctx.impd.broker.prepareGuest(imp, buildStubDial('reachable'));
 
   const wrongCa = join(ctx.dataDir, 'wrong-ca.pem');
 

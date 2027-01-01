@@ -994,9 +994,9 @@ test("it passes a start's requirements to the backend", async () => {
   });
 });
 
-test("it passes the backend's refusal of a requirement on with its data", async () => {
-  const data = { reason: 'broker_not_ready', detail: 'the imp has no grant' };
-  const stub = buildStubClientOpener(buildRefused('PRECONDITION_FAILED', 'not ready', data));
+test("it passes the backend's refusal on with its data", async () => {
+  const data = { kind: 'imp', name: 'dev' };
+  const stub = buildStubClientOpener(buildRefused('CONFLICT', 'the imp is busy', data));
   const socket = buildStubExecSocket();
   const session = createExecSession(socket.peer, stub.deps);
 
@@ -1010,7 +1010,7 @@ test("it passes the backend's refusal of a requirement on with its data", async 
 
   await waitFor(() => {
     expect(socket.sent).toStrictEqual([
-      { type: 'error', code: 'PRECONDITION_FAILED', message: 'not ready', data },
+      { type: 'error', code: 'CONFLICT', message: 'the imp is busy', data },
     ]);
   });
 });

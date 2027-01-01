@@ -110,9 +110,10 @@ export function createCredentialBroker(deps: BrokerDeps) {
     perImp: { broker_trust: 'stays' }, // so a guest from another host gets this host's certificate
   });
 
-  // One install for each VM, whoever asks, and then the row through writeImp and putFor. It throws
-  // when the install fails, and forgets it, so the next caller tries again. A claimed imp refuses
-  // the row: its guest is ready all the same.
+  // One install for each VM, whoever asks, and then the row through writeImp and putFor. A failed
+  // install throws an error in impd's own words, with nothing that the guest wrote, and is
+  // forgotten, so the next caller tries again. A claimed imp refuses the row: its guest is ready
+  // all the same.
   const ensure = createEnsure(deps, tables);
 
   return {

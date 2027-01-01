@@ -64,7 +64,7 @@ const ExecInput = z
       .array(z.enum(EXEC_REQUIREMENTS))
       .optional()
       .describe(
-        "What impd must ensure before the command starts, or the call fails with PRECONDITION_FAILED and nothing runs. broker: impd set the credential broker's proxy variables and CA bundle for this boot. Omit for no requirements.",
+        "What impd must ensure before the command starts, or the call fails with BROKER_NOT_READY and nothing runs. broker: impd set the credential broker's proxy variables and CA bundle for this boot. Omit for no requirements.",
       ),
     timeoutSeconds: z
       .int()

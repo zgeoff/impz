@@ -16,6 +16,7 @@ import { createCheckpointRemoval } from '../features/checkpoints/create-checkpoi
 import { createCheckpoints } from '../features/checkpoints/create-checkpoints';
 import { createCommands } from '../features/commands/create-commands';
 import { openBrokerTables } from '../features/credential-broker/audit/open-broker-tables';
+import type { BrokerService } from '../features/credential-broker/broker-service';
 import { createCredentialBrokerPart } from '../features/credential-broker/create-credential-broker-part';
 import { createDashboard } from '../features/dashboard/create-dashboard';
 import { readDashboardFile } from '../features/dashboard/read-dashboard-file';
@@ -61,7 +62,6 @@ import { GENERATED_TABLES as IMAGE_TABLES } from '../services/images/generated-t
 import type { Rows as ImageRows } from '../services/images/generated-tables';
 import { createNetworkPolicyPart } from '../services/network-policy/create-network-policy-part';
 import { openPolicyTables } from '../services/network-policy/storage/open-policy-tables';
-import type { ReadBrokerExecEnv } from '../services/programs/broker-exec-env';
 import { createPreparedSessions } from '../services/programs/create-prepared-sessions';
 import { createPrograms } from '../services/programs/create-programs';
 import { createSecretsAndGrantsPart } from '../services/secrets-and-grants/create-secrets-and-grants-part';
@@ -296,8 +296,8 @@ export function createParts(
 
   const preparedSessions = createPreparedSessions({ ...core, now });
 
-  const setupPrograms = (readExecEnv: ReadBrokerExecEnv, startTimer: StartTimer) => {
-    addBrokerSetUp(programs, core.programRuntime.dial, { readExecEnv, startTimer });
+  const setupPrograms = (prepareGuest: BrokerService['prepareGuest'], startTimer: StartTimer) => {
+    addBrokerSetUp(programs, core.programRuntime.dial, { prepareGuest, startTimer });
   };
 
   if (selection === 'none') {
