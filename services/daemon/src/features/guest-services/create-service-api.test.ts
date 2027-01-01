@@ -85,7 +85,6 @@ async function setupTest(
     },
   });
 
-  // what the first program writes, or the program of the command
   const writeOutput = (chunk: string | Uint8Array, command?: string) => {
     const run = runs.find((each) => command === undefined || each.argv[0] === command);
 

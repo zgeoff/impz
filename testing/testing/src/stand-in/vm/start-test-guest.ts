@@ -1,8 +1,9 @@
 import { onTestFinished } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import type { MessageInitShape } from '@bufbuild/protobuf';
+import { decodeJsonPayload } from '@impz/agent-protocol';
 import type { AgentFrame, InnerStatusSchema, Request } from '@impz/agent-protocol';
-import { systemClock } from '@zgeoff/std';
+import { isRecord, systemClock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createTestGuests } from '../../guest/create-test-guests';
 import { readGuestReply } from '../../test-utils/read-guest-reply';
@@ -179,7 +180,14 @@ export async function startTestGuest(
 
     // the guest loses a service that impd knows nothing of losing
     removeService: async (service: string): Promise<void> => {
-      await readGuestReply(vsockSocket, { op: 'services.remove', service });
+      const frame = await readGuestReply(vsockSocket, { op: 'services.remove', service });
+
+      const answer = decodeJsonPayload(frame);
+
+      invariant(
+        isRecord(answer) && answer['error'] === undefined,
+        `the guest kept its service ${service}`,
+      );
     },
 
     // a process in the imp that connects to a reverse forward
