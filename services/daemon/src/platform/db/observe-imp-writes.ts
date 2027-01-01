@@ -1,3 +1,4 @@
+import type { ImpLogEntry } from './imp-log-entry';
 import type { ImpDatabase, ImpQueries } from './open-database';
 import type { ImpTransaction } from './with-imp-transaction';
 
@@ -39,6 +40,25 @@ function requirePending(trx: ImpTransaction) {
 
 export function publishAfterCommit(trx: ImpTransaction, publish: Publish) {
   requirePending(trx).afterCommit.add(publish);
+}
+
+// The core logs the fact of an entry under a word of its own, in the same transaction.
+export async function writeCoreEvent(
+  db: ImpQueries,
+  entry: Readonly<ImpLogEntry>,
+  at: number,
+): Promise<void> {
+  const changes = pending.get(db);
+
+  if (changes === undefined) {
+    return;
+  }
+
+  const isWritten = await changes.log.writeCoreEvent(changes.trx, entry, at);
+
+  if (isWritten) {
+    changes.afterCommit.add(changes.log.coreEvents.publish);
+  }
 }
 
 export function requireSameDatabase(trx: ImpTransaction, db: ImpDatabase) {
@@ -110,7 +130,7 @@ export function writeObservedImp<T>(
 
 // Durable work signals its own event log after this returns.
 export async function commitImpWrites<T>(
-  db: ImpDatabase,
+  db: Pick<ImpDatabase, 'transaction' | 'log'>,
   run: (trx: ImpTransaction) => Promise<T>,
 ): Promise<T> {
   const atCommit: AtCommit[] = [];

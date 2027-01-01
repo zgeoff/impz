@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'bun:test';
+import { createEvents } from '../core/events/create-events';
 import { createOpenTables } from '../core/tables/create-open-tables';
 import { createTransactions } from '../core/tables/create-transactions';
 import { openTableCatalog } from '../core/tables/open-table-catalog';
@@ -15,13 +16,14 @@ async function setupTest() {
   );
 
   const transactions = createTransactions(database.db);
-  const followLog = mock(database.db.log.subscribe);
+  const events = createEvents(transactions, { isBusy: () => false, uses: () => ({}) }).events;
+  const followLog = mock(events.follow);
 
   return {
     followLog,
     core: {
-      transactions,
-      db: { log: { ...database.db.log, subscribe: followLog } },
+      db: database.db,
+      events: { ...events, follow: followLog },
       openTables: createOpenTables(catalog, transactions),
       transact: transactions.transact,
       flushSpans: () => Promise.resolve(),

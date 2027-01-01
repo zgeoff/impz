@@ -9,7 +9,7 @@ import { ClaimViewSchema, toClaimKey } from '../../platform/db/to-imp-claim';
 import { checkStoredClaim } from '../claims/check-stored-claim';
 import type { createClaims } from '../claims/create-claims';
 import { readOpenRemovals } from '../life/remove/read-open-removals';
-import type { Transaction, Transactions } from '../tables/create-transactions';
+import type { Transactions } from '../tables/create-transactions';
 import { buildRefused } from '../tables/refused';
 import type { ImpID, Trx } from '../tables/types';
 import { isHeldRecord } from '../turns/is-held-record';
@@ -41,9 +41,7 @@ export function createImpWriter(
   transactions: Transactions,
   activity: Activity,
   reserved: ReadonlySet<string>,
-  deps: Pick<ReturnType<typeof createClaims>, 'requireToken'> & {
-    readonly record: (current: Transaction, before: Imp, after: Imp) => Promise<void>;
-  },
+  deps: Pick<ReturnType<typeof createClaims>, 'requireToken'>,
 ): ImpWriter & {
   readonly writeServicePorts: (
     trx: Trx,
@@ -256,8 +254,6 @@ export function createImpWriter(
           was: row,
           ...(previous !== formatHostLabel(after.imp) && { fromHostLabel: previous }),
         });
-
-        await deps.record(active, imp, after.imp);
       }
 
       return active.issue(after.imp);

@@ -8,15 +8,28 @@ import { createEventBus } from './event-bus';
 import type { EventBus } from './event-bus';
 import type { ImpLogEntry, LoggedImpEvent } from './imp-log-entry';
 import { readImpById } from './list-imps';
+import { commitImpWrites } from './observe-imp-writes';
 import type { ImpQueries } from './open-database';
 import { readImpEventsAfter } from './read-imp-events-after';
 import type { ImpEventsAfter } from './read-imp-events-after';
 import { tailImpEvents } from './tail-imp-events';
+import type { ImpTransaction } from './with-imp-transaction';
+
+// It answers false for an entry that the core has no event for.
+type WriteCoreEvent = (
+  trx: ImpTransaction,
+  entry: Readonly<ImpLogEntry>,
+  at: number,
+) => Promise<boolean>;
 
 export interface ImpEventLog {
   // a writer notifies after each commit; a reader of the table waits on it, and reads again
   readonly changes: ChangeSignal;
   readonly coreEvents: EventBus<void>;
+
+  // The core hands over its writer when it opens, and the newest core on a database takes over.
+  readonly setCoreWriter: (write: WriteCoreEvent) => void;
+  readonly writeCoreEvent: WriteCoreEvent;
 
   // impd's own followers share one cursor, taken at start, so a new follower may get events
   // committed before it subscribed
@@ -44,17 +57,24 @@ export function createImpEventLog(db: ImpQueries, now: () => number): ImpEventLo
 
   const controller = new AbortController();
 
-  const state: { following: Promise<void> | null } = { following: null };
+  const state: { following: Promise<void> | null; writeCoreEvent: WriteCoreEvent } = {
+    following: null,
+    writeCoreEvent: () => Promise.resolve(false),
+  };
 
-  return {
+  const log: ImpEventLog = {
     changes,
     coreEvents: createEventBus<void>(),
+    setCoreWriter: (write) => {
+      state.writeCoreEvent = write;
+    },
+    writeCoreEvent: (trx, entry, at) => state.writeCoreEvent(trx, entry, at),
     subscribe: followers.subscribe,
     now,
     write: async (entry, at) => {
       try {
         // in one transaction, so no change of who may see the imp lands between the two
-        await db.transaction().execute(async (trx) => {
+        await commitImpWrites({ transaction: () => db.transaction(), log }, async (trx) => {
           const complete = await readCompleteEntry(trx, entry);
 
           await appendImpEvent(trx, complete, at);
@@ -82,6 +102,8 @@ export function createImpEventLog(db: ImpQueries, now: () => number): ImpEventLo
       await state.following;
     },
   };
+
+  return log;
 }
 
 // A writer names the imp by its ID alone, and the log keeps the imp as it is now, because a later
