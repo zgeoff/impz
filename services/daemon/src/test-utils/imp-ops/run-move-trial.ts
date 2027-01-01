@@ -294,7 +294,8 @@ interface Wanted {
   readonly state: MoveTrialInput['state'];
 }
 
-// Reads what both hosts hold once the tickets have ended, and leaves the imp as it is
+// Reads what both hosts hold once the tickets have ended, and changes nothing, because a second
+// death may follow
 async function readRest(hosts: MoveHosts, wanted: Wanted): Promise<string[]> {
   const endedAt = await readEndingHost(hosts);
 
@@ -317,11 +318,6 @@ async function readRest(hosts: MoveHosts, wanted: Wanted): Promise<string[]> {
   const checkpoints = await host.client.checkpoints.list({ name: 'dev' });
   const grants = await listGrants(host, 'dev');
   const others = await other.client.imps.list();
-
-  // what nothing holds goes as it does on a host, and must take its files with it
-  await runArtifactRetention(host);
-  await runArtifactRetention(other);
-
   const left = await readMoveLeftovers(host);
   const leftAtOther = await readMoveLeftovers(other);
 
@@ -390,6 +386,10 @@ async function readUsable(host: TestImpd): Promise<boolean> {
 
 // Uses the imp as a client of the host that has it does
 async function readEnd(hosts: MoveHosts, endedAt: Side, wanted: Wanted): Promise<string[]> {
+  // what nothing holds goes as it does on a host, and must take its files with it
+  await runArtifactRetention(hosts.source);
+  await runArtifactRetention(hosts.target);
+
   const wrong = await readRest(hosts, wanted);
 
   if (wrong.length > 0) {
