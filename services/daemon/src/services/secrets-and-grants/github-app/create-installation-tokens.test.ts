@@ -580,16 +580,17 @@ test('it keeps the pins of a grant that a fork copies', async () => {
 
   const original = await readCopiedGrants(ctx.storage, impId);
 
-  expect(original.scopedGrants.map((grant) => grant.repoPins)).toStrictEqual([
-    [{ name: 'octo-org/widgets', id: 1000 }],
-  ]);
-
   await withImpTransaction(ctx.db, (trx) => copies.copyForkGrants(trx, dev, copy, () => true));
 
   expect({
+    pins: original.scopedGrants.map((grant) => grant.repoPins),
     source: await readCopiedGrants(ctx.storage, impId),
     fork: await readCopiedGrants(ctx.storage, forkId),
-  }).toStrictEqual({ source: original, fork: original });
+  }).toStrictEqual({
+    pins: [[{ name: 'octo-org/widgets', id: 1000 }]],
+    source: original,
+    fork: original,
+  });
 
   ctx.github.repos.update('octo-org/widgets', { id: 2000 });
 
