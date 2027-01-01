@@ -444,7 +444,7 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
       if (parked !== null) {
         throw new ImpdError('PARKED', {
           message: `The clean-up of a failed capture is parked: ${parked.why}`,
-          data: { operationId: queued.operationId, why: parked.why },
+          data: { operationID: queued.operationId, why: parked.why },
         });
       }
 

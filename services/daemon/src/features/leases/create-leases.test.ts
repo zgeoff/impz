@@ -567,7 +567,7 @@ test('it emits held with the lease counts but no owners on an acquire', async ()
 
   await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
 
-  const page = await ctx.client.events.list({ after: seen.after, logId: seen.logId });
+  const page = await ctx.client.events.list({ after: seen.after, logID: seen.logID });
 
   const held = page.events.find((event) => event.ev === 'ImpChanged' && event.reason === 'held');
 
@@ -613,7 +613,7 @@ test('it resumes from a legacy hold without replaying the core twin', async () =
 
   await ctx.client.leases.acquire({ name: imp.id, label: 'job', ttlSeconds: 60 });
 
-  const first = await ctx.client.events.stream({ after: seen.after, logId: seen.logId });
+  const first = await ctx.client.events.stream({ after: seen.after, logID: seen.logID });
   const firstStep = await first.next();
 
   await first.return?.();
@@ -621,7 +621,7 @@ test('it resumes from a legacy hold without replaying the core twin', async () =
   invariant(firstStep.done === false && firstStep.value.ev === 'ImpChanged');
 
   const held = firstStep.value;
-  const cursor = { after: held.seq, logId: held.logId };
+  const cursor = { after: held.seq, logID: held.logID };
 
   const afterHold = await ctx.client.events.list(cursor);
 

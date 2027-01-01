@@ -3,9 +3,9 @@ import type { ImpEvent } from '@impz/api';
 import { match } from 'ts-pattern';
 import type { SeenEvent } from './pick-seen-event';
 
-export function readApiEvent(event: Readonly<SeenEvent>, logId: string): Promise<ImpEvent> {
+export function readApiEvent(event: Readonly<SeenEvent>, logID: string): Promise<ImpEvent> {
   // oxlint-disable-next-line id-length -- `v` is the event format's version field
-  const envelope = { v: EVENT_VERSION, at: event.at, seq: event.seq, logId } as const;
+  const envelope = { v: EVENT_VERSION, at: event.at, seq: event.seq, logID } as const;
 
   return match(event)
     .returnType<Promise<ImpEvent>>()

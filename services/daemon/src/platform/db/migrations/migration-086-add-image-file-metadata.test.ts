@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { join } from 'node:path';
 import { createTempDir } from '@zgeoff/testing/fs';
 import { openImpDatabase } from '../../../core/events/open-imp-database';
-import { readImageArtifact, readImageByName } from '../../../services/images/storage/create-image';
+import { readImageArtifact, readImageByName } from '../../../impd/images/create-image';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import type { ImpQueries } from '../open-database';

@@ -1,4 +1,4 @@
-import type { ImpQueries } from '../../../platform/db/open-database';
+import type { ImpQueries } from '../../platform/db/open-database';
 
 // the imps that were made from an image of this name
 export async function countImpsUsingImage(db: ImpQueries, name: string): Promise<number> {

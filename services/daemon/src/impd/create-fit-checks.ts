@@ -15,7 +15,7 @@ import { isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import { requireGuestArch } from '../platform/arch/require-guest-arch';
 import type { ImpDatabase } from '../platform/db/open-database';
-import type { ImageRecord } from '../services/images/storage/image-record';
+import type { ImageRecord } from './images/image-record';
 import type { ImpdDeps } from './impd-deps';
 
 type FitConfig = Readonly<Pick<Config, 'https' | 'guestArch' | 'defaultDiskBytes'>>;

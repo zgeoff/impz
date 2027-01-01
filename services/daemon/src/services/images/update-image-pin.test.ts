@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { writeArtifactHold } from '../../core/files/artifacts/write-artifact-hold';
 import { buildImageStorage } from '../../impd/build-image-storage';
+import { createImage, readImageByName } from '../../impd/images/create-image';
 import { openStandaloneAccessTables } from '../../impd/open-standalone-access-tables';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
@@ -11,7 +12,6 @@ import { createTestDatabase } from '../../test-utils/platform/create-test-databa
 import { requireLiveCredential } from '../access/auth/require-live-credential';
 import { requireImagePin } from '../access/principal/require-image-pin';
 import { updateTokenRecord } from '../access/storage/list-token-records';
-import { createImage, readImageByName } from './storage/create-image';
 import { updateImagePin } from './update-image-pin';
 
 test('it pins the same image twice and returns it', async () => {

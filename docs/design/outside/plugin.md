@@ -68,7 +68,7 @@ async function removePreview(deps: PreviewDeps, imp: Imp) {
     if (imp.state === 'creating') {
       const works = await client.operations.list({ limit: 1000 }); // the open ones first
 
-      for (const work of works.filter((each) => each.impId === imp.id && each.endedAt === null)) {
+      for (const work of works.filter((each) => each.impID === imp.id && each.endedAt === null)) {
         await client.operations.cancel({ id: work.id });
       }
     }

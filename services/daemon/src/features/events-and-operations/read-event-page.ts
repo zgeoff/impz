@@ -33,7 +33,7 @@ function buildResetPage(head: number, logID: string, atMs: number): EventPage {
   return {
     events: [buildCursorEvent('Reset', { seq: head, logID, at: atMs })],
     after: head,
-    logId: logID,
+    logID,
     hasMore: false,
   };
 }
@@ -54,5 +54,5 @@ async function readAcceptedPage(
     }
   }
 
-  return { events, after: found.throughSeq, logId: logID, hasMore: found.hasMore };
+  return { events, after: found.throughSeq, logID, hasMore: found.hasMore };
 }

@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { isRefused } from '../../core/tables/refused';
-import { buildMockGenerationMeta } from '../../features/sessions/test-utils/build-mock-generation-meta';
 import {
   getGenerationDir,
   probeTombstone,
@@ -14,6 +13,7 @@ import {
   removeGenerationDir,
   writeTombstone,
 } from './read-session-log-range';
+import { buildMockGenerationMeta } from './test-utils/build-mock-generation-meta';
 
 async function setupTest() {
   const root = await mkdtemp(join(tmpdir(), 'imp-session-log-files-'));

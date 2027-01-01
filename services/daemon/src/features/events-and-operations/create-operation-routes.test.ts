@@ -216,7 +216,7 @@ test.each([
 
     const shown = listed.find((entry) => entry.id === changed.operationID);
 
-    expect(shown).toMatchObject({ kind: row.kind, impId: imp.id, state: 'succeeded' });
+    expect(shown).toMatchObject({ kind: row.kind, impID: imp.id, state: 'succeeded' });
     expect(hidden).toStrictEqual([]);
   },
 );
@@ -259,7 +259,7 @@ test('#operations.list hides the sleep of an idle imp that made room for a start
   const listed = await ctx.client.operations.list();
   const idle = await ctx.client.imps.get({ name: 'idle' });
 
-  expect([started.kind, started.impId, idle.state]).toStrictEqual(['vm.boot', big.id, 'sleeping']);
+  expect([started.kind, started.impID, idle.state]).toStrictEqual(['vm.boot', big.id, 'sleeping']);
   expect(listed.map((entry) => entry.kind)).not.toContain('vm.sleep');
 });
 
@@ -609,7 +609,7 @@ test('#operations.cancel lets only a host manager cancel a live backup capture',
     const cancelled = await ctx.client.operations.cancel({ id: open.id });
 
     expect({
-      target: open.impId,
+      target: open.impID,
       listed: listed.some((entry) => entry.id === open.id),
       denied,
       requestedBeforeHost: before.cancelRequested,
@@ -644,7 +644,7 @@ test('#operations.list shows the template that a caller asked for to its readers
   const hidden = await stranger.operations.list();
 
   expect(
-    listed.map((entry) => ({ kind: entry.kind, impID: entry.impId, state: entry.state })),
+    listed.map((entry) => ({ kind: entry.kind, impID: entry.impID, state: entry.state })),
   ).toIncludeSameMembers([
     { kind: 'imp.create', impID: imp.id, state: 'succeeded' },
     { kind: 'template.make', impID: imp.id, state: 'succeeded' },
@@ -669,7 +669,7 @@ test('#operations.cancel hides an existing backup capture whose target names the
   const seen = await ctx.client.operations.get({ id });
   const denied = await toSettledResult(manager.operations.cancel({ id }));
 
-  expect({ target: seen.impId, denied }).toStrictEqual({
+  expect({ target: seen.impID, denied }).toStrictEqual({
     target: null,
     denied: { status: 'rejected', reason: expect.objectContaining({ code: 'NOT_FOUND' }) },
   });
@@ -1042,7 +1042,7 @@ test('#operations.cancel refuses a restore once swap starts and keeps its result
 
   expect([
     active.kind,
-    active.impId,
+    active.impID,
     active.state,
     active.currentStep,
     active.result,
@@ -1189,7 +1189,7 @@ test('#operations.wait and the next wake explain a failed undo without publishin
 
   await expect(ctx.client.imps.wake({ name: 'sedge' })).rejects.toMatchObject({
     code: 'PARKED',
-    data: { operationId: work.id, why },
+    data: { operationID: work.id, why },
   });
 });
 
@@ -1300,7 +1300,7 @@ test.each(['vm.restore-boot', 'vm.template-restore'])(
 
     await expect(ctx.client.imps.wake({ name: 'hazel' })).rejects.toMatchObject({
       code: 'PARKED',
-      data: { operationId: id, why: 'The restore needs recovery before it can continue.' },
+      data: { operationID: id, why: 'The restore needs recovery before it can continue.' },
     });
   },
 );
@@ -1414,7 +1414,7 @@ test('#imps.wake refuses an imp with parked work even when it is running', async
 
   await expect(ctx.client.imps.wake({ name: 'fern' })).rejects.toMatchObject({
     code: 'PARKED',
-    data: { operationId: id, why: 'no operation of kind wood.join is defined' },
+    data: { operationID: id, why: 'no operation of kind wood.join is defined' },
   });
 });
 
@@ -1432,7 +1432,7 @@ test.each(['wake', 'wait', 'now'] as const)(
       ),
     ).rejects.toMatchObject({
       code: 'PARKED',
-      data: { operationId: id },
+      data: { operationID: id },
     });
 
     expect(ctx.imps.tracker.count(imp.id)).toBe(0);

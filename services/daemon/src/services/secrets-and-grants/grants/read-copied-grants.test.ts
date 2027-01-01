@@ -43,7 +43,7 @@ test('it reads a scoped grant with the binding of its secret and the repo IDs it
     name: 'app',
     kind: 'github-app',
     rules: [],
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
     valueFile: 'app-1',
   });
 
@@ -78,7 +78,7 @@ test('it reads no grant of a secret that was rebound', async () => {
     name: 'app',
     kind: 'github-app',
     rules: [],
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
     valueFile: 'app-1',
   });
 
@@ -92,7 +92,7 @@ test('it reads no grant of a secret that was rebound', async () => {
       name: 'app',
       kind: 'github-app',
       rules: [],
-      githubApp: { clientId: 'Iv1.otherclient' },
+      githubApp: { clientID: 'Iv1.otherclient' },
       valueFile: 'app-2',
     },
     true,

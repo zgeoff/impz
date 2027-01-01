@@ -11,7 +11,7 @@ export function buildMockImpChanged(overrides: Partial<ImpChanged> = {}): ImpCha
     v: EVENT_VERSION,
     at: faker.date.past(),
     seq: faker.number.int({ min: 1, max: 100_000 }),
-    logId: faker.string.uuid(),
+    logID: faker.string.uuid(),
     ev: 'ImpChanged',
     reason: 'booted',
     imp: buildMockImp(),

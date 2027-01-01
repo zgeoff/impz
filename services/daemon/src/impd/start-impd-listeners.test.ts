@@ -497,7 +497,7 @@ test('it signs a client in with the owner’s passkey, sends it back to its call
 
   const query = new URLSearchParams({
     response_type: 'code',
-    client_id: added.clientId,
+    client_id: added.clientID,
     redirect_uri: redirect,
     code_challenge: buildPkceChallenge(verifier),
     code_challenge_method: 'S256',
@@ -528,7 +528,7 @@ test('it signs a client in with the owner’s passkey, sends it back to its call
 
   const exchanged = await sendForm(`${origin}/oauth2/token`, {
     grant_type: 'authorization_code',
-    client_id: added.clientId,
+    client_id: added.clientID,
     code: signedIn.back.searchParams.get('code') ?? '',
     redirect_uri: redirect,
     code_verifier: verifier,

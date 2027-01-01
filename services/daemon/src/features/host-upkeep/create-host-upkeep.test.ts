@@ -255,9 +255,9 @@ test('it warns of parked work, and the warning goes when the imp is removed', as
 
   const found = await ctx.client.operations.get({ id: named });
 
-  invariant(found.impId !== null);
+  invariant(found.impID !== null);
 
-  await ctx.client.imps.remove({ name: found.impId, waitSeconds: 25 });
+  await ctx.client.imps.remove({ name: found.impID, waitSeconds: 25 });
 
   const cleared = await ctx.client.system.info();
 
@@ -596,8 +596,8 @@ test('it answers a clean-up with its operation before the work ends', async () =
     ended: {
       id: answer.operationID ?? '',
       kind: 'host.clean-up',
-      impId: null,
-      parentId: null,
+      impID: null,
+      parentID: null,
       principal: { iss: expect.toStartWith('host:'), sub: 'token:root' },
       retryKey: null,
       state: 'succeeded',

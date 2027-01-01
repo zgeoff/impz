@@ -116,7 +116,7 @@ export type SecretKind = z.infer<typeof SecretKindSchema>;
 export const OAuthConfigSchema = z.object(
   {
     tokenUrl: z.url({ protocol: /^https$/u }).max(2048),
-    clientId: PrintableSchema.min(1).max(256),
+    clientID: PrintableSchema.min(1).max(256),
     tokenFormat: z.enum(['json', 'form']).default('form'),
   },
   {
@@ -159,7 +159,7 @@ export type GithubPermissions = z.infer<typeof GithubPermissionsSchema>;
 
 export const GithubAppConfigSchema = z.object(
   {
-    clientId: PrintableSchema.min(1).max(256),
+    clientID: PrintableSchema.min(1).max(256),
 
     // left out: every permission the App has. Part of the binding, so a change needs a rebind.
     permissions: GithubPermissionsSchema.optional(),

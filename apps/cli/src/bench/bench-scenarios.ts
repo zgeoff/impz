@@ -140,13 +140,13 @@ async function removeImpIfPresent(subject: BenchSubject): Promise<void> {
 async function createImp(subject: BenchSubject): Promise<Imp> {
   const operation = await startCreate(subject);
 
-  invariant(operation.impId !== null, 'a create names its imp');
+  invariant(operation.impID !== null, 'a create names its imp');
 
-  subject.owned.set(subject.name, operation.impId);
+  subject.owned.set(subject.name, operation.impID);
 
   await waitForOperation(subject.client, operation.id);
 
-  return subject.client.imps.get({ name: operation.impId });
+  return subject.client.imps.get({ name: operation.impID });
 }
 
 async function startCreate(subject: BenchSubject): Promise<Operation> {

@@ -758,7 +758,7 @@ test('it sends a stream that resumes across an impd restart every event it misse
 
   const missed = await ctx.client.events.list({
     after: seen.after,
-    logId: seen.logId,
+    logID: seen.logID,
     limit: 1000,
   });
 
@@ -769,7 +769,7 @@ test('it sends a stream that resumes across an impd restart every event it misse
   });
 
   const stream = await ctx.client.events.stream(
-    { after: seen.after, logId: seen.logId },
+    { after: seen.after, logID: seen.logID },
     { signal: controller.signal },
   );
 
@@ -913,7 +913,7 @@ test('it sends a watch that reconnects after its stream drops every event it mis
     { ev: 'GovernorDecision', name: 'missed-second' },
   ]);
 
-  expect(cursors).toStrictEqual([opened, { after: read.seq, logId: read.logId }]);
+  expect(cursors).toStrictEqual([opened, { after: read.seq, logID: read.logID }]);
 });
 
 test('it resumes from a legacy catalog change without replaying the core twin', async () => {
@@ -934,7 +934,7 @@ test('it resumes from a legacy catalog change without replaying the core twin', 
 
   await publishCatalog('catalog-opened');
 
-  const first = await ctx.client.events.stream({ after: seen.after, logId: seen.logId });
+  const first = await ctx.client.events.stream({ after: seen.after, logID: seen.logID });
   const firstStep = await first.next();
 
   await first.return?.();
@@ -942,7 +942,7 @@ test('it resumes from a legacy catalog change without replaying the core twin', 
   invariant(firstStep.done === false && firstStep.value.ev === 'ImpChanged');
 
   const opened = firstStep.value;
-  const cursor = { after: opened.seq, logId: opened.logId };
+  const cursor = { after: opened.seq, logID: opened.logID };
 
   const afterOpen = await ctx.client.events.list(cursor);
 
@@ -987,8 +987,8 @@ test('it replays a checkpoint capture once across a restart and a numeric reconn
 
   await ctx.restartImpd();
 
-  const page = await ctx.client.events.list({ after: seen.after, logId: seen.logId });
-  const next = await ctx.client.events.list({ after: page.after, logId: page.logId });
+  const page = await ctx.client.events.list({ after: seen.after, logID: seen.logID });
+  const next = await ctx.client.events.list({ after: page.after, logID: page.logID });
 
   expect([
     page.events.filter((event) => event.ev === 'CheckpointAdded'),
@@ -1011,7 +1011,7 @@ test('it gives every imp in a snapshot, and the end of the log', async () => {
       expect.objectContaining({ name: 'dev', state: 'running' }),
       expect.objectContaining({ name: 'docs', state: 'running' }),
     ],
-    position: { after: await ctx.readHead(), logId: await ctx.readLogID() },
+    position: { after: await ctx.readHead(), logID: await ctx.readLogID() },
   });
 });
 
@@ -1149,7 +1149,7 @@ test('it lists the events after a cursor a page at a time', async () => {
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const page = await ctx.client.events.list({ after: seen.after, logId: seen.logId, limit: 3 });
+  const page = await ctx.client.events.list({ after: seen.after, logID: seen.logID, limit: 3 });
 
   expect(page).toStrictEqual({
     events: [
@@ -1158,7 +1158,7 @@ test('it lists the events after a cursor a page at a time', async () => {
       expect.objectContaining({ ev: 'ImpChanged', reason: 'booted', seq: seen.after + 3 }),
     ],
     after: seen.after + 3,
-    logId: seen.logId,
+    logID: seen.logID,
     hasMore: true,
   });
 });
@@ -1207,7 +1207,7 @@ test('it removes a hidden claim from the caller view and shows an add when the c
 
   await core.transact((trx) => core.imps.writeImp(trx, { id, by: 'impd', token }, { claim: null }));
 
-  const events = await ctx.client.events.list({ after: cursor.after, logId: cursor.logId });
+  const events = await ctx.client.events.list({ after: cursor.after, logID: cursor.logID });
 
   expect(events.events).toStrictEqual([
     expect.objectContaining({ ev: 'ImpRemoved', imp: expect.objectContaining({ id }) }),
@@ -1243,7 +1243,7 @@ test('it removes an imp that leaves sight, and adds one that comes into it', asy
   await ctx.client.imps.update({ name: 'shop/web', project: 'lab', labels: { team: 'secret' } });
   await ctx.client.imps.update({ name: 'lab/api', project: 'shop' });
 
-  const page = await shop.events.list({ after: cursor.after, logId: cursor.logId });
+  const page = await shop.events.list({ after: cursor.after, logID: cursor.logID });
 
   expect(page.events).toStrictEqual([
     expect.objectContaining({
@@ -1283,11 +1283,11 @@ test('it lists an imp that left sight as it was then, however late the read', as
 
   await ctx.client.imps.update({ name: 'shop/web', project: 'lab' });
 
-  const early = await shop.events.list({ after: seen.after, logId: seen.logId });
+  const early = await shop.events.list({ after: seen.after, logID: seen.logID });
 
   ctx.setClock(ctx.now() + 60_000);
 
-  const late = await shop.events.list({ after: seen.after, logId: seen.logId });
+  const late = await shop.events.list({ after: seen.after, logID: seen.logID });
 
   expect(late.events).toStrictEqual([
     expect.objectContaining({
@@ -1317,16 +1317,16 @@ test('it shows an image builder in neither a snapshot nor the events after one',
 test('it leaves out an old event of an image builder that had no claim yet', async () => {
   const ctx = await setupTest();
   const after = await ctx.readHead();
-  const logId = await ctx.readLogID();
+  const logID = await ctx.readLogID();
 
   const imp = buildMockImpRecord({ name: 'imp-build-old', kind: 'builder' });
 
   await ctx.impd.db.log.write({ ev: 'ImpRemoved', imp }, Date.UTC(2026, 0, 1));
 
   const head = await ctx.readHead();
-  const page = await ctx.client.events.list({ after, logId });
+  const page = await ctx.client.events.list({ after, logID });
 
-  expect(page).toStrictEqual({ events: [], after: head, logId, hasMore: false });
+  expect(page).toStrictEqual({ events: [], after: head, logID, hasMore: false });
 });
 
 test('it lists a reset alone for a cursor from another log', async () => {
@@ -1337,11 +1337,11 @@ test('it lists a reset alone for a cursor from another log', async () => {
   await createReadyImp(ctx.client, { name: 'dev' });
 
   const head = await ctx.readHead();
-  const page = await ctx.client.events.list({ after: 1, logId: 'log-from-a-restored-copy' });
+  const page = await ctx.client.events.list({ after: 1, logID: 'log-from-a-restored-copy' });
 
   expect(page.events).toStrictEqual([
     // oxlint-disable-next-line id-length -- `v` is the event format's version field
-    { v: 1, at: expect.toBeValidDate(), seq: head, logId: page.logId, ev: 'Reset' },
+    { v: 1, at: expect.toBeValidDate(), seq: head, logID: page.logID, ev: 'Reset' },
   ]);
 });
 
@@ -1359,15 +1359,15 @@ test('it lists a reset alone for a cursor older than the oldest event it keeps',
   await ctx.pruneEvents(ctx.now() + 8 * 86_400_000);
 
   const head = await ctx.readHead();
-  const page = await ctx.client.events.list({ after: seen.after, logId: seen.logId });
+  const page = await ctx.client.events.list({ after: seen.after, logID: seen.logID });
 
   expect(page).toStrictEqual({
     events: [
       // oxlint-disable-next-line id-length -- `v` is the event format's version field
-      { v: 1, at: expect.toBeValidDate(), seq: head, logId: seen.logId, ev: 'Reset' },
+      { v: 1, at: expect.toBeValidDate(), seq: head, logID: seen.logID, ev: 'Reset' },
     ],
     after: head,
-    logId: seen.logId,
+    logID: seen.logID,
     hasMore: false,
   });
 });
@@ -1408,7 +1408,7 @@ test('it lists only the events of the imps a limited token may see after a curso
 
   await ctx.client.checkpoints.create({ name: 'prod' });
 
-  const page = await dev.events.list({ after: seen.after, logId: seen.logId });
+  const page = await dev.events.list({ after: seen.after, logID: seen.logID });
 
   const names = page.events.map((event) =>
     match(event)
@@ -1426,7 +1426,7 @@ test('it lists only the events of the imps a limited token may see after a curso
     [versionKey]: 1 as const,
     at: expect.toBeValidDate(),
     seq: expect.toBeNumber(),
-    logId: seen.logId,
+    logID: seen.logID,
   };
 
   const named = page.events.filter(
@@ -1439,13 +1439,13 @@ test('it lists only the events of the imps a limited token may see after a curso
       ev: 'GovernorDecision',
       decision: 'admitted',
       name: 'dev-a',
-      impId: imp.id,
+      impID: imp.id,
       trigger: 'admission',
       usedMib: expect.toBeNumber(),
       budgetMib: expect.toBeNumber(),
       reserveMib: expect.toBeNumber(),
     },
-    { ...envelope, ev: 'CheckpointAdded', name: 'dev-a', impId: imp.id, checkpoint },
+    { ...envelope, ev: 'CheckpointAdded', name: 'dev-a', impID: imp.id, checkpoint },
   ]);
 });
 
@@ -1462,7 +1462,7 @@ test('it sends a limited token the position past the events it may not see', asy
     controller.abort();
   });
 
-  const cursor = { after: await ctx.readHead(), logId: await ctx.readLogID() };
+  const cursor = { after: await ctx.readHead(), logID: await ctx.readLogID() };
 
   const events = await ctx
     .buildClient(made.secret)
@@ -1489,7 +1489,7 @@ test('it sends a limited token the position past the events it may not see', asy
       v: 1,
       at: expect.toBeValidDate(),
       seq: updated.seq,
-      logId: cursor.logId,
+      logID: cursor.logID,
       ev: 'Position',
     });
   });
@@ -1507,7 +1507,7 @@ test('it sends a limited token only the position for a removed project imp’s l
 
   await ctx.impd.db.log.write({ ev: 'ImpAdded', imp }, Date.UTC(2026, 0, 1));
 
-  const cursor = { after: await ctx.readHead(), logId: await ctx.readLogID() };
+  const cursor = { after: await ctx.readHead(), logID: await ctx.readLogID() };
 
   const controller = new AbortController();
 
@@ -1557,7 +1557,7 @@ test('it drops a removed project imp’s later events that a limited token could
   await ctx.impd.db.log.write({ ev: 'ImpAdded', imp }, Date.UTC(2026, 0, 1));
 
   const after = await ctx.readHead();
-  const logId = await ctx.readLogID();
+  const logID = await ctx.readLogID();
 
   await ctx.impd.db.log.write(
     {
@@ -1575,7 +1575,7 @@ test('it drops a removed project imp’s later events that a limited token could
 
   await ctx.impd.db.log.write({ ev: 'ImpRemoved', imp }, Date.UTC(2026, 0, 1));
 
-  const page = await ctx.buildClient(made.secret).events.list({ after, logId });
+  const page = await ctx.buildClient(made.secret).events.list({ after, logID });
 
   expect(page.events).toStrictEqual([]);
 });
@@ -1589,7 +1589,7 @@ test('it keeps a removed imp’s later events for a limited token that could see
   await ctx.impd.db.log.write({ ev: 'ImpAdded', imp }, Date.UTC(2026, 0, 1));
 
   const after = await ctx.readHead();
-  const logId = await ctx.readLogID();
+  const logID = await ctx.readLogID();
 
   await ctx.impd.db.log.write(
     {
@@ -1605,7 +1605,7 @@ test('it keeps a removed imp’s later events for a limited token that could see
     Date.UTC(2026, 0, 1),
   );
 
-  const page = await ctx.buildClient(made.secret).events.list({ after, logId });
+  const page = await ctx.buildClient(made.secret).events.list({ after, logID });
 
   expect(page.events).toMatchObject([{ ev: 'GovernorDecision', name: 'dev-a' }]);
 });
@@ -1620,7 +1620,7 @@ test('it drops a project imp’s checkpoint event for a limited token that sees 
   await ctx.impd.db.log.write({ ev: 'ImpAdded', imp: project }, Date.UTC(2026, 0, 1));
 
   const after = await ctx.readHead();
-  const logId = await ctx.readLogID();
+  const logID = await ctx.readLogID();
 
   await ctx.impd.db.log.write({ ev: 'ImpAdded', imp: plain }, Date.UTC(2026, 0, 1));
 
@@ -1636,7 +1636,7 @@ test('it drops a project imp’s checkpoint event for a limited token that sees 
     Date.UTC(2026, 0, 1),
   );
 
-  const page = await ctx.buildClient(made.secret).events.list({ after, logId });
+  const page = await ctx.buildClient(made.secret).events.list({ after, logID });
 
   const versionKey = 'v';
 
@@ -1645,7 +1645,7 @@ test('it drops a project imp’s checkpoint event for a limited token that sees 
       [versionKey]: 1,
       at: new Date('2026-01-01T00:00:00.000Z'),
       seq: added,
-      logId,
+      logID,
       ev: 'ImpAdded',
       reason: 'created',
       imp: expect.objectContaining({ id: 'imp-plain', name: 'dev-a' }),
@@ -1665,7 +1665,7 @@ test('it keeps a visible imp’s checkpoint event for a limited token when a rem
   await ctx.impd.db.log.write({ ev: 'ImpAdded', imp: plain }, Date.UTC(2026, 0, 1));
 
   const after = await ctx.readHead();
-  const logId = await ctx.readLogID();
+  const logID = await ctx.readLogID();
 
   const checkpoint = buildMockCheckpointRecord({
     id: 'cp-before',
@@ -1686,7 +1686,7 @@ test('it keeps a visible imp’s checkpoint event for a limited token when a rem
     Date.UTC(2026, 0, 1),
   );
 
-  const page = await ctx.buildClient(made.secret).events.list({ after, logId });
+  const page = await ctx.buildClient(made.secret).events.list({ after, logID });
 
   const versionKey = 'v';
 
@@ -1696,10 +1696,10 @@ test('it keeps a visible imp’s checkpoint event for a limited token when a rem
         [versionKey]: 1,
         at: new Date('2026-01-01T00:00:00.000Z'),
         seq: after + 1,
-        logId,
+        logID,
         ev: 'CheckpointAdded',
         name: 'dev-a',
-        impId: 'imp-plain',
+        impID: 'imp-plain',
         checkpoint: {
           id: 'cp-before',
           createdAt: new Date('2025-12-31T00:00:00.000Z'),
@@ -1710,7 +1710,7 @@ test('it keeps a visible imp’s checkpoint event for a limited token when a rem
       },
     ],
     after: after + 1,
-    logId,
+    logID,
     hasMore: false,
   });
 });
@@ -1727,7 +1727,7 @@ test('it keeps a visible imp’s name-only event for a limited token when a remo
   await ctx.impd.db.log.write({ ev: 'ImpAdded', imp: plain }, Date.UTC(2026, 0, 1));
 
   const after = await ctx.readHead();
-  const logId = await ctx.readLogID();
+  const logID = await ctx.readLogID();
 
   await ctx.impd.db.log.write(
     {
@@ -1744,7 +1744,7 @@ test('it keeps a visible imp’s name-only event for a limited token when a remo
   );
 
   const head = await ctx.readHead();
-  const page = await ctx.buildClient(made.secret).events.list({ after, logId });
+  const page = await ctx.buildClient(made.secret).events.list({ after, logID });
 
   const versionKey = 'v';
 
@@ -1753,11 +1753,11 @@ test('it keeps a visible imp’s name-only event for a limited token when a remo
       [versionKey]: 1,
       at: new Date('2026-01-01T00:00:00.000Z'),
       seq: head,
-      logId,
+      logID,
       ev: 'GovernorDecision',
       decision: 'admitted',
       name: 'dev-a',
-      impId: 'imp-plain',
+      impID: 'imp-plain',
       trigger: 'wake',
       usedMib: 512,
       budgetMib: 4096,
@@ -1783,7 +1783,7 @@ test.each([
     await ctx.pruneEvents(ctx.now() + 8 * 86_400_000);
 
     const after = await ctx.readHead();
-    const logId = await ctx.readLogID();
+    const logID = await ctx.readLogID();
 
     await ctx.impd.db.log.write(
       {
@@ -1804,9 +1804,9 @@ test.each([
     await createReadyImp(ctx.client, { name: 'dev-a', image: 'ubuntu' });
 
     // the decision takes two positions, the core's own event and then the entry
-    const page = await ctx.buildClient(made.secret).events.list({ after, logId, limit: 2 });
+    const page = await ctx.buildClient(made.secret).events.list({ after, logID, limit: 2 });
 
-    expect(page).toStrictEqual({ events: [], after: after + 2, logId, hasMore: true });
+    expect(page).toStrictEqual({ events: [], after: after + 2, logID, hasMore: true });
   },
 );
 
@@ -1818,7 +1818,7 @@ test('it sends a host manager a name-only event logged with no imp ID', async ()
   await createReadyImp(ctx.client, { name: 'dev-a', image: 'ubuntu' });
 
   const after = await ctx.readHead();
-  const logId = await ctx.readLogID();
+  const logID = await ctx.readLogID();
 
   await appendEvent(ctx.impd.db, {
     at: Date.UTC(2026, 0, 1),
@@ -1835,7 +1835,7 @@ test('it sends a host manager a name-only event logged with no imp ID', async ()
     },
   });
 
-  const page = await ctx.client.events.list({ after, logId });
+  const page = await ctx.client.events.list({ after, logID });
 
   const versionKey = 'v';
 
@@ -1844,7 +1844,7 @@ test('it sends a host manager a name-only event logged with no imp ID', async ()
       [versionKey]: 1,
       at: new Date('2026-01-01T00:00:00.000Z'),
       seq: after + 1,
-      logId,
+      logID,
       ev: 'GovernorDecision',
       decision: 'admitted',
       name: 'dev-a',
@@ -1864,7 +1864,7 @@ test('it drops a name-only event logged with no imp ID for a limited token that 
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
   const after = await ctx.readHead();
-  const logId = await ctx.readLogID();
+  const logID = await ctx.readLogID();
 
   await appendEvent(ctx.impd.db, {
     at: Date.UTC(2026, 0, 1),
@@ -1881,9 +1881,9 @@ test('it drops a name-only event logged with no imp ID for a limited token that 
     },
   });
 
-  const page = await ctx.buildClient(made.secret).events.list({ after, logId });
+  const page = await ctx.buildClient(made.secret).events.list({ after, logID });
 
-  expect(page).toStrictEqual({ events: [], after: after + 1, logId, hasMore: false });
+  expect(page).toStrictEqual({ events: [], after: after + 1, logID, hasMore: false });
 });
 
 test('it keeps inner status on snapshots and never gives a previous VM the new guest’s answer', async () => {

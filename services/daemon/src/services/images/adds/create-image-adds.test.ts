@@ -18,6 +18,7 @@ import { createClaims } from '../../../core/claims/create-claims';
 import { listImps } from '../../../core/rows/list-imps';
 import { createImageBuilders } from '../../../impd/create-image-builders';
 import { createImageService as createImages } from '../../../impd/create-image-service';
+import { createImage, listImages, readImageByName } from '../../../impd/images/create-image';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { createBuilderImage } from '../../../test-utils/imps/create-builder-image';
@@ -36,7 +37,6 @@ import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
 import { buildCredentialGoneError } from '../../access/build-credential-gone-error';
 import { BUILDER_IMAGE } from '../constants';
 import { createTarStarter } from '../rootfs/create-tar-starter';
-import { createImage, listImages, readImageByName } from '../storage/create-image';
 
 type TestImageDeps = Omit<Parameters<typeof createImages>[0], 'writeArtifact'>;
 

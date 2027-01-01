@@ -13,7 +13,7 @@ import type { EventSource, WatchEventsOptions } from './watch-events';
 function setupTest() {
   return {
     snapshot: mock(() =>
-      Promise.resolve<EventSnapshot>({ imps: [], position: { after: 11, logId: 'log-a' } }),
+      Promise.resolve<EventSnapshot>({ imps: [], position: { after: 11, logID: 'log-a' } }),
     ),
   };
 }
@@ -26,7 +26,7 @@ test('it passes each event of the stream in order, then resolves once impd close
     v: EVENT_VERSION,
     at: new Date(),
     seq: 12,
-    logId: 'log-a',
+    logID: 'log-a',
     ev: 'ImpAdded',
     reason: 'created',
     imp: buildMockImp({ name: 'box' }),
@@ -37,7 +37,7 @@ test('it passes each event of the stream in order, then resolves once impd close
     v: EVENT_VERSION,
     at: new Date(),
     seq: 12,
-    logId: 'log-a',
+    logID: 'log-a',
     ev: 'ImpChanged',
     reason: 'slept',
     imp: buildMockImp({ name: 'box', state: 'sleeping' }),
@@ -66,7 +66,7 @@ test('it passes only the events of the named imp', async () => {
     v: EVENT_VERSION,
     at: new Date(),
     seq: 12,
-    logId: 'log-a',
+    logID: 'log-a',
     ev: 'ImpAdded',
     reason: 'created',
     imp: buildMockImp({ name: 'other' }),
@@ -77,7 +77,7 @@ test('it passes only the events of the named imp', async () => {
     v: EVENT_VERSION,
     at: new Date(),
     seq: 12,
-    logId: 'log-a',
+    logID: 'log-a',
     ev: 'ImpAdded',
     reason: 'created',
     imp: buildMockImp({ id: '01a24e1d-26dc-7388-b044-3b6233dd11e1', name: 'box' }),
@@ -88,10 +88,10 @@ test('it passes only the events of the named imp', async () => {
     v: EVENT_VERSION,
     at: new Date(),
     seq: 12,
-    logId: 'log-a',
+    logID: 'log-a',
     ev: 'CheckpointAdded',
     name: 'box',
-    impId: '01a24e1d-26dc-7388-b044-3b6233dd11e1',
+    impID: '01a24e1d-26dc-7388-b044-3b6233dd11e1',
     checkpoint: buildMockCheckpoint(),
   };
 
@@ -122,7 +122,7 @@ test.each([
         snapshot: () =>
           Promise.resolve({
             imps: [buildMockImp({ name: 'box' }), buildMockImp({ name: 'dev' })],
-            position: { after: 11, logId: 'log-a' },
+            position: { after: 11, logID: 'log-a' },
           }),
         stream: () => Promise.resolve(Readable.from([])),
       },
@@ -139,7 +139,7 @@ test.each([
     },
   );
 
-  expect(calls).toStrictEqual([[1, row.passed, { after: 11, logId: 'log-a' }], 'open']);
+  expect(calls).toStrictEqual([[1, row.passed, { after: 11, logID: 'log-a' }], 'open']);
 });
 
 test('it rejects with the snapshot’s failure when it has no reconnect', async () => {
@@ -163,7 +163,7 @@ test('it reads the snapshot again after one fails, and opens no stream until it 
 
   const snapshots = buildStubAnswerQueue([
     () => Promise.reject(new TypeError('Unable to connect')),
-    () => Promise.resolve<EventSnapshot>({ imps: [], position: { after: 20, logId: 'log-a' } }),
+    () => Promise.resolve<EventSnapshot>({ imps: [], position: { after: 20, logID: 'log-a' } }),
   ]);
 
   const stream = mock<EventSource['events']['stream']>(() => Promise.resolve(Readable.from([])));
@@ -180,7 +180,7 @@ test('it reads the snapshot again after one fails, and opens no stream until it 
     },
   );
 
-  expect(stream.mock.calls.map((call) => call[0])).toStrictEqual([{ after: 20, logId: 'log-a' }]);
+  expect(stream.mock.calls.map((call) => call[0])).toStrictEqual([{ after: 20, logID: 'log-a' }]);
 });
 
 test.each([
@@ -194,7 +194,7 @@ test.each([
     v: EVENT_VERSION,
     at: new Date(),
     seq: 13,
-    logId: 'log-a',
+    logID: 'log-a',
     ev: 'KilnFired',
     name: 'box',
   };
@@ -204,7 +204,7 @@ test.each([
     v: EVENT_VERSION,
     at: new Date(),
     seq: 14,
-    logId: 'log-a',
+    logID: 'log-a',
     ev: 'ImpChanged',
     reason: 'slept',
     imp: buildMockImp({ name: 'box', state: 'sleeping' }),
@@ -231,13 +231,13 @@ test('it takes a new snapshot at a reset, and opens the next stream after it', a
     v: EVENT_VERSION,
     at: new Date(),
     seq: 90,
-    logId: 'log-b',
+    logID: 'log-b',
     ev: 'Reset',
   };
 
   const snapshots = buildStubAnswerQueue<EventSnapshot>([
-    { imps: [], position: { after: 11, logId: 'log-a' } },
-    { imps: [buildMockImp({ name: 'box' })], position: { after: 90, logId: 'log-b' } },
+    { imps: [], position: { after: 11, logID: 'log-a' } },
+    { imps: [buildMockImp({ name: 'box' })], position: { after: 90, logID: 'log-b' } },
   ]);
 
   const streams = buildStubAnswerQueue([Readable.from([reset]), Readable.from([])]);
@@ -267,8 +267,8 @@ test('it takes a new snapshot at a reset, and opens the next stream after it', a
   expect(onOpen.mock.calls).toStrictEqual([[1], [2]]);
 
   expect(stream.mock.calls.map((call) => call[0])).toStrictEqual([
-    { after: 11, logId: 'log-a' },
-    { after: 90, logId: 'log-b' },
+    { after: 11, logID: 'log-a' },
+    { after: 90, logID: 'log-b' },
   ]);
 
   expect(onEvent).not.toHaveBeenCalled();
@@ -330,7 +330,7 @@ test('it opens each later stream after the last event it read', async () => {
     v: EVENT_VERSION,
     at: new Date(),
     seq: 41,
-    logId: 'log-a',
+    logID: 'log-a',
     ev: 'ImpChanged',
     reason: 'slept',
     imp: buildMockImp({ name: 'box', state: 'sleeping' }),
@@ -358,8 +358,8 @@ test('it opens each later stream after the last event it read', async () => {
   );
 
   expect(stream.mock.calls.map((call) => call[0])).toStrictEqual([
-    { after: 11, logId: 'log-a' },
-    { after: 41, logId: 'log-a' },
+    { after: 11, logID: 'log-a' },
+    { after: 41, logID: 'log-a' },
   ]);
 });
 
@@ -373,7 +373,7 @@ test('it opens the next stream after a position, and passes no position on', asy
     v: EVENT_VERSION,
     at: new Date(),
     seq: 90,
-    logId: 'log-a',
+    logID: 'log-a',
     ev: 'Position',
   };
 
@@ -400,8 +400,8 @@ test('it opens the next stream after a position, and passes no position on', asy
   );
 
   expect(stream.mock.calls.map((call) => call[0])).toStrictEqual([
-    { after: 11, logId: 'log-a' },
-    { after: 90, logId: 'log-a' },
+    { after: 11, logID: 'log-a' },
+    { after: 90, logID: 'log-a' },
   ]);
 
   expect(onEvent).not.toHaveBeenCalled();
@@ -417,7 +417,7 @@ test('it keeps its cursor through an event kind it does not know', async () => {
     v: EVENT_VERSION,
     at: new Date(),
     seq: 41,
-    logId: 'log-a',
+    logID: 'log-a',
     ev: 'ImpChanged',
     reason: 'slept',
     imp: buildMockImp({ name: 'box', state: 'sleeping' }),
@@ -428,7 +428,7 @@ test('it keeps its cursor through an event kind it does not know', async () => {
     v: EVENT_VERSION,
     at: new Date(),
     seq: 90,
-    logId: 'log-a',
+    logID: 'log-a',
     ev: 'KilnFired',
   };
 
@@ -454,8 +454,8 @@ test('it keeps its cursor through an event kind it does not know', async () => {
   );
 
   expect(stream.mock.calls.map((call) => call[0])).toStrictEqual([
-    { after: 11, logId: 'log-a' },
-    { after: 41, logId: 'log-a' },
+    { after: 11, logID: 'log-a' },
+    { after: 41, logID: 'log-a' },
   ]);
 });
 
@@ -478,8 +478,8 @@ test('it opens at the snapshot again, with no new one, after a stream that sent 
   );
 
   expect(onOpen.mock.calls).toStrictEqual([
-    [1, { after: 11, logId: 'log-a' }],
-    [2, { after: 11, logId: 'log-a' }],
+    [1, { after: 11, logID: 'log-a' }],
+    [2, { after: 11, logID: 'log-a' }],
   ]);
 
   expect(ctx.snapshot).toHaveBeenCalledOnce();
@@ -495,7 +495,7 @@ test('it tells each open the cursor its stream starts at', async () => {
     v: EVENT_VERSION,
     at: new Date(),
     seq: 41,
-    logId: 'log-a',
+    logID: 'log-a',
     ev: 'ImpChanged',
     reason: 'slept',
     imp: buildMockImp({ name: 'box', state: 'sleeping' }),
@@ -518,8 +518,8 @@ test('it tells each open the cursor its stream starts at', async () => {
   );
 
   expect(onOpen.mock.calls).toStrictEqual([
-    [1, { after: 11, logId: 'log-a' }],
-    [2, { after: 41, logId: 'log-a' }],
+    [1, { after: 11, logID: 'log-a' }],
+    [2, { after: 41, logID: 'log-a' }],
   ]);
 });
 
@@ -574,7 +574,7 @@ test('it ends with what an event callback throws, even with a reconnect', async 
     v: EVENT_VERSION,
     at: new Date(),
     seq: 12,
-    logId: 'log-a',
+    logID: 'log-a',
     ev: 'ImpRemoved',
     imp: buildMockImp({ name: 'box' }),
   };

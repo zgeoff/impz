@@ -15,7 +15,7 @@ import { openImpDatabase } from '../../core/events/open-imp-database';
 import type { LoggedDatabase } from '../../core/events/open-imp-database';
 import { updateImpActivity } from '../../core/rows/list-imps';
 import { withImpTransaction } from '../../core/rows/with-imp-transaction';
-import { createImage } from '../../services/images/storage/create-image';
+import { createImage } from '../../impd/images/create-image';
 import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-checkpoint';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';

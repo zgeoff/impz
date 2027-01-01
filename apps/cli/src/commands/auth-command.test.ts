@@ -116,7 +116,7 @@ test('it removes a client by its client ID, and keeps the client whose name clea
   const listed = await ctx.run('client', 'list');
 
   expect(JSON.parse(listed.stdout)).toStrictEqual([
-    expect.objectContaining({ clientId: 'impc_spaced', name: 'Spaced Orchard' }),
+    expect.objectContaining({ clientID: 'impc_spaced', name: 'Spaced Orchard' }),
   ]);
 });
 
@@ -136,7 +136,7 @@ test('it replaces the redirect URIs of a client named by its client ID', async (
 
   expect(JSON.parse(result.stdout)).toStrictEqual(
     expect.objectContaining({
-      clientId: 'impc_spaced',
+      clientID: 'impc_spaced',
       redirectUris: ['https://client.example/next'],
     }),
   );

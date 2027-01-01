@@ -126,7 +126,7 @@ test('it leaves the log and tap of a later life alone when an earlier life ends 
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'c'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -147,7 +147,7 @@ test('it closes the taps of a forgotten imp and counts its life', async () => {
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'd'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,

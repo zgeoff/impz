@@ -59,18 +59,18 @@ test.each(
   const broken = await readBrokenInvariants(ctx, true);
 
   expect({
-    operation: [ended.id, ended.impId, ended.state],
+    operation: [ended.id, ended.impID, ended.state],
     steps: ended.steps.map((step) => [step.name, step.state]),
     imps: imps.map((imp) => [imp.id, imp.state]),
     broken,
   }).toStrictEqual({
-    operation: [created.id, created.impId, 'succeeded'],
+    operation: [created.id, created.impID, 'succeeded'],
     steps: [
       ['disk', 'succeeded'],
       ['boot', 'succeeded'],
       ['finish', 'succeeded'],
     ],
-    imps: [[created.impId ?? '', 'running']],
+    imps: [[created.impID ?? '', 'running']],
     broken: [],
   });
 });
@@ -308,7 +308,7 @@ test.each([
     await cut.stopped;
 
     const stray = ctx.fake.spawnOrphan({
-      paths: buildTestVmPaths(ctx.dataDir, oak.impId ?? ''),
+      paths: buildTestVmPaths(ctx.dataDir, oak.impID ?? ''),
       owner: { uid: null, cgroup: null },
     });
 

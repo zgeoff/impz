@@ -54,7 +54,7 @@ async function setupTest(options: MoveHostsOptions = {}) {
       return toImpDefinition(
         row,
         boots.map((boot) => ({
-          bootID: boot.bootId,
+          bootID: boot.bootID,
           atMs: Date.parse(boot.at),
           cause: boot.cause,
         })),

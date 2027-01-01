@@ -6,7 +6,7 @@ test('it builds a default session output', () => {
 
   expect(output).toStrictEqual({
     continuity: 'offsets',
-    bootId: expect.toBeString(),
+    bootID: expect.toBeString(),
     executionGeneration: expect.toSatisfy((value: string) => /^[0-9a-f]{32}$/u.test(value)),
     bufferStart: 0,
     end: output.offset,
@@ -18,25 +18,25 @@ test('it builds a default session output', () => {
 
 test('it applies overrides on top of the defaults', () => {
   const output = buildMockSessionOutput({
-    bootId: 'boot-1',
+    bootID: 'boot-1',
     executionGeneration: 'a'.repeat(32),
     bufferStart: 10,
     end: 100,
     offset: 90,
     prelude: 3,
-    coldBoots: [{ bootId: 'boot-1', cause: 'start', at: '2026-10-03T00:00:00.000Z' }],
+    coldBoots: [{ bootID: 'boot-1', cause: 'start', at: '2026-10-03T00:00:00.000Z' }],
     log: { enabled: true },
   });
 
   expect(output).toStrictEqual({
     continuity: 'offsets',
-    bootId: 'boot-1',
+    bootID: 'boot-1',
     executionGeneration: 'a'.repeat(32),
     bufferStart: 10,
     end: 100,
     offset: 90,
     prelude: 3,
-    coldBoots: [{ bootId: 'boot-1', cause: 'start', at: '2026-10-03T00:00:00.000Z' }],
+    coldBoots: [{ bootID: 'boot-1', cause: 'start', at: '2026-10-03T00:00:00.000Z' }],
     log: { enabled: true },
   });
 });

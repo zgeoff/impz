@@ -29,7 +29,7 @@ import { parseOperationPrincipal } from '../../core/events/parse-operation-princ
 import { readImpById, readImpByName } from '../../core/rows/list-imps';
 import { withImpTransaction } from '../../core/rows/with-imp-transaction';
 import { buildCopiedCheckpointStore } from '../../impd/build-checkpoint-store';
-import { createImage } from '../../services/images/storage/create-image';
+import { createImage } from '../../impd/images/create-image';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { listCheckpoints } from '../../test-utils/imp-ops/list-checkpoints';
 import { readCheckpointById } from '../../test-utils/imp-ops/read-checkpoint-by-id';
@@ -1796,7 +1796,7 @@ test('it keeps a pinned checkpoint of a new key through a destroy and drops it o
   const after = await ctx.client.checkpoints.listKept();
 
   expect(kept).toStrictEqual([
-    expect.objectContaining({ id: pinned.id, pinned: true, digest: null, originImpId: imp.id }),
+    expect.objectContaining({ id: pinned.id, pinned: true, digest: null, originImpID: imp.id }),
   ]);
 
   expect(isPinnedKept).toBeTrue();
@@ -1839,7 +1839,7 @@ test('it keeps a pinned checkpoint of the legacy layout through a destroy and dr
   await ctx.client.checkpoints.unpinKept({ checkpoint: 'cp-pinned' });
 
   expect(kept).toStrictEqual([
-    expect.objectContaining({ id: 'cp-pinned', pinned: true, originImpId: imp.id }),
+    expect.objectContaining({ id: 'cp-pinned', pinned: true, originImpID: imp.id }),
   ]);
 
   expect(keptBytes).toBe('rootfs');
@@ -1871,7 +1871,7 @@ test('it keeps the files of a pinned legacy checkpoint that its imp let go throu
   const pinnedFiles = await ctx.storage.openPart(`${imp.id}/cp-pinned`, 'disk');
 
   expect(kept).toStrictEqual([
-    expect.objectContaining({ id: 'cp-pinned', pinned: true, originImpId: imp.id }),
+    expect.objectContaining({ id: 'cp-pinned', pinned: true, originImpID: imp.id }),
   ]);
 
   expect(readFileSync(pinnedFiles, 'utf8')).toBe('rootfs');

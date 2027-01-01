@@ -1,4 +1,4 @@
-import type { ImpDatabase } from '../../../platform/db/open-database';
+import type { ImpDatabase } from '../../platform/db/open-database';
 import { readImageByDigest, updateImageUse } from './create-image';
 import type { ImageRecord } from './create-image';
 

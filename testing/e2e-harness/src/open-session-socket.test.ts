@@ -9,7 +9,7 @@ test('it returns the code and data of a refused open', () => {
       message: 'imp e2e-x-a is stopped',
       data: {
         state: 'stopped',
-        coldBoots: [{ bootId: 'boot-1', cause: 'start', at: '2026-10-10T04:00:00.000Z' }],
+        coldBoots: [{ bootID: 'boot-1', cause: 'start', at: '2026-10-10T04:00:00.000Z' }],
       },
     },
     readBytes: () => Promise.resolve(new Uint8Array()),
@@ -21,7 +21,7 @@ test('it returns the code and data of a refused open', () => {
     code: 'INVALID_STATE',
     data: {
       state: 'stopped',
-      coldBoots: [{ bootId: 'boot-1', cause: 'start', at: '2026-10-10T04:00:00.000Z' }],
+      coldBoots: [{ bootID: 'boot-1', cause: 'start', at: '2026-10-10T04:00:00.000Z' }],
     },
   });
 });

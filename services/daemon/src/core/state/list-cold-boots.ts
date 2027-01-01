@@ -76,7 +76,7 @@ export async function listColdBoots(db: ImpQueries, impId: string): Promise<Cold
     .execute();
 
   return rows.map((row) => ({
-    bootId: row.boot_id,
+    bootID: row.boot_id,
     cause: row.cause,
     at: new Date(row.at).toISOString(),
   }));

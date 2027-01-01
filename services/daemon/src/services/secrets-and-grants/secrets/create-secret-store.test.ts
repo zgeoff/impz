@@ -65,7 +65,7 @@ test('it sends the first refresh once the row is committed', async () => {
     rules: [buildMockBrokerRule()],
     oauth: buildMockOAuthConfig({
       tokenUrl: 'https://auth.example.com/oauth/token',
-      clientId: 'fake-client',
+      clientID: 'fake-client',
       tokenFormat: 'json',
     }),
   });
@@ -415,17 +415,17 @@ test('it rotates an older preset kind name’s secret with a preset and keeps it
 test.each([
   [
     'a plain HTTP token URL',
-    { tokenUrl: 'http://auth.example.com/token', clientId: 'app_imp', tokenFormat: 'form' },
+    { tokenUrl: 'http://auth.example.com/token', clientID: 'app_imp', tokenFormat: 'form' },
     'tokenUrl',
   ],
   [
     'a client id with a space',
-    { tokenUrl: 'https://auth.example.com/token', clientId: 'has space', tokenFormat: 'form' },
-    'clientId',
+    { tokenUrl: 'https://auth.example.com/token', clientID: 'has space', tokenFormat: 'form' },
+    'clientID',
   ],
   [
     'a token format it does not speak',
-    { tokenUrl: 'https://auth.example.com/token', clientId: 'app_imp', tokenFormat: 'xml' },
+    { tokenUrl: 'https://auth.example.com/token', clientID: 'app_imp', tokenFormat: 'xml' },
     'tokenFormat',
   ],
 ])('it rejects %s', async (_, oauth, field) => {
@@ -450,7 +450,7 @@ test.each([
     'a token endpoint on the older preset kind github',
     {
       kind: 'github',
-      oauth: { tokenUrl: 'https://auth.example.com/oauth/token', clientId: 'fake-client' },
+      oauth: { tokenUrl: 'https://auth.example.com/oauth/token', clientID: 'fake-client' },
     },
     { path: [], message: 'Unrecognized key: "oauth"' },
   ],
@@ -459,7 +459,7 @@ test.each([
     {
       kind: 'custom',
       rules: [{ host: 'api.example.com', header: 'x-token', scheme: 'raw' }],
-      oauth: { tokenUrl: 'https://auth.example.com/oauth/token', clientId: 'fake-client' },
+      oauth: { tokenUrl: 'https://auth.example.com/oauth/token', clientID: 'fake-client' },
     },
     { path: [], message: 'Unrecognized key: "oauth"' },
   ],
@@ -467,7 +467,7 @@ test.each([
     'a token endpoint on a preset',
     {
       preset: 'github',
-      oauth: { tokenUrl: 'https://auth.example.com/oauth/token', clientId: 'fake-client' },
+      oauth: { tokenUrl: 'https://auth.example.com/oauth/token', clientID: 'fake-client' },
     },
     { path: [], message: 'Unrecognized key: "oauth"' },
   ],
@@ -485,7 +485,7 @@ test.each([
     'an oauth secret without hosts',
     {
       kind: 'oauth',
-      oauth: { tokenUrl: 'https://auth.example.com/oauth/token', clientId: 'fake-client' },
+      oauth: { tokenUrl: 'https://auth.example.com/oauth/token', clientID: 'fake-client' },
     },
     { path: ['rules'], message: 'needs at least one host' },
   ],
@@ -577,7 +577,7 @@ test('it keeps the grant through a new refresh token for the same endpoint', asy
 
 test.each([
   ['token URL', { tokenUrl: 'https://auth.example.org/oauth/token' }],
-  ['client', { clientId: 'fake-other' }],
+  ['client', { clientID: 'fake-other' }],
   ['token format', { tokenFormat: 'json' }],
 ] as const)('it refuses another %s without a rebind', async (_, override) => {
   const ctx = await setupTest();
@@ -588,7 +588,7 @@ test.each([
 
   const config = buildMockOAuthConfig({
     tokenUrl: 'https://auth.example.com/oauth/token',
-    clientId: 'fake-client',
+    clientID: 'fake-client',
     tokenFormat: 'form',
   });
 
@@ -625,7 +625,7 @@ test('it takes another client and drops the grants on a rebind', async () => {
 
   const config = buildMockOAuthConfig({
     tokenUrl: 'https://auth.example.com/oauth/token',
-    clientId: 'fake-client',
+    clientID: 'fake-client',
   });
 
   tokens.issue('fake-refresh-0', { access_token: 'fake-access-1', expires_in: 3600 });
@@ -648,13 +648,13 @@ test('it takes another client and drops the grants on a rebind', async () => {
     kind: 'oauth',
     value: 'fake-refresh-0',
     rules: [buildMockBrokerRule({ host: 'api.example.com' })],
-    oauth: { ...config, clientId: 'fake-other' },
+    oauth: { ...config, clientID: 'fake-other' },
     replace: true,
     rebind: true,
   });
 
   expect(rebound.droppedGrants).toBe(1);
-  expect(rebound.oauth?.clientId).toBe('fake-other');
+  expect(rebound.oauth?.clientID).toBe('fake-other');
 });
 
 test('it refreshes on request with the rotated token and answers after it', async () => {
@@ -1592,7 +1592,7 @@ test('it stores an oauth secret with identity', async () => {
     kind: 'oauth',
     value: 'refresh',
     rules: [buildMockBrokerRule({ host: 'tasks.imp.internal', identity: true })],
-    oauth: { tokenUrl: 'https://auth.example.com/token', clientId: 'c', tokenFormat: 'form' },
+    oauth: { tokenUrl: 'https://auth.example.com/token', clientID: 'c', tokenFormat: 'form' },
   });
 
   expect(added.rules[0]?.identity).toBeTrue();
@@ -1854,7 +1854,7 @@ test('it refuses a github-app secret whose test mint fails, with GitHub’s stat
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   const stored = await readSecret(ctx.secretTables, 'app');
@@ -1906,7 +1906,7 @@ test('it answers a test mint that GitHub failed with a 5xx without a status', as
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   expect(refusal).toStrictEqual({
@@ -1947,7 +1947,7 @@ test('it drops the cached tokens of a github-app secret when it is replaced and 
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   } as const;
 
   await store.addSecret(input);
@@ -1992,7 +1992,7 @@ test('it records the outcome of a refresh of a github-app secret', async () => {
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   await store.refreshSecret('app');

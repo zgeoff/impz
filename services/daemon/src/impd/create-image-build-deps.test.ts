@@ -18,7 +18,6 @@ import invariant from 'tiny-invariant';
 import { listImps } from '../core/rows/list-imps';
 import { DOCKERFILE_FRONTEND } from '../features/image-builds/dockerfile/dockerfile-frontend';
 import { PIN_INSPECT_FORMAT } from '../services/images/pull/pick-repo-digest';
-import { listImages } from '../services/images/storage/create-image';
 import { listApiCalls } from '../test-utils/identity/list-api-calls';
 import { createFilesTar } from '../test-utils/imps/create-files-tar';
 import { createStubImageMkfs } from '../test-utils/imps/create-stub-image-mkfs';
@@ -27,6 +26,7 @@ import { startTestWakeProxy } from '../test-utils/network/start-test-wake-proxy'
 import { runUploadedBuild } from '../test-utils/surface/run-uploaded-build';
 import { readStoredArtifactKeys } from '../test-utils/vm/read-stored-artifact-keys';
 import { buildImageTarsDir, buildUploadsDir } from '../vm/storage/build-imp-paths';
+import { listImages } from './images/create-image';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

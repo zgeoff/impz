@@ -23,7 +23,7 @@ async function setupTest() {
     name: 'app',
     kind: 'github-app',
     rules: [],
-    githubApp: { clientId: 'Iv1.fake' },
+    githubApp: { clientID: 'Iv1.fake' },
     valueFile: 'app.a1',
   });
 

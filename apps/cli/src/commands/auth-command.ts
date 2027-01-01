@@ -34,7 +34,7 @@ const clientAddCommand = defineCommand({
 
       const added = await client.auth.client.add({ name: ctx.values.name, redirectUris });
 
-      ctx.extensions.impz.print(added, (made) => made.clientId);
+      ctx.extensions.impz.print(added, (made) => made.clientID);
     }),
 });
 

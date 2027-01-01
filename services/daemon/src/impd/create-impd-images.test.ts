@@ -2,9 +2,9 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { copyFile } from 'node:fs/promises';
 import { runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { listImages } from '../services/images/storage/create-image';
 import { seedImageLastUsed } from '../test-utils/platform/seed-image-last-used';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
+import { listImages } from './images/create-image';
 
 function setupTest(env: Readonly<Record<string, string>>) {
   const stack = new AsyncDisposableStack();

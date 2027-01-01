@@ -109,7 +109,7 @@ test('it taps a logged session from the start of its ring', async () => {
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -164,7 +164,7 @@ test('it ends the log with the final end and exit code when its session exits', 
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -198,7 +198,7 @@ test('it ends the log with the final end and exit code when its session exits', 
     {
       session: 'main',
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       state: 'ended',
       logStart: 0,
       logEnd: 11,
@@ -239,7 +239,7 @@ test('it reads the logged bytes from the offset asked for', async () => {
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -307,7 +307,7 @@ test('it rejects a read past the end of the log', async () => {
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -400,7 +400,7 @@ test('it taps a dropped tap again from the end of its log', async () => {
   const first = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -432,7 +432,7 @@ test('it taps a dropped tap again from the end of its log', async () => {
   const second = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 3,
       end: 3,
       offset: 3,
@@ -486,7 +486,7 @@ test('it leaves a hole for the bytes the ring lost before a tap again', async ()
   const first = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -518,7 +518,7 @@ test('it leaves a hole for the bytes the ring lost before a tap again', async ()
   const second = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 10,
       end: 10,
       offset: 10,
@@ -589,7 +589,7 @@ test('it ends the log without a final end when its session is no longer listed',
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -658,7 +658,7 @@ test('it ends the log with the final end the agent kept when the session is gone
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -745,7 +745,7 @@ test('it ends the old log and logs the next generation from its first offset whe
   const first = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -777,7 +777,7 @@ test('it ends the old log and logs the next generation from its first offset whe
   const second = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'b'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 5,
       end: 5,
       offset: 5,
@@ -848,7 +848,7 @@ test('it closes the tap and removes the log when a live log is deleted', async (
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -908,7 +908,7 @@ test('it never taps a deleted live log again', async () => {
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -974,7 +974,7 @@ test('it taps a deleted ended log no more while the agent still lists its sessio
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -984,7 +984,7 @@ test('it taps a deleted ended log no more while the agent still lists its sessio
   const replay = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 7,
       offset: 0,
@@ -1240,7 +1240,7 @@ test.each([
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: generation,
-      bootId,
+      bootID: bootId,
       bufferStart: 0,
       end: 4,
       offset: 4,
@@ -1281,7 +1281,7 @@ test('it ends the live logs of a stopped imp when it sweeps', async () => {
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -1531,7 +1531,7 @@ test.each([
     const older = buildStubTapStream(
       buildMockSessionOutput({
         executionGeneration: olderGeneration,
-        bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+        bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
         bufferStart: 0,
         end: 0,
         offset: 0,
@@ -1567,7 +1567,7 @@ test.each([
     const newer = buildStubTapStream(
       buildMockSessionOutput({
         executionGeneration: newerGeneration,
-        bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+        bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
         bufferStart: 0,
         end: 0,
         offset: 0,
@@ -1603,7 +1603,7 @@ test.each([
     const second = buildStubTapStream(
       buildMockSessionOutput({
         executionGeneration: 'b'.repeat(32),
-        bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+        bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
         bufferStart: 0,
         end: 0,
         offset: 0,
@@ -1676,7 +1676,7 @@ test.each([
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -1757,7 +1757,7 @@ test.each(['ENOSPC', 'EDQUOT'])(
     const tap = buildStubTapStream(
       buildMockSessionOutput({
         executionGeneration: 'a'.repeat(32),
-        bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+        bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
         bufferStart: 0,
         end: 0,
         offset: 0,
@@ -1843,7 +1843,7 @@ test('it asks to stop a log on a full disk once, also when the stop can’t be s
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -1900,7 +1900,7 @@ test('it never taps a log that stopped for a full disk again', async () => {
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -1969,7 +1969,7 @@ test('it taps a live log on from its end after impd restarts', async () => {
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -2022,7 +2022,7 @@ test('it taps a live log on from its end after impd restarts', async () => {
   const resumed = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 6,
       offset: 6,
@@ -2076,7 +2076,7 @@ test('it keeps the bytes from before an impd restart in the log it goes on with'
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -2129,7 +2129,7 @@ test('it keeps the bytes from before an impd restart in the log it goes on with'
   const resumed = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 6,
       offset: 6,
@@ -2596,7 +2596,7 @@ test.each([
     const first = buildStubTapStream(
       buildMockSessionOutput({
         executionGeneration: 'a'.repeat(32),
-        bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+        bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
         bufferStart: 0,
         end: 0,
         offset: 0,
@@ -2639,7 +2639,7 @@ test.each([
     const forged = buildStubTapStream(
       buildMockSessionOutput({
         executionGeneration: generation,
-        bootId,
+        bootID: bootId,
         bufferStart: 5,
         end: 5,
         offset: 5,
@@ -2793,7 +2793,7 @@ test('it logs at most its cap of generations for a forged agent that lists many'
       const tap = buildStubTapStream(
         buildMockSessionOutput({
           executionGeneration: generation,
-          bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+          bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
           bufferStart: 0,
           end: 0,
           offset: 0,
@@ -2853,7 +2853,7 @@ test('it says at most once a minute that an imp has its cap of live logs', async
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: '0d6f3a2b9c8e4f1a7b5c3d2e1f0a9b8c',
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -2924,7 +2924,7 @@ test('it says again that an imp has its cap of live logs once a minute has passe
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: '0d6f3a2b9c8e4f1a7b5c3d2e1f0a9b8c',
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -2995,7 +2995,7 @@ test('it keeps the imp under its limit while its logs roll past their first segm
     buildStubTapStream(
       buildMockSessionOutput({
         executionGeneration: generation,
-        bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+        bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
         bufferStart: 0,
         end: 0,
         offset: 0,
@@ -3069,7 +3069,7 @@ test('it keeps the imp under its limit while a log grows within one segment', as
   const ended = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -3101,7 +3101,7 @@ test('it keeps the imp under its limit while a log grows within one segment', as
   const growing = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'b'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -3166,7 +3166,7 @@ test('it stops the growing log at the imp limit while a newer log is idle', asyn
   const first = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -3176,7 +3176,7 @@ test('it stops the growing log at the imp limit while a newer log is idle', asyn
   const second = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'b'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -3306,7 +3306,7 @@ test('it rotates the writing log before evicting an ended log for space', async 
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration,
-      bootId,
+      bootID: bootId,
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -3474,7 +3474,7 @@ test('it never taps a log that stopped at the imp limit again', async () => {
   const first = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -3484,7 +3484,7 @@ test('it never taps a log that stopped at the imp limit again', async () => {
   const second = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'b'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -3587,7 +3587,7 @@ test('it leaves no directory behind for a log being made when the imp is destroy
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -3639,7 +3639,7 @@ test('it writes nothing for work from before a destroy once the imp is moved hom
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -3718,7 +3718,7 @@ test('it logs again for an imp moved home under its id after a destroy', async (
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'b'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -3800,7 +3800,7 @@ test.each([
     const current = buildStubTapStream(
       buildMockSessionOutput({
         executionGeneration: 'a'.repeat(32),
-        bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+        bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
         bufferStart: 0,
         end: 0,
         offset: 0,
@@ -3827,7 +3827,7 @@ test.each([
     const old = buildStubTapStream(
       buildMockSessionOutput({
         executionGeneration: generation,
-        bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+        bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
         bufferStart: 0,
         end: 0,
         offset: 0,
@@ -3914,7 +3914,7 @@ test('it opens no second tap when a tap from before a destroy fails once the imp
   const current = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -4020,7 +4020,7 @@ test("it still ends the new life's log once its session is gone after a tap from
   const current = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -4114,7 +4114,7 @@ test("it frees no slot of the imp's next life for a log made across a destroy an
   const current = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -4208,7 +4208,7 @@ test("it stops no log of the imp's next life for a limit check held across a des
   const first = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -4241,7 +4241,7 @@ test("it stops no log of the imp's next life for a limit check held across a des
   const current = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -4333,7 +4333,7 @@ test("it removes none of the imp's next life's logs for a limit check from befor
   const first = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -4421,7 +4421,7 @@ test('it closes the tap of a next generation whose log cannot be made', async ()
   const first = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -4454,7 +4454,7 @@ test('it closes the tap of a next generation whose log cannot be made', async ()
   const switched = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'b'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -4516,7 +4516,7 @@ test('it taps a next generation again at the next look once its log can be made'
   const first = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -4549,7 +4549,7 @@ test('it taps a next generation again at the next look once its log can be made'
   const switched = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'b'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -4578,7 +4578,7 @@ test('it taps a next generation again at the next look once its log can be made'
   const retried = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'b'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -4632,7 +4632,7 @@ test('it never taps a deleted live log again after impd restarts', async () => {
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -4711,7 +4711,7 @@ test('it removes the tombstone of a deleted generation once the agent no longer 
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -4773,7 +4773,7 @@ test('#endImp closes the other logs and names the imp when one log fails to clos
   const tapA = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -4785,7 +4785,7 @@ test('#endImp closes the other logs and names the imp when one log fails to clos
   const tapB = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'b'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -4851,7 +4851,7 @@ test('#endImp closes the other logs when one log fails to load', async () => {
   const tapA = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -4863,7 +4863,7 @@ test('#endImp closes the other logs when one log fails to load', async () => {
   const tapB = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'b'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -4943,7 +4943,7 @@ test('#waitForCloses resolves only once a close that began before the imp was fo
   const tapA = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -5015,7 +5015,7 @@ test('#endImp closes a log that a recovery under way has yet to load', async () 
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -5090,7 +5090,7 @@ test('#sweep ends a log whose close failed, and a later recovery keeps all its o
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -5197,7 +5197,7 @@ test('#sweep ends a log of a running imp whose close failed, with its exit code'
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -5277,7 +5277,7 @@ test('#listLogs lists a log whose close failed as ended', async () => {
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -5310,7 +5310,7 @@ test('#listLogs lists a log whose close failed as ended', async () => {
     {
       session: 'main',
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       state: 'ended',
       logStart: 0,
       logEnd: 0,
@@ -5347,7 +5347,7 @@ test('#sweep forgets a log whose folder went after its close failed', async () =
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -5411,7 +5411,7 @@ test('#sweep leaves the logs of a forgotten imp whose close failed alone', async
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -5474,7 +5474,7 @@ test('#removeLogs deletes a log whose close failed', async () => {
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -5539,7 +5539,7 @@ test('#stop resolves only once an end that began before it is written', async ()
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -5600,7 +5600,7 @@ test('#stop closes the file of a log whose end could not be written', async () =
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -5786,7 +5786,7 @@ test('#stop lets an end finish that still checks its imp', async () => {
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -5850,7 +5850,7 @@ test('#stop writes how far a log got while the creation of another hangs', async
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,
@@ -5918,7 +5918,7 @@ test('#stop writes how far a live log got, and closes its tap and its file', asy
   const tap = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       bufferStart: 0,
       end: 0,
       offset: 0,

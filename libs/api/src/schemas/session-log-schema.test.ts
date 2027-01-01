@@ -11,7 +11,7 @@ test('#SessionLogSchema accepts a complete log that ended with an exit', () => {
   const payload = {
     session: 'main',
     executionGeneration: '0123456789abcdef0123456789abcdef',
-    bootId: 'boot-1',
+    bootID: 'boot-1',
     state: 'ended',
     logStart: 0,
     logEnd: 4096,
@@ -32,7 +32,7 @@ test('#SessionLogSchema accepts a live log that stopped at the disk reserve', ()
   const payload = {
     session: 'main',
     executionGeneration: '0123456789abcdef0123456789abcdef',
-    bootId: 'boot-1',
+    bootID: 'boot-1',
     state: 'live',
     logStart: 1024,
     logEnd: 8192,
@@ -51,7 +51,7 @@ test('#SessionLogSchema rejects a session name that is not a session name', () =
   const result = SessionLogSchema.safeParse({
     session: 'Main',
     executionGeneration: '0123456789abcdef0123456789abcdef',
-    bootId: 'boot-1',
+    bootID: 'boot-1',
     state: 'live',
     logStart: 1024,
     logEnd: 8192,
@@ -67,7 +67,7 @@ test('#SessionLogSchema rejects a generation that is not 32 hex digits', () => {
   const result = SessionLogSchema.safeParse({
     session: 'main',
     executionGeneration: 'gen-1',
-    bootId: 'boot-1',
+    bootID: 'boot-1',
     state: 'live',
     logStart: 1024,
     logEnd: 8192,
@@ -86,7 +86,7 @@ test('#SessionLogSchema rejects a state outside the list', () => {
   const result = SessionLogSchema.safeParse({
     session: 'main',
     executionGeneration: '0123456789abcdef0123456789abcdef',
-    bootId: 'boot-1',
+    bootID: 'boot-1',
     state: 'paused',
     logStart: 1024,
     logEnd: 8192,
@@ -102,7 +102,7 @@ test('#SessionLogSchema rejects a negative log start', () => {
   const result = SessionLogSchema.safeParse({
     session: 'main',
     executionGeneration: '0123456789abcdef0123456789abcdef',
-    bootId: 'boot-1',
+    bootID: 'boot-1',
     state: 'live',
     logStart: -1,
     logEnd: 8192,
@@ -118,7 +118,7 @@ test('#SessionLogSchema rejects a negative log end', () => {
   const result = SessionLogSchema.safeParse({
     session: 'main',
     executionGeneration: '0123456789abcdef0123456789abcdef',
-    bootId: 'boot-1',
+    bootID: 'boot-1',
     state: 'live',
     logStart: 1024,
     logEnd: -1,
@@ -134,7 +134,7 @@ test('#SessionLogSchema rejects a fractional byte count', () => {
   const result = SessionLogSchema.safeParse({
     session: 'main',
     executionGeneration: '0123456789abcdef0123456789abcdef',
-    bootId: 'boot-1',
+    bootID: 'boot-1',
     state: 'live',
     logStart: 1024,
     logEnd: 8192,
@@ -150,7 +150,7 @@ test('#SessionLogSchema rejects a negative end', () => {
   const result = SessionLogSchema.safeParse({
     session: 'main',
     executionGeneration: '0123456789abcdef0123456789abcdef',
-    bootId: 'boot-1',
+    bootID: 'boot-1',
     state: 'ended',
     logStart: 1024,
     logEnd: 8192,
@@ -167,7 +167,7 @@ test('#SessionLogSchema rejects a fractional exit code', () => {
   const result = SessionLogSchema.safeParse({
     session: 'main',
     executionGeneration: '0123456789abcdef0123456789abcdef',
-    bootId: 'boot-1',
+    bootID: 'boot-1',
     state: 'ended',
     logStart: 1024,
     logEnd: 8192,
@@ -184,7 +184,7 @@ test('#SessionLogSchema rejects a stop reason outside the list', () => {
   const result = SessionLogSchema.safeParse({
     session: 'main',
     executionGeneration: '0123456789abcdef0123456789abcdef',
-    bootId: 'boot-1',
+    bootID: 'boot-1',
     state: 'live',
     logStart: 1024,
     logEnd: 8192,
@@ -329,7 +329,7 @@ test('#SessionLogReadSchema accepts a read with a gap', () => {
     log: {
       session: 'main',
       executionGeneration: '0123456789abcdef0123456789abcdef',
-      bootId: 'boot-1',
+      bootID: 'boot-1',
       state: 'live',
       logStart: 2048,
       logEnd: 2053,
@@ -351,7 +351,7 @@ test('#SessionLogReadSchema accepts a read without a gap', () => {
     log: {
       session: 'main',
       executionGeneration: '0123456789abcdef0123456789abcdef',
-      bootId: 'boot-1',
+      bootID: 'boot-1',
       state: 'live',
       logStart: 0,
       logEnd: 5,
@@ -372,7 +372,7 @@ test('#SessionLogReadSchema rejects data that is not a blob', () => {
     log: {
       session: 'main',
       executionGeneration: '0123456789abcdef0123456789abcdef',
-      bootId: 'boot-1',
+      bootID: 'boot-1',
       state: 'live',
       logStart: 2048,
       logEnd: 2053,
@@ -393,7 +393,7 @@ test('#SessionLogReadSchema rejects a negative offset', () => {
     log: {
       session: 'main',
       executionGeneration: '0123456789abcdef0123456789abcdef',
-      bootId: 'boot-1',
+      bootID: 'boot-1',
       state: 'live',
       logStart: 2048,
       logEnd: 2053,
@@ -414,7 +414,7 @@ test('#SessionLogReadSchema rejects a gap with a negative start', () => {
     log: {
       session: 'main',
       executionGeneration: '0123456789abcdef0123456789abcdef',
-      bootId: 'boot-1',
+      bootID: 'boot-1',
       state: 'live',
       logStart: 2048,
       logEnd: 2053,

@@ -35,7 +35,7 @@ export const SessionSchema = z.object({
 
   continuity: z.enum(['none', 'offsets']).optional(),
   executionGeneration: ExecutionGenerationSchema.optional(),
-  bootId: z.string().optional(),
+  bootID: z.string().optional(),
   end: z.int().nonnegative().optional(),
   endObservedAt: z.date().optional(),
 

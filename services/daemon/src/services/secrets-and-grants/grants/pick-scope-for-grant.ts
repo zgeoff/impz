@@ -2,7 +2,7 @@ import type { GrantScope, SecretKind } from '@impz/api';
 
 // The github-app binding that a restored grant was made under
 export interface GrantBinding {
-  readonly clientId: string;
+  readonly clientID: string;
   readonly permissions: Readonly<Record<string, string>> | null;
 }
 
@@ -12,7 +12,7 @@ export type ScopeRefusal =
   | { readonly kind: 'scope-kind'; readonly secretKind: SecretKind; readonly scopeKind: string };
 
 interface SecretBinding {
-  readonly clientId: string;
+  readonly clientID: string;
   readonly permissions?: Readonly<Record<string, string>> | undefined;
 }
 
@@ -60,7 +60,7 @@ function isSameBinding(
 
   // a secret without a permission set has every permission the App has, which no set equals
   return (
-    secret.clientId === binding.clientId &&
+    secret.clientID === binding.clientID &&
     (secret.permissions === undefined) === (binding.permissions === null) &&
     JSON.stringify(sortPermissions(secret.permissions)) ===
       JSON.stringify(sortPermissions(binding.permissions))

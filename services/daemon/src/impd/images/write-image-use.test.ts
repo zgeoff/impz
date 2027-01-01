@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { withImpTransaction } from '../../../core/rows/with-imp-transaction';
-import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
-import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
-import { seedImageLastUsed } from '../../../test-utils/platform/seed-image-last-used';
+import { withImpTransaction } from '../../core/rows/with-imp-transaction';
+import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
+import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
 import { createImage, readImageArtifact } from './create-image';
 import { writeImageName } from './write-image-name';
 import { writeImageUse } from './write-image-use';

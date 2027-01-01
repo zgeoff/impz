@@ -22,7 +22,7 @@ export const BackupStatusSchema = z.object({
 const BackupSkipSchema = z.object({ name: z.string(), reason: z.string() });
 
 export const BackupRunSchema = z.object({
-  snapshotId: z.string(),
+  snapshotID: z.string(),
   imps: z.array(z.string()).readonly(),
 
   skipped: z.array(BackupSkipSchema).readonly(),

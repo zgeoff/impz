@@ -312,7 +312,7 @@ test('it returns recovery data for a checked attach after the session has exited
   expect(decodeMessageFrame(ErrorResponseSchema, reply).error).toMatchObject({
     code: 'NO_SESSION',
     data: {
-      bootId: output.bootId,
+      bootId: output.bootID,
       previous: { executionGeneration: output.executionGeneration, exit: { code: 0 } },
     },
   });

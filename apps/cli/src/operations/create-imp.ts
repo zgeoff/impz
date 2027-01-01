@@ -44,9 +44,9 @@ export async function createImp(
     next: expose === null || imp === null ? undefined : formatExpose(imp, expose),
   });
 
-  invariant(ended.impId !== null, 'a create names its imp');
+  invariant(ended.impID !== null, 'a create names its imp');
 
-  return client.imps.get({ name: ended.impId });
+  return client.imps.get({ name: ended.impID });
 }
 
 // A create whose answer was lost goes out once more. The retry key makes impd answer with the
@@ -79,7 +79,7 @@ async function readImpRef(
 
   const read = await toSettledResult(client.operations.get({ id: operationID }));
 
-  return read.status === 'fulfilled' ? read.value.impId : null;
+  return read.status === 'fulfilled' ? read.value.impID : null;
 }
 
 function formatExpose(imp: string, expose: PublicAuthRequest): string {

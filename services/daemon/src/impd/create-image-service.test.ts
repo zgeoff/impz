@@ -32,12 +32,6 @@ import { startRealTimer } from '../platform/process/start-real-timer';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { BUILDER_IMAGE } from '../services/images/constants';
 import { createTarStarter } from '../services/images/rootfs/create-tar-starter';
-import {
-  createImage,
-  listImages,
-  readImageArtifact,
-  readImageByName,
-} from '../services/images/storage/create-image';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
 import { listTokenRecords } from '../test-utils/identity/list-token-records';
@@ -68,6 +62,7 @@ import { countTreeBytes } from '../vm/storage/count-tree-bytes';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
 import { listFilesUnder } from '../vm/storage/probe-holding-files';
 import { createImageService } from './create-image-service';
+import { createImage, listImages, readImageArtifact, readImageByName } from './images/create-image';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

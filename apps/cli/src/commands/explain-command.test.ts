@@ -163,8 +163,8 @@ test('it prints why a wake booted cold as JSON', async () => {
       claimed: null,
       parked: null,
       lastColdBoots: [
-        { bootId: expect.any(String), cause: 'wake_fallback', at: expect.any(String) },
-        { bootId: expect.any(String), cause: 'start', at: expect.any(String) },
+        { bootID: expect.any(String), cause: 'wake_fallback', at: expect.any(String) },
+        { bootID: expect.any(String), cause: 'start', at: expect.any(String) },
       ],
       nextBootIsCold: [],
     },

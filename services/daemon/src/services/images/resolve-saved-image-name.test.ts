@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 import { buildImageStore } from '../../impd/build-image-store';
+import { createImage } from '../../impd/images/create-image';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedImageAlias } from '../../test-utils/platform/seed-image-alias';
 import { buildDigestTag } from '../../vm/storage/build-digest-tag';
 import { resolveSavedImageName } from './resolve-saved-image-name';
-import { createImage } from './storage/create-image';
 
 async function setupTest() {
   const database = await createTestDatabase();

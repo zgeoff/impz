@@ -154,7 +154,7 @@ test('it gives a checkpoint in the API’s shape, with its imp ID', () => {
     body: {
       ev: 'CheckpointAdded',
       name: 'tidy-heron',
-      impId: checkpoint.impId,
+      impID: checkpoint.impId,
       checkpoint: toApiCheckpoint(checkpoint),
     },
   });
@@ -184,7 +184,7 @@ test('it gives a decision of the RAM governor as written, with its imp ID', () =
     imp: null,
     body: {
       ev: 'GovernorDecision',
-      impId: 'imp-heron',
+      impID: 'imp-heron',
       decision: 'refused',
       name: 'tidy-heron',
       trigger: 'wake',
@@ -219,7 +219,7 @@ test('it gives an exec in an agent as written, and keeps its imp out of the body
     imp: expect.objectContaining({ id: 'imp-heron', name: 'tidy-heron' }),
     body: {
       ev: 'AgentExec',
-      impId: 'imp-heron',
+      impID: 'imp-heron',
       name: 'tidy-heron',
       actor: 'token',
       actorName: 'ci',
@@ -281,7 +281,7 @@ test('it gives a failed set-up of the broker with its reason and the imp ID', ()
     imp: null,
     body: {
       ev: 'broker.setup-failed',
-      impId: 'imp-heron',
+      impID: 'imp-heron',
       name: 'tidy-heron',
       reason: 'the install did not finish within 10000 ms',
     },
@@ -302,7 +302,7 @@ test.each(['MoveStarted', 'MoveAborted'] as const)(
       ...ctx.place,
       ev: 'PartEvent',
       imp: null,
-      body: { ev, name: 'tidy-heron', impId: 'imp-heron' },
+      body: { ev, name: 'tidy-heron', impID: 'imp-heron' },
     });
   },
 );

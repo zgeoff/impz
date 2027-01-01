@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { listColdBoots, writeColdBootRow } from '../../core/state/list-cold-boots';
-import { createImage } from '../../services/images/storage/create-image';
+import { createImage } from '../../impd/images/create-image';
 import { buildMockNewImage } from '../imps/build-mock-new-image';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
 import { createImp } from './create-imp';
@@ -26,5 +26,5 @@ test('it stamps the cold boot at the time', async () => {
 
   const boots = await listColdBoots(ctx.db, imp.id);
 
-  expect(boots).toMatchObject([{ bootId: 'boot-1', at: new Date(5000).toISOString() }]);
+  expect(boots).toMatchObject([{ bootID: 'boot-1', at: new Date(5000).toISOString() }]);
 });

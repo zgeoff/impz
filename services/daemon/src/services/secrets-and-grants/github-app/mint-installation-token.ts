@@ -51,7 +51,7 @@ export async function mintInstallationToken(
     );
   }
 
-  const headers = buildAppHeaders(request.privateKey, config.clientId, nowMs);
+  const headers = buildAppHeaders(request.privateKey, config.clientID, nowMs);
 
   if (!(headers instanceof Headers)) {
     return headers;

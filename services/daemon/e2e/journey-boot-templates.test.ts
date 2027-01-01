@@ -229,12 +229,12 @@ test('it records each restored boot as its own cold boot, again after a restart 
   const log = await readImpdLogSince(restarted);
 
   expect(log).toContain(`imp=${second} restored boot template`);
-  expect(other.bootId).not.toBe(before.bootId);
-  expect(after.bootId).not.toBe(before.bootId);
+  expect(other.bootID).not.toBe(before.bootID);
+  expect(after.bootID).not.toBe(before.bootID);
 
-  expect(after.coldBoots.map((boot) => boot.bootId).slice(0, 2)).toStrictEqual([
-    after.bootId,
-    before.bootId,
+  expect(after.coldBoots.map((boot) => boot.bootID).slice(0, 2)).toStrictEqual([
+    after.bootID,
+    before.bootID,
   ]);
 });
 

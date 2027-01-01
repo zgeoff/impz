@@ -126,7 +126,7 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
 
       const pins = await ctx.client.checkpoints.listKept();
 
-      expect(pins).toMatchObject([{ id: pin.id, originImpId: imp.id, pinned: true }]);
+      expect(pins).toMatchObject([{ id: pin.id, originImpID: imp.id, pinned: true }]);
       expect(statSync(file).ino).toBe(inode);
     };
 

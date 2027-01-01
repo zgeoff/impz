@@ -33,8 +33,8 @@ export const OperationSchema = z.object({
   kind: z.string(),
 
   // the imp the work is about, which may be gone
-  impId: z.string().nullable(),
-  parentId: z.string().nullable(),
+  impID: z.string().nullable(),
+  parentID: z.string().nullable(),
 
   // who asked for the work, null for impd itself
   principal: PrincipalIdSchema.nullable(),

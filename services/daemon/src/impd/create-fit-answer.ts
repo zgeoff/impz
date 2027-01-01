@@ -9,7 +9,7 @@ import type { Refused } from '../core/tables/refused';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { requireCreateAccess } from '../services/access/require-create-access';
 import { toCallerError } from '../services/access/to-caller-error';
-import type { ImageRecord } from '../services/images/storage/image-record';
+import type { ImageRecord } from './images/image-record';
 import { makeSourceReader } from './make-source-reader';
 
 interface FitAnswerDeps {

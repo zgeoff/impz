@@ -179,7 +179,7 @@ test('it reports the parked operation when the wake for a lease cannot undo its 
   ).rejects.toMatchObject({
     code: 'PARKED',
     cause: { response: { status: 409 } },
-    data: { operationId: expect.any(String), why: expect.stringContaining('survived SIGKILL') },
+    data: { operationID: expect.any(String), why: expect.stringContaining('survived SIGKILL') },
   });
 });
 

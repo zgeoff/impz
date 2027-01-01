@@ -55,7 +55,7 @@ export function createEventRoutes(
       // the position comes first, so the log after it holds each change made while the imps are read
       const position = {
         after: await deps.events.readHead(),
-        logId: await deps.events.readLogID(),
+        logID: await deps.events.readLogID(),
       };
 
       const imps = await deps.listImps(live);

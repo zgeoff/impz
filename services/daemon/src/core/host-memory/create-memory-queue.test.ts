@@ -197,8 +197,8 @@ test('it admits two competing boots without waiting on a held victim or returnin
   ]);
 
   expect(completed).toMatchObject([
-    { id: left.id, kind: 'imp.create', state: 'succeeded', impId: left.impId },
-    { id: right.id, kind: 'imp.create', state: 'succeeded', impId: right.impId },
+    { id: left.id, kind: 'imp.create', state: 'succeeded', impID: left.impID },
+    { id: right.id, kind: 'imp.create', state: 'succeeded', impID: right.impID },
   ]);
 
   const slept = await readOperationsOfKind(ctx.db, 'vm.sleep');

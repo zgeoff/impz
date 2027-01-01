@@ -17,8 +17,6 @@ import type { HeldRecord } from '../core/turns/types';
 import type { ImpDatabase, ImpTransaction } from '../platform/db/open-database';
 import { ImpdError, isImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import type { AbsentImage } from '../services/images/storage/image-record';
-import { readImageInUse } from '../services/images/storage/read-image-in-use';
 import type { Grants } from '../services/secrets-and-grants/grants/types';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import { isRoomFailure } from '../vm/storage/is-room-failure';
@@ -27,6 +25,8 @@ import { buildArrivedInput } from './build-arrived-input';
 import type { CheckpointCore } from './build-checkpoint-deps';
 import { collectLostGrants } from './collect-lost-grants';
 import type { createGrantCopies } from './create-grant-copies';
+import type { AbsentImage } from './images/image-record';
+import { readImageInUse } from './images/read-image-in-use';
 import { makeRemoveClaimedImp } from './make-remove-claimed-imp';
 import { readMoveFacts } from './read-move-facts';
 

@@ -481,7 +481,7 @@ test('#imps.create answers with its operation before the imp is made', async () 
     error: null,
   });
 
-  expect([ended.kind, ended.impId, imp.state]).toStrictEqual(['imp.create', imp.id, 'running']);
+  expect([ended.kind, ended.impID, imp.state]).toStrictEqual(['imp.create', imp.id, 'running']);
 });
 
 test('#imps.create answers with the imp when it is made within the wait', async () => {
@@ -627,10 +627,10 @@ test('#imps.resizeDisk answers with its operation before the disk has grown', as
     error: null,
   });
 
-  expect([running.state, ended.state, ended.impId]).toStrictEqual([
+  expect([running.state, ended.state, ended.impID]).toStrictEqual([
     'running',
     'succeeded',
-    running.impId,
+    running.impID,
   ]);
 });
 

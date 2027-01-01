@@ -424,7 +424,7 @@ echo "Settle the create on the release"
 start_host "$sender" "$release"
 is_pending_made() {
   impz operations list |
-    jq -e --arg id "$pending" 'any(.[]; .impId == $id and .kind == "imp.create" and .state == "succeeded")'
+    jq -e --arg id "$pending" 'any(.[]; (.impID // .impId) == $id and .kind == "imp.create" and .state == "succeeded")'
 }
 wait_for "the create of pending to succeed on the release" is_pending_made
 

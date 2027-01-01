@@ -466,7 +466,7 @@ test('it fails a run that could not remove an imp it made, names it, and reports
   invariant(left);
 
   expect(
-    removals.map((operation) => [operation.impId, operation.state, operation.currentStep]),
+    removals.map((operation) => [operation.impID, operation.state, operation.currentStep]),
   ).toStrictEqual([[left.id, 'parked', 'stop']]);
 });
 
@@ -498,7 +498,7 @@ test("it takes impd's figure from the timed step's event, never from its arrange
           v: EVENT_VERSION,
           at: new Date('2026-10-01T10:00:06Z'),
           seq: 12,
-          logId: 'log-a',
+          logID: 'log-a',
           ev: 'ImpChanged',
           reason: 'woke',
           imp: woken,
@@ -510,7 +510,7 @@ test("it takes impd's figure from the timed step's event, never from its arrange
           v: EVENT_VERSION,
           at: new Date('2026-10-01T10:00:01Z'),
           seq: 12,
-          logId: 'log-a',
+          logID: 'log-a',
           ev: 'ImpChanged',
           reason: 'woke',
           imp: arranged,

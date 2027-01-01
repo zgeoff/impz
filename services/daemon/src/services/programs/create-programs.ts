@@ -4,9 +4,8 @@ import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import type { Imp } from '../../core/write-imp/imp';
-import type { ConnectedExecStream } from '../../vm/agent-client/exec-stream';
 import { mergeEnv, parseEnvKey } from './merge-env';
-import type { GuestSetUp, ProgramGuest, ProgramRequest } from './types';
+import type { ConnectedGuestStream, GuestSetUp, ProgramGuest, ProgramRequest } from './types';
 
 interface SetUp {
   // the code of every refusal of a program that needs the set-up and can't have it
@@ -34,7 +33,7 @@ interface ProgramDeps {
   ) => Promise<Result>;
 }
 
-type SessionListener = (imp: Imp, stream: ConnectedExecStream) => void;
+type SessionListener = (imp: Imp, stream: ConnectedGuestStream) => void;
 
 const SET_UP_TIMEOUT_MS = 10_000;
 const OPEN_TIMEOUT_MS = 10_000;
@@ -68,7 +67,7 @@ export function createPrograms(deps: ProgramDeps) {
     listeners.push(listener);
   };
 
-  const tellSessionOpened = (imp: Imp, stream: ConnectedExecStream): void => {
+  const tellSessionOpened = (imp: Imp, stream: ConnectedGuestStream): void => {
     if (!stream.created || stream.session === null) {
       return;
     }
@@ -145,7 +144,7 @@ export function createPrograms(deps: ProgramDeps) {
     request: ProgramRequest,
     env: readonly string[],
     signal: AbortSignal,
-  ): Promise<ConnectedExecStream | Refused> => {
+  ): Promise<ConnectedGuestStream | Refused> => {
     signal.throwIfAborted();
 
     const afterStart = await request.beforeStart?.(guest, signal);
@@ -198,7 +197,7 @@ export function createPrograms(deps: ProgramDeps) {
   const openPlain = async (
     guest: ProgramGuest,
     request: ProgramRequest,
-  ): Promise<ConnectedExecStream | Refused> => {
+  ): Promise<ConnectedGuestStream | Refused> => {
     const signal = request.ask.signal;
 
     signal.throwIfAborted();
@@ -212,7 +211,7 @@ export function createPrograms(deps: ProgramDeps) {
   const openPrepared = async (
     guest: ProgramGuest,
     request: ProgramRequest,
-  ): Promise<ConnectedExecStream | Refused> => {
+  ): Promise<ConnectedGuestStream | Refused> => {
     const caller = request.ask.signal;
 
     caller.throwIfAborted();
@@ -241,7 +240,7 @@ export function createPrograms(deps: ProgramDeps) {
   const openIn = (
     guest: ProgramGuest,
     request: ProgramRequest,
-  ): Promise<ConnectedExecStream | Refused | null> => {
+  ): Promise<ConnectedGuestStream | Refused | null> => {
     const refusal = request.checkGuest?.(guest) ?? null;
 
     if (refusal !== null) {
@@ -262,7 +261,7 @@ export function createPrograms(deps: ProgramDeps) {
 
   const openProgram = async (
     request: ProgramRequest,
-  ): Promise<{ readonly imp: Imp; readonly stream: ConnectedExecStream } | Refused> => {
+  ): Promise<{ readonly imp: Imp; readonly stream: ConnectedGuestStream } | Refused> => {
     hasOpened = true;
 
     const ask = request.ask;
@@ -368,10 +367,10 @@ function isSameBoot(vmID: string, imp: Imp | null): boolean {
 }
 
 function bindUse(
-  stream: ConnectedExecStream,
+  stream: ConnectedGuestStream,
   endUse: () => void,
   signal: AbortSignal,
-): ConnectedExecStream {
+): ConnectedGuestStream {
   let finished = false;
 
   const release = () => {

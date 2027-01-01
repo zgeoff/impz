@@ -14,7 +14,7 @@ export async function readAppStatus(
   githubApp: Readonly<GithubAppConfig>,
   privateKey: string,
 ): Promise<AppReady | MintFailure> {
-  const headers = buildAppHeaders(privateKey, githubApp.clientId, nowMs);
+  const headers = buildAppHeaders(privateKey, githubApp.clientID, nowMs);
 
   if (!(headers instanceof Headers)) {
     return headers;

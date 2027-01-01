@@ -20,7 +20,6 @@ import { buildRefused } from '../core/tables/refused';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import type { ImpQueries, ImpTransaction } from '../platform/db/open-database';
 import { BUILDER_IMAGE } from '../services/images/constants';
-import { createImage, readImageByName } from '../services/images/storage/create-image';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
@@ -34,6 +33,7 @@ import { runArtifactRetention } from '../test-utils/vm/run-artifact-retention';
 import { buildImagePaths, buildImpPaths } from '../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
 import { createTemplateOperation } from './create-parts';
+import { createImage, readImageByName } from './images/create-image';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -399,10 +399,10 @@ test('it makes an imp from a template with one stored create, on its disk and wi
   const started = await ctx.client.imps.startCreate({ name: 'copy', image: 'tools' });
   const ended = await waitForOperation(ctx.client, started.id);
 
-  invariant(started.impId !== null);
+  invariant(started.impID !== null);
 
   const creates = await readOperationsOfKind(ctx.db, 'imp.new');
-  const disk = await readFile(buildImpPaths(ctx.dataDir, started.impId).disk, 'utf8');
+  const disk = await readFile(buildImpPaths(ctx.dataDir, started.impID).disk, 'utf8');
 
   expect({
     state: ended.state,
@@ -411,7 +411,7 @@ test('it makes an imp from a template with one stored create, on its disk and wi
     boots: ctx.fake.boots.slice(bootsBefore),
   }).toStrictEqual({
     state: 'succeeded',
-    creates: [dev.id, started.impId],
+    creates: [dev.id, started.impID],
     disk: 'golden',
     boots: [{ hostname: 'copy', isIdentityReset: true }],
   });

@@ -16,8 +16,8 @@ export function toApiOperation(
   return {
     id: operation.id,
     kind: operation.kind,
-    impId: isBackupCapture(operation) ? null : operation.targetId,
-    parentId: operation.parentId,
+    impID: isBackupCapture(operation) ? null : operation.targetId,
+    parentID: operation.parentId,
     principal: parseOperationPrincipal(operation.principal),
     retryKey: !isCreate || operation.retryKey === null ? null : parseRetryKey(operation.retryKey),
     state: parked === null ? operation.state : 'parked',

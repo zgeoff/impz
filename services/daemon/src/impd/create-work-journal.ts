@@ -1,6 +1,7 @@
 import type { Operation as ApiOperation, ImpAttributes } from '@impz/api';
 import { readOpenOperations, readOperation, readOperationsOfKind } from '@impz/durable';
 import type { Operation, OperationRunner } from '@impz/durable';
+import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { toApiOperation } from '../api/to-api-operation';
 import { toCreateAnswer } from '../api/to-create-answer';
@@ -156,7 +157,9 @@ export function createWorkJournal(core: WorkJournalCore, sources: WorkJournalSou
     const interruption = sources.hostWork.get(operation.kind);
 
     if (interruption !== undefined) {
-      return toApiOperation(toHostOperation(operation, interruption), parked, 'host');
+      const reported = { ...operation, result: toApiReport(operation.result) };
+
+      return toApiOperation(toHostOperation(reported, interruption), parked, 'host');
     }
 
     // A later call can resume a parked removal, which then ends after the work that stored it. A
@@ -348,6 +351,17 @@ function pickPublicKind(kind: string): 'create' | 'restore' | 'other' {
   }
 
   return kind === RESTORE_KIND ? 'restore' : 'other';
+}
+
+// impd before v9 stored the report of a backup with the name snapshotId
+function toApiReport(result: Operation['result']): Operation['result'] {
+  if (!isRecord(result) || !('snapshotId' in result)) {
+    return result;
+  }
+
+  const { snapshotId, ...rest } = result;
+
+  return { ...rest, snapshotID: snapshotId };
 }
 
 // in the words of its caller, with no text of an error that is for the log alone

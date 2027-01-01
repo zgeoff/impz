@@ -100,7 +100,7 @@ async function setupTest() {
       kind: 'github-app',
       rules: SECRET_PRESETS.github.rules,
       env: SECRET_PRESETS.github.env,
-      githubApp: { clientId: app.clientID, permissions },
+      githubApp: { clientID: app.clientID, permissions },
       valueFile,
     });
 
@@ -1391,7 +1391,7 @@ test('it tests a secret by asking GitHub for the App, and mints no token', async
   const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   const tested = await ctx.tokens.test(
-    { clientId: 'Iv1.fakeclient', permissions: { issues: 'write' } },
+    { clientID: 'Iv1.fakeclient', permissions: { issues: 'write' } },
     app.privateKey,
   );
 
@@ -1408,7 +1408,7 @@ test('it fails a test with GitHub’s status when GitHub refuses the App’s key
   ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   const tested = await ctx.tokens.test(
-    { clientId: 'Iv1.fakeclient' },
+    { clientID: 'Iv1.fakeclient' },
     buildMockGithubAppKey().privateKeyPem,
   );
 
@@ -1417,7 +1417,7 @@ test('it fails a test with GitHub’s status when GitHub refuses the App’s key
 
 test('it fails a test mint with a key that cannot sign, without calling GitHub', async () => {
   const ctx = await setupTest();
-  const minted = await ctx.tokens.test({ clientId: 'Iv1.fakeclient' }, 'not a key');
+  const minted = await ctx.tokens.test({ clientID: 'Iv1.fakeclient' }, 'not a key');
 
   expect(minted).toMatchObject({ kind: 'failed', status: null });
   expect(ctx.github.requests).toStrictEqual([]);
@@ -1459,7 +1459,7 @@ test('it fails a mint for an empty permission set without calling GitHub, which 
 
   const result = await ctx.tokens.read(
     impId,
-    { ...secret, githubApp: { clientId: 'Iv1.fakeclient', permissions: {} } },
+    { ...secret, githubApp: { clientID: 'Iv1.fakeclient', permissions: {} } },
     ctx.all,
   );
 

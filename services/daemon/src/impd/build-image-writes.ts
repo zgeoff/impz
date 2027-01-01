@@ -1,8 +1,8 @@
 import type { ImpTransaction } from '../platform/db/open-database';
-import { removeImageName } from '../services/images/storage/remove-image-name';
-import { writeImageName } from '../services/images/storage/write-image-name';
 import type { ImageWrites } from '../services/images/types';
 import { buildImageStore } from './build-image-store';
+import { removeImageName } from './images/remove-image-name';
+import { writeImageName } from './images/write-image-name';
 
 // The rows that the images service reads and writes in one transaction
 export function buildImageWrites(trx: ImpTransaction): ImageWrites {

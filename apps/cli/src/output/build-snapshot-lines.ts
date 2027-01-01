@@ -12,7 +12,7 @@ export function buildSnapshotLines(snapshot: Readonly<EventSnapshot>, at: Date):
     v: EVENT_VERSION,
     at,
     seq: snapshot.position.after,
-    logId: snapshot.position.logId,
+    logID: snapshot.position.logID,
     ev: 'ImpAdded',
     reason: 'snapshot',
     imp,

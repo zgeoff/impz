@@ -45,7 +45,7 @@ export interface ExecExit {
 }
 
 export interface ExecHandle {
-  readonly impId?: string;
+  readonly impID?: string;
   readonly started: Promise<ExecStarted>;
   readonly stdout: ReadableStream<Uint8Array>;
   readonly stderr: ReadableStream<Uint8Array>;
@@ -60,7 +60,7 @@ export interface ExecHandle {
 type UnavailableTicket = Client<
   ClientContext,
   input<typeof ImpRefInputSchema>,
-  { readonly ticket: string; readonly impId?: string | undefined },
+  { readonly ticket: string; readonly impID?: string | undefined },
   never
 >;
 
@@ -265,7 +265,7 @@ async function openHandle(
     streams: [stdout.stream, stderr.stream],
   });
 
-  return issued.impId === undefined ? handle : { ...handle, impId: issued.impId };
+  return issued.impID === undefined ? handle : { ...handle, impID: issued.impID };
 }
 
 function buildOutputStream(channel: 'stdout' | 'stderr', hooks: Readonly<OutputHooks>) {

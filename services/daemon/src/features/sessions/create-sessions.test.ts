@@ -659,7 +659,7 @@ test('it keeps the sleeping session count in snapshots and imp change events', a
   await ctx.client.imps.sleep({ name: imp.name });
 
   const snapshot = await ctx.client.events.snapshot();
-  const changed = await ctx.client.events.list({ after: cursor.after, logId: cursor.logId });
+  const changed = await ctx.client.events.list({ after: cursor.after, logID: cursor.logID });
 
   const sleeping = expect.objectContaining({ id: imp.id, state: 'sleeping', sessions: 1 });
 
@@ -674,7 +674,7 @@ test('it keeps the sleeping session count in snapshots and imp change events', a
 
   await ctx.client.imps.sleep({ name: imp.name });
 
-  const replay = await ctx.client.events.list({ after: cursor.after, logId: cursor.logId });
+  const replay = await ctx.client.events.list({ after: cursor.after, logID: cursor.logID });
 
   const counts = replay.events.flatMap((event) =>
     'imp' in event && event.imp.id === imp.id && event.imp.state === 'sleeping'
@@ -735,7 +735,7 @@ test.each([
     const current = await ctx.client.imps.get({ name: imp.name });
     const list = await ctx.client.imps.list();
     const snapshot = await ctx.client.events.snapshot();
-    const replay = await ctx.client.events.list({ after: cursor.after, logId: cursor.logId });
+    const replay = await ctx.client.events.list({ after: cursor.after, logID: cursor.logID });
 
     const views = replay.events.flatMap((event) =>
       event.ev === 'ImpChanged' && event.reason === 'slept' && event.imp.id === imp.id
@@ -749,7 +749,7 @@ test.each([
 
     expect({
       sleepOffsetMs: second.sleptAt.getTime() - first.sleptAt.getTime(),
-      bootChanged: firstBoot.bootId !== secondBoot.bootId,
+      bootChanged: firstBoot.bootID !== secondBoot.bootID,
       wakeCounts: [first.wakeCount, second.wakeCount],
       firstCount: firstView.sessions,
       currentCount: current.sessions,
@@ -868,7 +868,7 @@ test.each([
     .selectAll()
     .executeTakeFirstOrThrow();
 
-  const events = await ctx.client.events.list({ after: cursor.after, logId: cursor.logId });
+  const events = await ctx.client.events.list({ after: cursor.after, logID: cursor.logID });
 
   const changes = events.events.flatMap((event) =>
     event.ev === 'ImpChanged' &&
@@ -880,7 +880,7 @@ test.each([
 
   expect({
     sameSleepTime: second?.sleptAt,
-    knownBoot: lastBoot?.bootId,
+    knownBoot: lastBoot?.bootID,
     wakeCounts: [first.wakeCount, second?.wakeCount],
     first: firstSessions.map((session) => session.name),
     stopped: [stopped.sessions, stoppedSessions],
@@ -890,7 +890,7 @@ test.each([
     changes,
   }).toStrictEqual({
     sameSleepTime: first.sleptAt,
-    knownBoot: boot.bootId,
+    knownBoot: boot.bootID,
     wakeCounts: [0, 0],
     first: ['old'],
     stopped: [0, []],
@@ -929,7 +929,7 @@ test('it leaves a historical count out when the event has only a guest boot ID',
     [imp.id],
   );
 
-  const replay = await ctx.client.events.list({ after: cursor.after, logId: cursor.logId });
+  const replay = await ctx.client.events.list({ after: cursor.after, logID: cursor.logID });
 
   const slept = replay.events.find(
     (event) => event.ev === 'ImpChanged' && event.reason === 'slept',
@@ -977,7 +977,7 @@ test.each([{ label: 'run only' }, { label: 'run and VM' }])(
 
     const view = await ctx.client.imps.get({ name: imp.name });
     const sessions = await ctx.client.sessions.list({ name: imp.name });
-    const replay = await ctx.client.events.list({ after: cursor.after, logId: cursor.logId });
+    const replay = await ctx.client.events.list({ after: cursor.after, logID: cursor.logID });
 
     const slept = replay.events.find(
       (event) => event.ev === 'ImpChanged' && event.reason === 'slept',
@@ -1374,7 +1374,7 @@ test('it lists a session’s generation, and its end as last seen, from an agent
     startedAt: expect.toBeValidDate(),
     continuity: 'offsets',
     executionGeneration: output.executionGeneration,
-    bootId: output.bootId,
+    bootID: output.bootID,
     end: 4096,
     endObservedAt: new Date(ctx.now()),
   });
@@ -1426,7 +1426,7 @@ test('it keeps a session’s generation and when impd saw its end across a sleep
     startedAt: expect.toBeValidDate(),
     continuity: 'offsets',
     executionGeneration: output.executionGeneration,
-    bootId: output.bootId,
+    bootID: output.bootID,
     end: 4096,
     endObservedAt: new Date(Date.UTC(2026, 0, 1) + 60_000),
   });

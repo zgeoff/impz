@@ -14,6 +14,7 @@ import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backu
 import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
 import { createStubResticCommand } from '../../test-utils/imp-ops/create-stub-restic-command';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { runSql } from '../../test-utils/platform/run-sql';
 import { createBackups } from './create-backups';
 
 async function setupTest() {
@@ -248,8 +249,8 @@ test('#run answers with its operation before the backup ends, and the backup is 
     ended: {
       id: answer.operationID ?? '',
       kind: 'backup.run',
-      impId: null,
-      parentId: null,
+      impID: null,
+      parentID: null,
       principal: { iss: expect.toStartWith('host:'), sub: 'token:root' },
       retryKey: null,
       state: 'succeeded',
@@ -263,7 +264,7 @@ test('#run answers with its operation before the backup ends, and the backup is 
         },
       ],
       result: {
-        snapshotId: 'snap2',
+        snapshotID: 'snap2',
         imps: ['dev'],
         skipped: [],
         excluded: [],
@@ -289,7 +290,7 @@ test('#run answers with what it saved when the backup ends within the wait', asy
     operationID: expect.any(String),
     state: 'succeeded',
     result: {
-      snapshotId: 'snap2',
+      snapshotID: 'snap2',
       imps: ['dev'],
       skipped: [],
       excluded: [],
@@ -299,6 +300,33 @@ test('#run answers with what it saved when the backup ends within the wait', asy
     error: null,
   });
 });
+
+// a cancel that comes after the backup's one step leaves its report
+test.each(['succeeded', 'cancelled'])(
+  'it shows the snapshotID of a %s backup that impd stored with a snapshotId',
+  async (state) => {
+    const ctx = await setupTest();
+    const host = await ctx.startBackedUpHost();
+
+    // impd stored this name until v9
+    await runSql(
+      host.db,
+      `UPDATE operations SET state = ?, result = json_set(json_remove(result, '$.snapshotID'), '$.snapshotId', 'snap1') WHERE kind = 'backup.run'`,
+      [state],
+    );
+
+    const [ended] = await host.client.operations.list({ limit: 1 });
+
+    expect(ended?.result).toStrictEqual({
+      snapshotID: 'snap1',
+      imps: ['dev'],
+      skipped: [],
+      excluded: [],
+      dataAddedBytes: 10,
+      durationMs: expect.toBeNumber(),
+    });
+  },
+);
 
 test('#restore answers with its operation before the imp is back, and the imp comes', async () => {
   const ctx = await setupTest();

@@ -69,7 +69,7 @@ function buildBinding(secret: Readonly<Secret>): Props {
       env: [...secret.env],
       oauth: {
         tokenUrl: secret.oauth.tokenUrl,
-        clientId: secret.oauth.clientId,
+        clientId: secret.oauth.clientID,
         tokenFormat: secret.oauth.tokenFormat,
       },
     };
@@ -79,7 +79,7 @@ function buildBinding(secret: Readonly<Secret>): Props {
     return {
       kind: 'github-app',
       githubApp: {
-        clientId: secret.githubApp.clientId,
+        clientId: secret.githubApp.clientID,
         ...(secret.githubApp.permissions !== undefined && {
           permissions: { ...secret.githubApp.permissions },
         }),

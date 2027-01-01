@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { sql } from 'kysely';
-import { readImageByName } from '../../../services/images/storage/create-image';
+import { readImageByName } from '../../../impd/images/create-image';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
 

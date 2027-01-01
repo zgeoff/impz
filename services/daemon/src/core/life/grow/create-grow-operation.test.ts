@@ -332,7 +332,7 @@ test('it keeps partial growth parked through startup until a retry reaches the o
 
   await expect(ctx.resize()).rejects.toMatchObject({
     code: 'PARKED',
-    data: { operationId: operation.id },
+    data: { operationID: operation.id },
   });
 
   const parked = await ctx.read();

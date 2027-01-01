@@ -1,4 +1,4 @@
-import type { ImpQueries } from '../../../platform/db/open-database';
+import type { ImpQueries } from '../../platform/db/open-database';
 import { readImageByName } from './create-image';
 import type { ImageRecord } from './image-record';
 

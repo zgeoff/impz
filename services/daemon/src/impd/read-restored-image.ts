@@ -1,7 +1,7 @@
 import type { ImpDatabase } from '../platform/db/open-database';
-import { readImageByName } from '../services/images/storage/create-image';
-import type { ImageRecord } from '../services/images/storage/image-record';
-import { readImageInUse } from '../services/images/storage/read-image-in-use';
+import { readImageByName } from './images/create-image';
+import type { ImageRecord } from './images/image-record';
+import { readImageInUse } from './images/read-image-in-use';
 
 // The image here that an imp of a backup was made from. An image can have several names, and the imp
 // keeps its own when the image still has it.

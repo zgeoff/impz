@@ -301,7 +301,7 @@ function toSessionOutput(started: Started): SessionOutput | null {
 
   return {
     continuity: 'offsets',
-    bootId: output.bootId,
+    bootID: output.bootId,
     executionGeneration: output.executionGeneration,
     bufferStart: output.bufferStart,
     end: output.end,
@@ -363,7 +363,7 @@ function toApiErrorData(code: string, data: unknown): unknown {
 
   if (code === 'NO_SESSION' && data.bootId !== undefined) {
     return {
-      bootId: data.bootId,
+      bootID: data.bootId,
       coldBoots: [],
       ...(data.previous !== undefined && { previous: toPrevious(data.previous) }),
     };

@@ -919,7 +919,7 @@ test('it names the start after a stop, then the boot before it, to a client whos
 
   invariant(started.output.continuity === 'offsets');
 
-  const anotherBoot: unknown = expect.not.stringContaining(started.output.bootId);
+  const anotherBoot: unknown = expect.not.stringContaining(started.output.bootID);
 
   await ctx.client.imps.stop({ name: 'dev' });
   await ctx.client.imps.start({ name: 'dev' });
@@ -929,8 +929,8 @@ test('it names the start after a stop, then the boot before it, to a client whos
   await expect(attach.started).rejects.toMatchObject({
     code: 'NO_SESSION',
     data: {
-      bootId: anotherBoot,
-      coldBoots: [{ cause: 'start' }, { bootId: started.output.bootId, cause: 'start' }],
+      bootID: anotherBoot,
+      coldBoots: [{ cause: 'start' }, { bootID: started.output.bootID, cause: 'start' }],
     },
   });
 });
@@ -953,7 +953,7 @@ test('it names a restore, then the boot before it, to a client whose session is 
 
   invariant(started.output.continuity === 'offsets');
 
-  const anotherBoot: unknown = expect.not.stringContaining(started.output.bootId);
+  const anotherBoot: unknown = expect.not.stringContaining(started.output.bootID);
 
   await ctx.client.checkpoints.create({ name: 'dev', label: 'before' });
   await ctx.client.checkpoints.restore({ name: 'dev', checkpoint: 'before' });
@@ -963,8 +963,8 @@ test('it names a restore, then the boot before it, to a client whose session is 
   await expect(attach.started).rejects.toMatchObject({
     code: 'NO_SESSION',
     data: {
-      bootId: anotherBoot,
-      coldBoots: [{ cause: 'restore' }, { bootId: started.output.bootId, cause: 'start' }],
+      bootID: anotherBoot,
+      coldBoots: [{ cause: 'restore' }, { bootID: started.output.bootID, cause: 'start' }],
     },
   });
 });
@@ -987,7 +987,7 @@ test('it names a recovery from a crash, then the boot before it, to a client who
 
   invariant(started.output.continuity === 'offsets');
 
-  const anotherBoot: unknown = expect.not.stringContaining(started.output.bootId);
+  const anotherBoot: unknown = expect.not.stringContaining(started.output.bootID);
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -1003,8 +1003,8 @@ test('it names a recovery from a crash, then the boot before it, to a client who
   await expect(attach.started).rejects.toMatchObject({
     code: 'NO_SESSION',
     data: {
-      bootId: anotherBoot,
-      coldBoots: [{ cause: 'recovery' }, { bootId: started.output.bootId, cause: 'start' }],
+      bootID: anotherBoot,
+      coldBoots: [{ cause: 'recovery' }, { bootID: started.output.bootID, cause: 'start' }],
     },
   });
 });
@@ -1033,7 +1033,7 @@ test('it refuses an attach that may not wake a stopped imp, and boots nothing', 
 
   await expect(attach.started).rejects.toMatchObject({
     code: 'INVALID_STATE',
-    data: { state: 'stopped', coldBoots: [{ bootId: started.output.bootId, cause: 'start' }] },
+    data: { state: 'stopped', coldBoots: [{ bootID: started.output.bootID, cause: 'start' }] },
   });
 
   expect(ctx.fake.boots).toHaveLength(1);

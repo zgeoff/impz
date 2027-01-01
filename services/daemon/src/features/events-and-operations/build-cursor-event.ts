@@ -14,7 +14,7 @@ export function buildCursorEvent(ev: 'Reset' | 'Position', position: CursorPosit
     v: EVENT_VERSION,
     at: new Date(position.at),
     seq: position.seq,
-    logId: position.logID,
+    logID: position.logID,
     ev,
   };
 }

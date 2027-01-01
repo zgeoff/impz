@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
+import { createImage } from '../../impd/images/create-image';
 import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
-import { createImage } from '../../services/images/storage/create-image';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { writeTokenRecord } from '../../test-utils/identity/write-token-record';

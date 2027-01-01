@@ -87,7 +87,7 @@ test('it returns the operation of a create while the disk is still being copied'
   });
 
   expect([copying?.state, copying?.diskChangedAtMs]).toStrictEqual(['creating', startedAtMs]);
-  expect(ended).toMatchObject({ impId: operation.impId, state: 'succeeded', error: null });
+  expect(ended).toMatchObject({ impID: operation.impID, state: 'succeeded', error: null });
   expect(after).toStrictEqual([['dev', 'running']]);
 });
 
@@ -107,7 +107,7 @@ test('it makes one imp for creates that share a retry key at once, and for one t
   const imps = await listImps(ctx.db);
 
   expect([second.id, later.id, later.state]).toStrictEqual([first.id, first.id, 'succeeded']);
-  expect(imps.map((imp) => imp.id)).toStrictEqual([first.impId ?? '']);
+  expect(imps.map((imp) => imp.id)).toStrictEqual([first.impID ?? '']);
 });
 
 test('it answers a retry with the first operation after impd restarts', async () => {
@@ -123,7 +123,7 @@ test('it answers a retry with the first operation after impd restarts', async ()
 
   const retried = await ctx.client.imps.startCreate(input);
 
-  expect(retried).toMatchObject({ id: first.id, impId: first.impId, retryKey: 'orchard-1' });
+  expect(retried).toMatchObject({ id: first.id, impID: first.impID, retryKey: 'orchard-1' });
 });
 
 test('it answers a repeated create with the first imp after its image has gone', async () => {
@@ -145,7 +145,7 @@ test('it answers a repeated create with the first imp after its image has gone',
   expect(repeated).toStrictEqual({
     operationID: created.id,
     state: 'succeeded',
-    result: expect.objectContaining({ id: created.impId, name: 'dev' }),
+    result: expect.objectContaining({ id: created.impID, name: 'dev' }),
     error: null,
   });
 });
@@ -163,7 +163,7 @@ test('it refuses a repeated create whose imp was removed, and makes no other imp
 
   await expect(ctx.client.imps.startCreate(input)).rejects.toMatchObject({
     code: 'NOT_FOUND',
-    data: { kind: 'imp', name: created.impId },
+    data: { kind: 'imp', name: created.impID },
   });
 
   const states = await ctx.listStates();
@@ -203,7 +203,7 @@ test('it keeps the retry keys of two callers apart', async () => {
     waitForOperation(ctx.client, theirs.id),
   ]);
 
-  expect(theirs.impId).not.toBe(mine.impId);
+  expect(theirs.impID).not.toBe(mine.impID);
 });
 
 test('it removes the imp and all it claimed when the disk copy fails, and keeps the reason', async () => {
@@ -540,9 +540,9 @@ test.each(['oak', 'dev'] as const)(
       expect(ctx.fake.alive.has(pid)).toBeFalse();
     });
 
-    invariant(oak.impId !== null && created.impId !== null);
+    invariant(oak.impID !== null && created.impID !== null);
 
-    const ids = { oak: oak.impId, dev: created.impId };
+    const ids = { oak: oak.impID, dev: created.impID };
 
     const stray = ctx.fake.spawnOrphan({
       paths: buildTestVmPaths(ctx.dataDir, ids[socket]),
@@ -682,9 +682,9 @@ test('it keeps the sized disk and boot error when the failed boot leaves a VM al
   const result = await ctx.readEnded(created.id);
   const saved = await readImpByName(ctx.db, 'dev');
 
-  invariant(created.impId !== null && typeof saved?.vmId === 'string');
+  invariant(created.impID !== null && typeof saved?.vmId === 'string');
 
-  const disk = await stat(buildImpPaths(ctx.dataDir, created.impId).disk);
+  const disk = await stat(buildImpPaths(ctx.dataDir, created.impID).disk);
 
   expect({
     operation: result.operation.error?.message,
@@ -769,9 +769,9 @@ test('it copies the disk again after a restart cut the first copy', async () => 
 
   expect(ended.state).toBe('succeeded');
 
-  invariant(created.impId !== null);
+  invariant(created.impID !== null);
 
-  const disk = await Bun.file(ctx.storage.resolveImpPaths(created.impId).disk).text();
+  const disk = await Bun.file(ctx.storage.resolveImpPaths(created.impID).disk).text();
 
   expect(copies).toHaveLength(2);
 

@@ -47,7 +47,6 @@ import { seedServiceFiles } from '../features/sign-in/test-utils/seed-service-fi
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import { CORE_MIGRATIONS, runMigrations } from '../platform/db/run-migrations';
 import { ImpdError } from '../platform/errors/impd-error';
-import { createImage } from '../services/images/storage/create-image';
 import { listApiCalls } from '../test-utils/identity/list-api-calls';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
@@ -98,6 +97,7 @@ import { buildImpVmPaths } from '../vm/storage/vm-paths';
 import { createZfsBackend } from '../vm/storage/zfs/zfs-backend';
 import { createImpd } from './create-impd';
 import type { Impd } from './create-impd';
+import { createImage } from './images/create-image';
 import type { ImpdBoundaries } from './impd-deps';
 import { IMPD_STARTUP_STEPS } from './impd-startup-steps';
 import { openHostDatabase } from './open-host-database';
@@ -2036,7 +2036,7 @@ test.each([
       outcomes.push({
         stopAt,
         state: imp?.state ?? 'missing',
-        operation: ended.find((operation) => operation.impId === imp?.id)?.state ?? 'missing',
+        operation: ended.find((operation) => operation.impID === imp?.id)?.state ?? 'missing',
         vms: ctx.fake.alive.size,
         broken: await readBrokenInvariants(ctx, true),
         nics: await readAttachedNics(ctx),

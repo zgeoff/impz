@@ -14,11 +14,11 @@ import { createImageBuilds } from '../../features/image-builds/create-image-buil
 import { createImageBuildDeps } from '../../impd/create-image-build-deps';
 import { createImageService } from '../../impd/create-image-service';
 import type { ImageService, ImageServiceDeps } from '../../impd/create-image-service';
+import { readImageByName } from '../../impd/images/create-image';
+import type { ImageRecord } from '../../impd/images/image-record';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import { createTarStarter } from '../../services/images/rootfs/create-tar-starter';
-import { readImageByName } from '../../services/images/storage/create-image';
-import type { ImageRecord } from '../../services/images/storage/image-record';
 import { buildUploadsDir } from '../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
 import { buildMockPrincipal } from '../identity/build-mock-principal';

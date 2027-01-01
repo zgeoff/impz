@@ -38,7 +38,7 @@ export async function readCopiedGrants(
               secret: entry.secret,
               filter: entry.filter,
               scope: entry.scope,
-              clientId: entry.githubApp.clientId,
+              clientId: entry.githubApp.clientID,
               permissions: entry.githubApp.permissions ?? null,
               repoPins: entry.repoPins,
             },
