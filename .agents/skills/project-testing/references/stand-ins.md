@@ -4,11 +4,11 @@ A stand-in replaces, in tests, a boundary that impd, its clients or its scripts 
 runner, a guest agent or a CLI that impd spawns. Give a new stand-in a test of its own beside it.
 Before you write one, search for an existing one. A stand-in kept in a file of its own has a name
 that starts with `build-stub-`, `start-stub-`, `create-stub-` or `make-stub-`, and ends with what it
-replaces. MSW handler sets, temporary directories and the clock have no such file, as
-[Kinds of stand-in](#kinds-of-stand-in) says. To find a stand-in file:
+replaces. The guest agent stand-in, MSW handler sets, temporary directories and the clock have no
+such file, as [Kinds of stand-in](#kinds-of-stand-in) says. To find a stand-in file:
 
 ```bash
-find packages scripts -name node_modules -prune -o -name '*-stub-*.ts' ! -name '*.test.ts' -print | grep -i <boundary>
+find adapters apps libs services testing scripts -name node_modules -prune -o -name '*-stub-*.ts' ! -name '*.test.ts' -print | grep -i <boundary>
 ```
 
 Read a stand-in's test to learn what it models and which calls it throws on.
