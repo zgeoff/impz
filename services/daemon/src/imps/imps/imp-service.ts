@@ -71,8 +71,6 @@ interface MoveTurn {
   readonly removal?: 'internal';
 }
 
-export type RunCreate = ImpCreates['runCreate'];
-
 interface ImpCheckpointHooks {
   readonly destroyImpId: ImpCommands['destroyImpId'];
   readonly withImp: <T>(

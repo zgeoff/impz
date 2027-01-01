@@ -4,6 +4,7 @@ export { startStubImpdRelease } from './surface/start-stub-impd-release';
 export { generateEd25519Key } from '../platform/ssh/generate-ed25519-key';
 export { createStubDockerCli } from './imps/create-stub-docker-cli';
 export type { StubDockerCliOptions, StubDockerImage } from './imps/create-stub-docker-cli';
+export { createHeldMove } from './imp-ops/create-held-move';
 export { createMoveHosts, createUbuntuImage } from './imp-ops/create-move-hosts';
 export type { MoveHostsOptions } from './imp-ops/create-move-hosts';
 export { buildMockTokenSshKeyRecord } from './identity/build-mock-token-ssh-key-record';

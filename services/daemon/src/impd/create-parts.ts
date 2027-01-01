@@ -104,7 +104,6 @@ import type { GuestServiceCore } from './wire-guest-service-deps';
 import { wireHttpsDeps } from './wire-https-deps';
 import { wireWatchdogDeps } from './wire-watchdog-deps';
 
-export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
 export type { HostSelf } from '../features/moves/trust/types';
 export type { SessionsDeps } from '../features/sessions/types';
@@ -398,7 +397,11 @@ export function createParts(
     ...['images', 'dashboard', 'mcp', 'secrets-and-grants', 'credential-broker', 'forks'].map(
       (name) => ({ name }),
     ),
-    { name: 'checkpoints', hooks: createCheckpointRemoval(core) },
+    {
+      name: 'checkpoints',
+      hooks: createCheckpointRemoval(core),
+      readMoveOmission: checkpointPins.readMoveOmission,
+    },
     { name: 'network-policy' },
     { name: 'image-builds', beforeImps: () => emptyUploadFolder(core.uploadFolder) },
     { name: 'sign-in', beforeImps: endedSessions.load },

@@ -13,6 +13,11 @@ export interface ResetBaselineOptions {
 export async function resetBaseline(options: Readonly<ResetBaselineOptions>): Promise<void> {
   const client = options.client;
 
+  // impd refuses to remove an imp that a move holds, so the move ends first
+  await removeOpenMoves(client, (name) =>
+    options.prefixes.some((prefix) => name.startsWith(prefix)),
+  );
+
   const [imps, networks, secrets, oauthClients, tokens, images] = await Promise.all([
     client.imps.list(),
     client.networks.list(),
@@ -26,12 +31,6 @@ export async function resetBaseline(options: Readonly<ResetBaselineOptions>): Pr
     rows
       .map((row) => row.name)
       .filter((name) => options.prefixes.some((prefix) => name.startsWith(prefix)));
-
-  // impd refuses to remove an imp that a failed move left marked, so the move
-  // ends first.
-  for (const name of listOwned(imps.filter((imp) => imp.move !== undefined))) {
-    await client.moves.abort({ name });
-  }
 
   // Imps go first, since each holds its checkpoints, leases, networks, grants
   // and image.
@@ -82,9 +81,19 @@ export async function removeImpIfPresent(client: ImpClient, name: string): Promi
 
     // A move runs on in impd after `impz move` stops, and impd refuses to remove an
     // imp a move holds, so the abort ends the move first.
-    await client.moves.abort({ name });
-
+    await removeOpenMoves(client, (moving) => moving === name);
     await removeImpUnlessGone(client, name);
+  }
+}
+
+async function removeOpenMoves(
+  client: ImpClient,
+  isOwned: (name: string) => boolean,
+): Promise<void> {
+  const moves = await client.moves.list();
+
+  for (const move of moves.filter((open) => isOwned(open.imp.name))) {
+    await client.moves.abort({ ticket: move.ticket });
   }
 }
 

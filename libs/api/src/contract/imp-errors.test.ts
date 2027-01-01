@@ -412,6 +412,7 @@ test('#MOVING carries its message and a data schema', () => {
   const error: unknown = IMP_ERRORS.MOVING;
 
   expect(error).toStrictEqual({
+    status: 409,
     message: 'The imp is moving between hosts',
     data: expect.any(z.ZodType),
   });
@@ -458,7 +459,6 @@ test('#LEGACY_ERRORS preserves the original error codes in order', () => {
     'DISK_FULL',
     'CHECKPOINT_BUDGET_EXCEEDED',
     'AGENT_OUTDATED',
-    'MOVING',
     'PARKED',
     'MINT_FAILED',
   ]);

@@ -88,7 +88,7 @@ test("#withImpId runs the move's own call on a moving imp", async () => {
   await updateImpMove(ctx.db, imp.id, 'sending');
 
   const seen = await ctx.turns.withImpId(imp.id, (locked) => Promise.resolve(locked?.moveState), {
-    token: buildClaimToken('moves', 'starting/seed'),
+    token: buildClaimToken('moves', 'leaving/seed'),
   });
 
   expect(seen).toBe('sending');

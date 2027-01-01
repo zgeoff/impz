@@ -1,7 +1,8 @@
 import { faker } from '@faker-js/faker';
-import type { ImpKind, MoveState } from '@impz/api';
+import type { ImpKind } from '@impz/api';
 import { buildSeedClaimColumns } from '@impz/testing/stand-in/build-seed-claim';
 import type { NewImp } from '../../platform/db/list-imps';
+import type { MoveState } from '../../platform/db/to-move-claim';
 
 export type ImpSeed = Partial<NewImp> & {
   readonly kind?: ImpKind;

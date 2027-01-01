@@ -37,7 +37,6 @@ import type { HostIdentity } from '../vm/sleep/vm-identity';
 import type { SystemFiles } from '../vm/storage/setup-system-files';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import type { ImageServiceDeps } from './create-image-service';
-import type { ImpdMoveBoundaries } from './create-impd-moves';
 import type { SecretsAndGrantsDeps } from './create-parts';
 import type { ImpdStartupStep } from './impd-startup-steps';
 import type { ImpdShutdown } from './types';
@@ -65,6 +64,20 @@ export type ImpBoundaries = Partial<
   > &
     Pick<LogStore, 'createLog'>
 >;
+
+interface MoveBoundaries {
+  // answers a call of this host in place of the network
+  readonly fetch?: (request: Request) => Promise<Response>;
+
+  // starts the deadline of a call, which is a real timer unless a test fires it
+  readonly startTimer?: StartTimer;
+
+  // How long a retry really waits for the delay it names, which is the delay itself unless a test
+  // shortens it. A deadline reads the clock, never this wait.
+  readonly pickWaitMs?: (delayMs: number) => number;
+  readonly readTapMac?: (tap: string) => string | null;
+  readonly readNetnsTapMac?: (netns: string, tap: string) => Promise<string | null>;
+}
 
 export interface ImpdDeps {
   readonly db: ImpDatabase;
@@ -116,7 +129,7 @@ export interface ImpdDeps {
   readonly testRegistry?: Partial<TestRegistryBoundaries>;
   readonly imps?: ImpBoundaries;
   readonly images?: Pick<ImageServiceDeps, 'builderImagePullMs' | 'seedRef'>;
-  readonly moves?: ImpdMoveBoundaries;
+  readonly moves?: MoveBoundaries;
   readonly agent?: Partial<ExecBackend & Pick<ImpService, 'openBuilderExec'>>;
   readonly freezer?: {
     readonly freeze: (dial: AgentDial, timeoutMs: number) => Promise<void>;

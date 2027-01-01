@@ -591,7 +591,6 @@ test('it merges two owners in one group and preserves refinements across nested 
   const errors = z
     .object({
       imps: z.object({ stop: ProcedureSchema, sleep: ProcedureSchema, get: ProcedureSchema }),
-      moves: z.object({ send: ProcedureSchema }),
     })
     .parse(client.impContract);
 
@@ -599,7 +598,6 @@ test('it merges two owners in one group and preserves refinements across nested 
 
   expect(errors).toStrictEqual({
     imps: { stop: stopErrors, sleep: stopErrors, get: {} },
-    moves: { send: stopErrors },
   });
 
   expect(client.impContract).toHaveProperty('imps.get');

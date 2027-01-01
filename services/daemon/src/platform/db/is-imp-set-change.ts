@@ -15,5 +15,6 @@ export function isImpSetChange(event: Readonly<ImpLogEntry>): boolean {
       { ev: P.union('CheckpointAdded', 'CheckpointRemoved', 'GovernorDecision', 'AgentExec') },
       () => false,
     )
+    .with({ ev: P.union('MoveStarted', 'MoveAborted') }, () => false)
     .exhaustive();
 }

@@ -1,0 +1,353 @@
+import { open } from 'node:fs/promises';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection, pick, toSettledResult } from '@zgeoff/std';
+import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
+import * as z from 'zod';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import { runSql } from '../platform/run-sql';
+import { runWithStack } from '../platform/run-with-stack';
+import { listGrants } from '../secrets/list-grants';
+import { runArtifactRetention } from '../vm/run-artifact-retention';
+import { createKillableHost } from './create-killable-host';
+import type { Deaths } from './create-killable-host';
+import { createMoveHosts, createUbuntuImage } from './create-move-hosts';
+import type { MoveHosts, PeerHook } from './create-move-hosts';
+import { NOTHING_LEFT, readMoveLeftovers } from './read-move-leftovers';
+
+type Side = 'source' | 'target';
+
+export interface MoveTrialInput extends Deaths {
+  // the host that dies
+  readonly victim: Side;
+
+  // How the imp is when the move begins. A running one is moved with `stop`.
+  readonly state: 'stopped' | 'sleeping' | 'running';
+
+  // the host whose operator gives the move up while the target brings the imp over
+  readonly givenUpAt?: Side;
+
+  // runs on the two databases between the first death and the restart, to prove that a trial can
+  // fail
+  readonly breakRecords?: (databases: Readonly<Record<Side, ImpDatabase>>) => Promise<void>;
+
+  // how long the tickets may take to end, which a trial that is broken on purpose cuts short
+  readonly settleMs?: number;
+}
+
+export interface MoveTrial {
+  // the point of each death, and null when the move ended first
+  readonly deaths: readonly [string | null, string | null];
+
+  // how many points the impd that started after the first death passed
+  readonly pointsAfterDeath: number;
+
+  // the host that has the imp
+  readonly endedAt: Side;
+
+  // each way that the hosts didn't match one whole, usable imp
+  readonly wrong: readonly string[];
+}
+
+const OpenIDsSchema = z.tuple([z.object({ id: z.string() })]);
+
+// Moves an imp between two real impds, kills one of them at one point or at two, and starts it
+// again each time. Once both tickets have ended, it uses the imp as a client does.
+export function runMoveTrial(input: Readonly<MoveTrialInput>): Promise<MoveTrial> {
+  return runWithStack(async (stack) => {
+    const victim = createKillableHost(stack, input);
+    const retries = { waitMs: 2 };
+    const givers: { giveUp: (() => Promise<void>) | null } = { giveUp: null };
+    const own = { boundaries: { moves: { pickWaitMs: () => retries.waitMs } } };
+
+    const killable = {
+      ...victim.options,
+      boundaries: { ...own.boundaries, ...victim.options.boundaries },
+    };
+
+    const isSource = input.victim === 'source';
+    const sendCall: PeerHook = (request, forward) => victim.sendCall(() => forward(request));
+    const answerCall: PeerHook = (request, forward) => victim.answerCall(() => forward(request));
+
+    const hosts = await createMoveHosts(stack, {
+      isShared: true,
+      isGrantsKept: true,
+      source: isSource ? killable : own,
+      target: isSource ? own : killable,
+      hook: isSource ? sendCall : answerCall,
+      targetHook: async (request, forward) => {
+        if (new URL(request.url).pathname === '/move/set/index') {
+          await givers.giveUp?.();
+        }
+
+        return isSource ? answerCall(request, forward) : sendCall(request, forward);
+      },
+    });
+
+    const imp = await seedMovingImp(hosts, input.state);
+
+    if (input.givenUpAt !== undefined) {
+      const giver = hosts[input.givenUpAt];
+
+      givers.giveUp = async () => {
+        givers.giveUp = null;
+
+        // from the records, because a dead host never answers a client
+        const rows = await runSql(hosts.target.db, 'SELECT id FROM receive_tickets');
+
+        const [received] = OpenIDsSchema.parse(rows);
+        const aborting = giver.client.moves.abort({ ticket: received.id });
+
+        // a giver that dies in the middle never answers
+        ignoreRejection(aborting, 'an abort fails when the move ended first');
+      };
+    }
+
+    const waitForEnd = async (): Promise<readonly string[]> => {
+      const ended = await toSettledResult(waitForNoOpenTicket(hosts, input.settleMs));
+
+      return ended.status === 'rejected'
+        ? [
+            String(ended.reason),
+            ...hosts.source.logs.slice(-4).map((line) => `source: ${line}`),
+            ...hosts.target.logs.slice(-4).map((line) => `target: ${line}`),
+          ]
+        : [];
+    };
+
+    const seen: string[] = [];
+
+    const late = await victim.runLives({
+      host: hosts[input.victim],
+      begin: async () => {
+        const sent = await toSettledResult(hosts.runMove('dev', input.state === 'running'));
+
+        const isRefused = sent.status === 'rejected' && input.givenUpAt === undefined;
+
+        const waited = await waitForEnd();
+
+        return isRefused ? [`the move was refused: ${String(sent.reason)}`, ...waited] : waited;
+      },
+      goOn: waitForEnd,
+      onDeath: async (count) => {
+        seen.push(...(await readClash(hosts, `at death ${String(count)}`)));
+
+        if (count === 1) {
+          await input.breakRecords?.({ source: hosts.source.db, target: hosts.target.db });
+        }
+      },
+    });
+
+    const died = victim.readDeaths();
+
+    const endedAt = await readEndingHost(hosts);
+
+    const state = input.state === 'sleeping' ? 'sleeping' : 'stopped';
+
+    // an imp whose move ended before it began is as its owner left it
+    const states = endedAt === 'source' ? [input.state, state] : [state];
+    const wrong = [...seen, ...late, ...(await readEnd(hosts, endedAt, { imp, states }))];
+
+    if (endedAt === 'source' && input.givenUpAt === undefined && died.deaths[0] === null) {
+      wrong.push('the imp never left the source');
+    }
+
+    // the dead ones try no more
+    retries.waitMs = 2 ** 31 - 1;
+
+    victim.unwind();
+
+    return { ...died, endedAt, wrong };
+  });
+}
+
+// An imp with two checkpoints, a grant and settings of its own, whose disk says what it holds
+async function seedMovingImp(hosts: MoveHosts, state: MoveTrialInput['state']): Promise<string> {
+  const source = hosts.source;
+
+  for (const host of [source, hosts.target]) {
+    await host.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_fixture' });
+  }
+
+  await createUbuntuImage(source);
+
+  const imp = await createReadyImp(source.client, {
+    name: 'dev',
+    image: 'ubuntu',
+    labels: { tier: 'green' },
+    vcpus: 3,
+  });
+
+  await source.client.imps.stop({ name: 'dev' });
+  await source.client.grants.add({ name: 'dev', secret: 'gh' });
+
+  const disk = source.storage.resolveImpPaths(imp.id).disk;
+
+  await writeLetter(disk, 'A');
+
+  await source.client.checkpoints.create({ name: 'dev', label: 'v1' });
+
+  await writeLetter(disk, 'B');
+
+  await source.client.checkpoints.create({ name: 'dev', label: 'v2' });
+
+  await writeLetter(disk, 'C');
+
+  if (state !== 'stopped') {
+    await source.client.imps.start({ name: 'dev' });
+  }
+
+  if (state === 'sleeping') {
+    await source.client.imps.sleep({ name: 'dev' });
+  }
+
+  return imp.id;
+}
+
+async function writeLetter(disk: string, letter: string): Promise<void> {
+  const file = await open(disk, 'r+');
+
+  try {
+    await file.write(letter, 0);
+  } finally {
+    await file.close();
+  }
+}
+
+async function waitForNoOpenTicket(hosts: MoveHosts, timeoutMs = 4000): Promise<void> {
+  await waitFor(
+    async () => {
+      const working = await readWorkingTickets(hosts);
+
+      invariant(working.length === 0, `the tickets still are ${JSON.stringify(working)}`);
+    },
+    { timeoutMs },
+  );
+}
+
+const OpenTicketsSchema = z.array(z.object({ side: z.string(), phase: z.string() }));
+
+// Reads each ticket that its host still works on, with the ones that a client already takes for
+// ended
+async function readWorkingTickets(hosts: MoveHosts): Promise<z.infer<typeof OpenTicketsSchema>> {
+  const sending = await runSql(
+    hosts.source.db,
+    `SELECT 'source' AS side, phase FROM send_tickets WHERE phase NOT IN ('removed', 'aborted')`,
+  );
+
+  const receiving = await runSql(
+    hosts.target.db,
+    `SELECT 'target' AS side, phase FROM receive_tickets WHERE phase NOT IN ('done', 'dropped')`,
+  );
+
+  return OpenTicketsSchema.parse([...sending, ...receiving]);
+}
+
+// Reads the records at a death. Two hosts may never both have a usable imp, and when neither has
+// one, a ticket must still bring it.
+async function readClash(hosts: MoveHosts, when: string): Promise<string[]> {
+  const isAtSource = await readUsable(hosts.source);
+  const isAtTarget = await readUsable(hosts.target);
+
+  if (isAtSource && isAtTarget) {
+    return [`${when}, both hosts have a usable imp`];
+  }
+
+  const working = await readWorkingTickets(hosts);
+
+  return isAtSource || isAtTarget || working.length > 0
+    ? []
+    : [`${when}, no host has the imp, and no ticket brings it`];
+}
+
+async function readUsable(host: TestImpd): Promise<boolean> {
+  const rows = await runSql(
+    host.db,
+    `SELECT id FROM imps WHERE state IN ('running', 'stopped', 'sleeping') AND claim_key IS NULL`,
+  );
+
+  return rows.length > 0;
+}
+
+async function readEndingHost(hosts: MoveHosts): Promise<Side> {
+  const rows = await runSql(hosts.source.db, `SELECT id FROM send_tickets WHERE phase = 'removed'`);
+
+  return rows.length > 0 ? 'target' : 'source';
+}
+
+interface Wanted {
+  readonly imp: string;
+  readonly states: readonly string[];
+}
+
+// Uses the imp as a client of the host that has it does
+async function readEnd(hosts: MoveHosts, endedAt: Side, wanted: Wanted): Promise<string[]> {
+  const host = hosts[endedAt];
+  const other = hosts[endedAt === 'source' ? 'target' : 'source'];
+
+  const found = await toSettledResult(host.client.imps.get({ name: 'dev' }));
+
+  if (found.status === 'rejected') {
+    return [`the ${endedAt} lost the imp: ${String(found.reason)}`];
+  }
+
+  const imp = found.value;
+  const disk = host.storage.resolveImpPaths(imp.id).disk;
+  const readLetter = () => Bun.file(disk).slice(0, 1).text();
+
+  const letter = await readLetter();
+  const checkpoints = await host.client.checkpoints.list({ name: 'dev' });
+  const grants = await listGrants(host, 'dev');
+  const others = await other.client.imps.list();
+
+  // what nothing holds goes as it does on a host, and must take its files with it
+  await runArtifactRetention(host);
+  await runArtifactRetention(other);
+
+  const left = await readMoveLeftovers(host);
+  const leftAtOther = await readMoveLeftovers(other);
+
+  const loads = host.fake.loads.length;
+
+  const started = await toSettledResult(host.client.imps.start({ name: 'dev' }));
+
+  if (started.status === 'rejected') {
+    return [`the ${endedAt} does not start the imp: ${String(started.reason)}`];
+  }
+
+  const isWokenFromMemory = host.fake.loads.length > loads;
+
+  await host.client.imps.stop({ name: 'dev', force: true });
+  await host.client.checkpoints.restore({ name: 'dev', checkpoint: 'v1' });
+
+  const end = {
+    imp: pick(imp, ['id', 'labels', 'vcpus']),
+    hasState: wanted.states.includes(imp.state),
+    grants: grants.map((grant) => grant.secret),
+    checkpoints: checkpoints.map((checkpoint) => String(checkpoint.label)).toSorted(),
+    letter,
+    isWokenFromMemory,
+    restored: await readLetter(),
+    others: others.length,
+    left,
+    leftAtOther,
+  };
+
+  const whole = {
+    imp: { id: wanted.imp, labels: { tier: 'green' }, vcpus: 3 },
+    hasState: true,
+    grants: ['gh'],
+    checkpoints: ['v1', 'v2'],
+    letter: 'C',
+    isWokenFromMemory: imp.state === 'sleeping',
+    restored: 'A',
+    others: 0,
+    left: NOTHING_LEFT,
+    leftAtOther: NOTHING_LEFT,
+  };
+
+  return Bun.deepEquals(end, whole)
+    ? []
+    : [`the ${endedAt} has the imp ${imp.state}, with ${JSON.stringify(end)}`];
+}

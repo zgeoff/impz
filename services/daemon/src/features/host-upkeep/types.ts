@@ -11,7 +11,6 @@ interface HostSettings {
   readonly guestArch: SystemInfo['guestArch'];
   readonly tailscaleEnabled: boolean;
   readonly ksm: object | null;
-  readonly moves: { readonly sets: boolean };
 }
 
 export interface BootStatus {

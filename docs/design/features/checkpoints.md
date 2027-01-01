@@ -291,7 +291,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] `it warns of a checkpoint whose files are gone, and refuses to restore it` in
       `features/checkpoints/create-checkpoints.test.ts`
 - [x] `it brings more checkpoints than the budget allows along in a move` in
-      `imp-ops/moves/create-set-move-receive.test.ts`
+      `features/moves/create-move-calls.test.ts`
 - [x] A caller drops only its own pin:
       `it drops only the pin of its caller when the caller is limited to some imps` in
       `features/checkpoints/create-checkpoints.test.ts`

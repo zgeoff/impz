@@ -1,5 +1,6 @@
 import { toTagged } from '@zgeoff/std';
 import type { Files, Holder } from '../../core/files/types';
+import type { MoveOmission } from '../../core/life/stop/types';
 import type { Refused } from '../../core/tables/refused';
 import type { OpenTables } from '../../core/tables/tables';
 import type { FilesID, ImpID, Trx } from '../../core/tables/types';
@@ -23,6 +24,17 @@ export function createCheckpointPins(deps: CheckpointPinsDeps) {
       const rows = await tables.select().from('checkpoint_pins').list();
 
       return new Set(rows.map((row) => row.filesID));
+    },
+
+    // A pin names a caller of this host, so a move leaves it behind.
+    readMoveOmission: async (id: string): Promise<MoveOmission | null> => {
+      const rows = await tables
+        .select()
+        .from('checkpoint_pins')
+        .where('impID', '=', toTagged<ImpID>(id))
+        .list();
+
+      return rows.length === 0 ? null : { count: rows.length, what: 'checkpoint pin(s)' };
     },
 
     writePin: async (

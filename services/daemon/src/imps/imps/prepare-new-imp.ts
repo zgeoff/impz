@@ -64,10 +64,6 @@ export interface CreateImpInput {
   readonly isBackedUp?: boolean | undefined;
 
   readonly id?: string;
-  readonly slot?: number;
-
-  // the reservation that keeps the named slot for this imp; any other one on it refuses the create
-  readonly slotReservationId?: string;
   readonly isDiskGrowPending?: boolean;
 
   readonly priorityName?: string;
@@ -152,18 +148,6 @@ export async function prepareNewImp(
 
     return imp;
   };
-
-  // A release that a silent part left unfinished holds the slot. Finish it here, so each part lets
-  // the slot go before the create reuses it. A failure refuses the create.
-  if (input.slot !== undefined) {
-    const retiring = await context.guestNetwork.listRetiringLeases();
-
-    const unfinished = retiring.find((lease) => lease.slot === input.slot);
-
-    if (unfinished !== undefined) {
-      await context.guestNetwork.releaseSlot(unfinished);
-    }
-  }
 
   await (input.isRoomHeld === true ? undefined : context.diskBudget.requireRoom(0));
 

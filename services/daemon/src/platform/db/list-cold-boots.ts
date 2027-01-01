@@ -2,7 +2,7 @@ import type { ColdBoot, ColdBootCause } from '@impz/api';
 import type { Transaction } from 'kysely';
 import type { DB } from './db';
 import { captureImpBefore, commitImpWrites } from './observe-imp-writes';
-import type { ImpDatabase } from './open-database';
+import type { ImpDatabase, ImpQueries } from './open-database';
 
 const KEPT_BOOTS = 4;
 
@@ -52,21 +52,6 @@ export async function writeUnknownBootRow(
   await writeBootRow(trx, impId, { bootId, cause: 'unknown', at });
 }
 
-export async function writeMovedBoots(
-  db: ImpDatabase,
-  impId: string,
-  boots: readonly Readonly<ColdBoot>[],
-  now: number,
-): Promise<void> {
-  await commitImpWrites(db, async (trx) => {
-    for (const boot of boots.toReversed()) {
-      const at = Math.min(Date.parse(boot.at), now);
-
-      await writeBootRow(trx, impId, { ...boot, at: new Date(at) });
-    }
-  });
-}
-
 /* @internal */
 export async function writeNextBootCause(
   db: ImpDatabase,
@@ -90,7 +75,7 @@ export async function readNextBootCause(
   return row?.next_boot_cause ?? null;
 }
 
-export async function listColdBoots(db: ImpDatabase, impId: string): Promise<ColdBoot[]> {
+export async function listColdBoots(db: ImpQueries, impId: string): Promise<ColdBoot[]> {
   const rows = await db
     .selectFrom('imp_cold_boots')
     .selectAll()

@@ -106,43 +106,6 @@ test.each(['clean', 'sleep', null])(
   },
 );
 
-test('#dropCopied takes back every checkpoint of the imp, and none of another', async () => {
-  const ctx = await setupTest();
-
-  const first = await seedAdoptedCheckpoint(
-    ctx.db,
-    buildMockNewCheckpoint({ id: 'cp-1', impId: ctx.imp.id, label: 'one' }),
-  );
-
-  const second = await seedAdoptedCheckpoint(
-    ctx.db,
-    buildMockNewCheckpoint({ id: 'cp-2', impId: ctx.imp.id, label: null }),
-  );
-
-  const other = await seedAdoptedCheckpoint(
-    ctx.db,
-    buildMockNewCheckpoint({ id: 'cp-3', impId: 'ash' }),
-  );
-
-  const head = await ctx.db.log.readHead();
-
-  await withImpTransaction(ctx.db, (trx, atMs) =>
-    checkpointCopies.dropCopied(trx, ctx.imp.id, atMs),
-  );
-
-  const logged = await readLoggedEvents(ctx.db, head);
-
-  const removed = logged.flatMap((event) =>
-    event.ev === 'CheckpointRemoved' ? [event.checkpoint] : [],
-  );
-
-  expect({
-    listed: await listCheckpoints(ctx.db, ctx.imp.id),
-    others: await listCheckpoints(ctx.db, 'ash'),
-    removed,
-  }).toStrictEqual({ listed: [], others: [other], removed: [second, first] });
-});
-
 test('#writeCopied refuses a label that another checkpoint of the imp has', async () => {
   const ctx = await setupTest();
 

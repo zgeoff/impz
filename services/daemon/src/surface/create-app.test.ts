@@ -22,14 +22,11 @@ import { claimFreePorts } from '@zgeoff/testing/process';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import packageJson from '../../package.json' with { type: 'json' };
-import { MOVE_TICKET_PREFIX, buildTicketHeader } from '../features/moves/peers/build-ticket-header';
 import { readPeerResponse } from '../features/moves/peers/read-peer-response';
 import { signPeerRequest } from '../features/moves/peers/sign-peer-request';
 import type { ImpService } from '../imps/imps/imp-service';
 import { readImpByName } from '../platform/db/list-imps';
-import { listMoveTickets } from '../platform/db/read-move-ticket';
 import { ImpdError } from '../platform/errors/impd-error';
-import { mintOpaqueToken } from '../platform/secrets/mint-opaque-token';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
 import { createImage } from '../services/images/storage/create-image';
 import {
@@ -280,36 +277,30 @@ test('it serves system.info from config and the database', async () => {
       secretIdentity: false,
       tokenGrants: true,
       hostTrust: true,
-      moveSets: true,
     },
+    moves: { issuer: expect.stringMatching(/^host:/u), thumbprint: expect.any(String) },
     ksm: null,
   });
 });
 
-test('it hands the open call to the move handler', async () => {
-  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
-  const response = await fetch(`${ctx.url}/move/open`, { method: 'POST' });
-
-  expect({ status: response.status, body: await response.json() }).toStrictEqual({
-    status: 403,
-    body: expect.objectContaining({ error: 'moves come only over the tailnet' }),
-  });
-});
-
-test.each(['accept', 'abort', 'ask', 'done'])(
-  'it hands the send call %s to the move handler',
+test.each(['check', 'open', 'accept', 'done', 'drop'])(
+  'it refuses the move call %s from outside the tailnet',
   async (call) => {
     const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
-    const response = await fetch(`${ctx.url}/move/send/${call}`, { method: 'POST' });
+    const response = await fetch(`${ctx.url}/move/${call}`, { method: 'POST' });
 
     expect({ status: response.status, body: await response.json() }).toStrictEqual({
       status: 403,
-      body: expect.objectContaining({ error: 'moves come only over the tailnet' }),
+      body: {
+        kind: 'refused',
+        code: 'FORBIDDEN',
+        message: 'moves come only over the tailnet',
+      },
     });
   },
 );
 
-test('it mints a set ticket for an open call that a trusted host signs from an allowed address, and signs the answer', async () => {
+test('it answers a check that a trusted host signs from an allowed address, and signs the answer', async () => {
   const listener = claimPeerListener();
 
   const ctx = await setupTest({
@@ -320,26 +311,25 @@ test('it mints a set ticket for an open call that a trusted host signs from an a
 
   const sender = await createStubPeerHost();
 
-  await ctx.client.hosts.trust({ name: 'sender', key: sender.key });
+  await ctx.client.hosts.trust({
+    name: 'sender',
+    key: sender.key,
+    url: 'http://100.64.0.2:7070',
+  });
 
-  const sent = await ctx.sendSigned(listener, sender, '/move/open', {
-    body: { name: 'web', project: null, bytes: 4096, diskBytes: 8192, formats: ['disk'] },
+  const sent = await ctx.sendSigned(listener, sender, '/move/check', {
+    body: { wanted: { name: 'web', project: null, servicePorts: {} }, bytes: 4096 },
   });
 
   const answer = await ctx.readSignedAnswer(sent);
 
   expect({ status: answer.status, body: await answer.json() }).toStrictEqual({
     status: 200,
-    body: {
-      ticket: expect.any(String),
-      firstReadByMs: ctx.now() + 30 * 60 * 1000,
-      needsSystemDrive: false,
-      format: 'disk',
-    },
+    body: { facts: expect.objectContaining({ arch: ctx.config.guestArch }) },
   });
 });
 
-test('it refuses with a signed answer an open call that a trusted host signs while the setting is off', async () => {
+test('it refuses with a signed answer a check that a trusted host signs while the setting is off', async () => {
   const listener = claimPeerListener();
 
   const ctx = await setupTest({
@@ -350,28 +340,25 @@ test('it refuses with a signed answer an open call that a trusted host signs whi
 
   const sender = await createStubPeerHost();
 
-  await ctx.client.hosts.trust({ name: 'sender', key: sender.key });
+  await ctx.client.hosts.trust({
+    name: 'sender',
+    key: sender.key,
+    url: 'http://100.64.0.2:7070',
+  });
 
-  const sent = await ctx.sendSigned(listener, sender, '/move/open', {
-    body: { name: 'web', project: null, bytes: 4096, diskBytes: 8192, formats: ['disk'] },
+  const sent = await ctx.sendSigned(listener, sender, '/move/check', {
+    body: { wanted: { name: 'web', project: null, servicePorts: {} }, bytes: 4096 },
   });
 
   const answer = await ctx.readSignedAnswer(sent);
-  const tickets = await listMoveTickets(ctx.db);
 
-  expect({ status: answer.status, body: await answer.json(), tickets }).toStrictEqual({
+  expect({ status: answer.status, body: await answer.json() }).toMatchObject({
     status: 412,
-    body: {
-      defined: false,
-      code: 'PRECONDITION_FAILED',
-      message: 'this host does not take moves over sets',
-      error: 'this host does not take moves over sets',
-    },
-    tickets: [],
+    body: { kind: 'refused', code: 'PRECONDITION_FAILED' },
   });
 });
 
-test('it refuses an open call that a host it does not trust signs from an allowed address', async () => {
+test('it refuses a check that a host it does not trust signs from an allowed address', async () => {
   const listener = claimPeerListener();
 
   const ctx = await setupTest({
@@ -382,29 +369,21 @@ test('it refuses an open call that a host it does not trust signs from an allowe
 
   const stranger = await createStubPeerHost();
 
-  const sent = await ctx.sendSigned(listener, stranger, '/move/open', {
-    body: { name: 'web', project: null, bytes: 4096, diskBytes: 8192, formats: ['disk'] },
+  const sent = await ctx.sendSigned(listener, stranger, '/move/check', {
+    body: { wanted: { name: 'web', project: null, servicePorts: {} }, bytes: 4096 },
   });
 
-  const tickets = await listMoveTickets(ctx.db);
-
-  expect({
-    status: sent.response.status,
-    body: await sent.response.json(),
-    tickets,
-  }).toStrictEqual({
+  expect({ status: sent.response.status, body: await sent.response.json() }).toStrictEqual({
     status: 401,
     body: {
-      defined: false,
+      kind: 'refused',
       code: 'UNAUTHORIZED',
       message: 'no trusted key signed this request',
-      error: 'no trusted key signed this request',
     },
-    tickets: [],
   });
 });
 
-test('it refuses with a signed answer a second copy of an open call it answered', async () => {
+test('it refuses with a signed answer a second copy of a check it answered', async () => {
   const listener = claimPeerListener();
 
   const ctx = await setupTest({
@@ -415,131 +394,46 @@ test('it refuses with a signed answer a second copy of an open call it answered'
 
   const sender = await createStubPeerHost();
 
-  await ctx.client.hosts.trust({ name: 'sender', key: sender.key });
+  await ctx.client.hosts.trust({
+    name: 'sender',
+    key: sender.key,
+    url: 'http://100.64.0.2:7070',
+  });
 
-  const sent = await ctx.sendSigned(listener, sender, '/move/open', {
-    body: { name: 'web', project: null, bytes: 4096, diskBytes: 8192, formats: ['disk'] },
+  const sent = await ctx.sendSigned(listener, sender, '/move/check', {
+    body: { wanted: { name: 'web', project: null, servicePorts: {} }, bytes: 4096 },
   });
 
   const replayed = await listener.send(sent.request);
   const answer = await ctx.readSignedAnswer({ request: sent.request, response: replayed });
-  const tickets = await listMoveTickets(ctx.db);
 
-  expect({
-    first: sent.response.status,
-    status: answer.status,
-    body: await answer.json(),
-    tickets: tickets.length,
-  }).toStrictEqual({
+  expect({ first: sent.response.status, body: await answer.json() }).toMatchObject({
     first: 200,
-    status: 401,
-    body: {
-      defined: false,
-      code: 'UNAUTHORIZED',
-      message: 'this request cannot be used',
-      error: 'this request cannot be used',
-    },
-    tickets: 1,
+    body: { kind: 'refused', code: 'REPLAYED' },
   });
 });
 
-test('it refuses an open call for a name in use with a signed answer that names no imp', async () => {
+test.each([
+  { call: 'accept', more: {} },
+  { call: 'done', more: { left: [] } },
+  { call: 'drop', more: { why: { code: 'ABORTED', message: 'given up' } } },
+])('it answers the call $call for a ticket that it lacks with a signed refusal', async (row) => {
   const listener = claimPeerListener();
 
-  const ctx = await setupTest({
-    cgroups: buildStubCpuCgroups().cgroups,
-    listener,
-    env: { IMP_MOVE_SETS: 'true' },
-  });
+  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups, listener });
+  const receiver = await createStubPeerHost();
 
-  const sender = await createStubPeerHost();
+  await ctx.client.hosts.trust({ name: 'receiver', key: receiver.key });
 
-  await ctx.client.hosts.trust({ name: 'sender', key: sender.key });
-  await ctx.createTestImage('ubuntu');
-
-  await createReadyImp(ctx.client, { name: 'web', image: 'ubuntu' });
-
-  const sent = await ctx.sendSigned(listener, sender, '/move/open', {
-    body: { name: 'web', project: null, bytes: 4096, diskBytes: 8192, formats: ['disk'] },
+  const sent = await ctx.sendSigned(listener, receiver, `/move/${row.call}`, {
+    body: { ticket: '7d0f4a52-0a5c-4c0e-9a54-6a2f3f0f7d11', ...row.more },
   });
 
   const answer = await ctx.readSignedAnswer(sent);
+  const body = await answer.json();
 
-  expect({ status: answer.status, body: await answer.json() }).toStrictEqual({
-    status: 409,
-    body: {
-      defined: false,
-      code: 'CONFLICT',
-      message: 'the name of this move is in use on this host',
-      error: 'the name of this move is in use on this host',
-    },
-  });
+  expect(body).toMatchObject({ kind: 'refused', code: 'NO_TICKET' });
 });
-
-test('it refuses an open call this host has no room for with a signed answer that gives no byte count', async () => {
-  const listener = claimPeerListener();
-
-  const ctx = await setupTest({
-    cgroups: buildStubCpuCgroups().cgroups,
-    listener,
-    env: { IMP_MOVE_SETS: 'true' },
-  });
-
-  const sender = await createStubPeerHost();
-
-  await ctx.client.hosts.trust({ name: 'sender', key: sender.key });
-
-  const sent = await ctx.sendSigned(listener, sender, '/move/open', {
-    body: {
-      name: 'web',
-      project: null,
-      bytes: 1_000_000_000_000_000,
-      diskBytes: 1_000_000_000_000_000,
-      formats: ['disk'],
-    },
-  });
-
-  const answer = await ctx.readSignedAnswer(sent);
-
-  expect({ status: answer.status, body: await answer.json() }).toStrictEqual({
-    status: 507,
-    body: {
-      defined: false,
-      code: 'DISK_FULL',
-      message: 'this host has no room for this move',
-      error: 'this host has no room for this move',
-    },
-  });
-});
-
-test.each(['accept', 'abort', 'ask', 'done'])(
-  'it answers the send call %s that a trusted host signs from an allowed address with its handler’s signed answer',
-  async (call) => {
-    const listener = claimPeerListener();
-
-    const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups, listener });
-    const receiver = await createStubPeerHost();
-
-    await ctx.client.hosts.trust({ name: 'receiver', key: receiver.key });
-
-    const sent = await ctx.sendSigned(listener, receiver, `/move/send/${call}`, {
-      headers: buildTicketHeader(mintOpaqueToken(MOVE_TICKET_PREFIX).text),
-    });
-
-    const answer = await ctx.readSignedAnswer(sent);
-
-    expect({ status: answer.status, body: await answer.json() }).toStrictEqual({
-      status: 401,
-      body: {
-        defined: false,
-        code: 'UNAUTHORIZED',
-        message: 'no such move ticket',
-        error: 'no such move ticket',
-        data: { reason: 'no-such-ticket' },
-      },
-    });
-  },
-);
 
 test('it reports the RAM kept for priority imps less what an awake priority imp uses', async () => {
   updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
@@ -2233,10 +2127,16 @@ test('it lets a silent call answer late for every hour limit', async () => {
   const system: unknown = Reflect.get(router, 'system');
   const backups: unknown = Reflect.get(router, 'backups');
   const images: unknown = Reflect.get(router, 'images');
+  const moves: unknown = Reflect.get(router, 'moves');
 
   invariant(isRecord(system));
   invariant(isRecord(backups));
   invariant(isRecord(images));
+  invariant(isRecord(moves));
+
+  const sendMove = moves['send'];
+
+  invariant(sendMove instanceof Procedure);
 
   const cleanUp = system['gc'];
   const addImage = images['add'];
@@ -2260,8 +2160,7 @@ test('it lets a silent call answer late for every hour limit', async () => {
     ['images.add', addImage, { ref: 'alpine:3.20' }],
     ['images.build', build, { contextDir: '/tmp/field', name: 'test-build' }],
     ['system.gc', cleanUp, {}],
-    ['moves.send', router.moves.send, { name: 'field', to: 'orchard' }],
-    ['moves.abort', router.moves.abort, { name: 'field' }],
+    ['moves.send', sendMove, { name: 'field', to: 'orchard' }],
     ['imps.list', router.imps.list, {}],
   ] as const;
 
@@ -2347,15 +2246,15 @@ test('it lets a silent call answer late for every hour limit', async () => {
   const result = await settled;
 
   expect(
-    expected.slice(0, 8).map(([name]) => PROCEDURE_LIMITS.get(name)?.deadlineMs),
-  ).toStrictEqual([24, 24, 24, 6, 24, 1, 6, 1].map((hours) => hours * 3_600_000));
+    expected.slice(0, 7).map(([name]) => PROCEDURE_LIMITS.get(name)?.deadlineMs),
+  ).toStrictEqual([24, 24, 24, 6, 24, 1, 6].map((hours) => hours * 3_600_000));
 
-  expect(result.slice(0, 8)).toSatisfyAll(
+  expect(result.slice(0, 7)).toSatisfyAll(
     (item: PromiseSettledResult<string>) =>
       item.status === 'fulfilled' && item.value.includes('completed after idle'),
   );
 
-  expect(result[8]?.status).toBe('rejected');
+  expect(result[7]?.status).toBe('rejected');
 });
 
 test('it gives the client the other fields on every imp when snapshot measurements hang', async () => {

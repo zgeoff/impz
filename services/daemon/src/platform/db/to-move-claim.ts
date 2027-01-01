@@ -1,5 +1,7 @@
-import type { MoveState } from '@impz/api';
 import { toClaimKey } from './to-imp-claim';
+
+// where a move stands for the imp it claimed, on the host that holds the claim
+export type MoveState = 'sending' | 'receiving' | 'moved';
 
 export function toMoveClaim(claim: object | null | undefined) {
   const owner = toClaimKey(claim);
@@ -17,7 +19,7 @@ export function toMoveClaim(claim: object | null | undefined) {
 export function toMoveState(claim: object | null | undefined): MoveState | null {
   const phase = toMoveClaim(claim)?.phase;
 
-  if (phase === 'starting' || phase === 'leaving') {
+  if (phase === 'leaving') {
     return 'sending';
   }
 

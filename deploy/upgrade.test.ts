@@ -2379,6 +2379,111 @@ test('it refuses an upgrade while a move is open, names the move and changes not
   });
 });
 
+test('it refuses an upgrade while impd lists an open move, one that another host took too', () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'podman', {
+    script: buildStubHostPodman({
+      image: 'ghcr.io/zgeoff/imp-host:next',
+      pulledLabel: 'no-docker',
+      pulledUnit: 'ExecStart=/usr/bin/podman run --name imp-host imp-host\n',
+      awakeImps: ['elm'],
+      moveTickets: {
+        status: 200,
+        body: JSON.stringify({
+          json: [
+            {
+              ticket: 't_web',
+              side: 'source',
+              peer: 'b',
+              imp: { id: 'i_web', name: 'web', project: 'shop' },
+              phase: 'offered',
+            },
+            {
+              ticket: 't_oak',
+              side: 'source',
+              peer: 'b',
+              imp: { id: 'i_oak', name: 'oak', project: null },
+              phase: 'moved',
+            },
+            {
+              ticket: 't_ash',
+              side: 'target',
+              peer: 'c',
+              imp: { id: 'i_ash', name: 'ash', project: null },
+              phase: 'fetching',
+            },
+          ],
+        }),
+      },
+    }),
+  });
+
+  const result = Bun.spawnSync(['bash', new URL('upgrade.sh', import.meta.url).pathname], {
+    env: {
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      IMP_HOST_IMAGE: 'ghcr.io/zgeoff/imp-host:next',
+      IMP_HOST_ENV_FILE: join(ctx.directoryPath, 'imp-host.env'),
+      IMP_HOST_UNIT_FILE: join(ctx.directoryPath, 'imp-host.service'),
+      IMP_DOCKER_PROXY_UNIT_FILE: join(ctx.directoryPath, 'imp-docker-proxy.service'),
+      IMP_HOST_SECCOMP_FILE: join(ctx.directoryPath, 'imp-host.seccomp.json'),
+    },
+  });
+
+  const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
+
+  expect({
+    code: result.exitCode,
+    stderr: result.stderr.toString(),
+    changes: calls.split('\n').filter((call) => /systemctl|impz sleep|copy-database/v.test(call)),
+  }).toStrictEqual({
+    code: 1,
+    stderr:
+      'upgrade: this host has work that ghcr.io/zgeoff/imp-host:next cannot finish. Settle each of these and run again. Nothing changed, the host still runs old.\n' +
+      'imp shop/web (i_web) is moving to b (ticket t_web): wait until it has moved, or run impz move shop/web <host> --abort\n' +
+      'imp oak (i_oak) has moved to b, and its copy here is not gone yet (ticket t_oak): keep both hosts up until it is\n' +
+      'imp ash (i_ash) is arriving from c (ticket t_ash): wait until it arrives or is removed\n',
+    changes: [],
+  });
+});
+
+test('it stops before any imp sleeps when impd fails to list its open moves', () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'podman', {
+    script: buildStubHostPodman({
+      image: 'ghcr.io/zgeoff/imp-host:next',
+      pulledLabel: 'no-docker',
+      pulledUnit: 'ExecStart=/usr/bin/podman run --name imp-host imp-host\n',
+      awakeImps: ['web'],
+      moveTickets: { status: 500, body: '{"json":{"code":"INTERNAL_SERVER_ERROR"}}' },
+    }),
+  });
+
+  const result = Bun.spawnSync(['bash', new URL('upgrade.sh', import.meta.url).pathname], {
+    env: {
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      IMP_HOST_IMAGE: 'ghcr.io/zgeoff/imp-host:next',
+      IMP_HOST_ENV_FILE: join(ctx.directoryPath, 'imp-host.env'),
+      IMP_HOST_UNIT_FILE: join(ctx.directoryPath, 'imp-host.service'),
+      IMP_DOCKER_PROXY_UNIT_FILE: join(ctx.directoryPath, 'imp-docker-proxy.service'),
+      IMP_HOST_SECCOMP_FILE: join(ctx.directoryPath, 'imp-host.seccomp.json'),
+    },
+  });
+
+  const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
+
+  expect({
+    code: result.exitCode,
+    stderr: result.stderr.toString(),
+    changes: calls.split('\n').filter((call) => /systemctl|impz sleep|copy-database/v.test(call)),
+  }).toStrictEqual({
+    code: 1,
+    stderr: 'upgrade: cannot check for an open move; nothing changed, the host still runs old\n',
+    changes: [],
+  });
+});
+
 test('it leaves the check for open moves to the new impd when the old image has no sqlite3', () => {
   const ctx = setupTest();
 

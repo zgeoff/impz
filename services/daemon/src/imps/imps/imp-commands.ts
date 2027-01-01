@@ -18,10 +18,8 @@ import { publishAfterCommit } from '../../platform/db/observe-imp-writes';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import { isInventoryBuilder } from '../../platform/db/to-imp-claim';
-import { toMoveClaim } from '../../platform/db/to-move-claim';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildDiskTooSmallError } from '../../platform/errors/build-disk-too-small-error';
 import {
@@ -42,7 +40,6 @@ import type { ImpUpdate } from './update-imp';
 interface DestroyOptions {
   readonly token?: ClaimToken;
   readonly builder?: ImpRecord;
-  readonly sendTicketId?: string;
   readonly id?: string | undefined;
 }
 
@@ -167,20 +164,6 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         async (imp) => {
           if (options.id !== undefined && imp.id !== options.id) {
             throw buildIdChangedError(formatImpRef(imp), options.id);
-          }
-
-          // A delayed done can find the same ID back here, even in another move.
-          if (options.sendTicketId !== undefined) {
-            const ticket = await readOpenSendTicket(context.db, imp.id);
-
-            if (
-              toMoveClaim(imp.claim)?.key !== `gone/${options.sendTicketId}` ||
-              ticket?.id !== options.sendTicketId ||
-              ticket.outcome !== 'moved' ||
-              ticket.done_requested_at === null
-            ) {
-              return;
-            }
           }
 
           await parts.remove(imp, name.caller);

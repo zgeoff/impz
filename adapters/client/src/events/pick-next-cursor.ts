@@ -19,6 +19,8 @@ export function pickNextCursor(
           'CheckpointRemoved',
           'GovernorDecision',
           'AgentExec',
+          'MoveStarted',
+          'MoveAborted',
           'Position',
         ),
       },

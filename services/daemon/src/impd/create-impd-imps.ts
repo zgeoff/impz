@@ -1,4 +1,3 @@
-import { MAX_MOVED_CHECKPOINTS } from '@impz/api';
 import type { OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import type { Config } from '../config';
@@ -7,7 +6,6 @@ import { createArtifactOperation } from '../core/files/artifacts/create-artifact
 import { createArtifactSealer } from '../core/files/artifacts/create-artifact-sealer';
 import type { ArtifactSealer } from '../core/files/artifacts/create-artifact-sealer';
 import { createArtifactService } from '../core/files/artifacts/create-artifact-service';
-import { runPartHashes } from '../core/files/artifacts/run-part-hashes';
 import type { ArtifactService } from '../core/files/artifacts/types';
 import { buildDeferredAdmission } from '../core/host-memory/build-deferred-admission';
 import { createMemoryController } from '../core/host-memory/elastic/memory-controller';
@@ -19,16 +17,8 @@ import type { StartHookCalls } from '../core/life/hooks/types';
 import type { MemoryLoads } from '../core/life/load/types';
 import { getPoolChargeMib } from '../core/life/start/get-pool-charge-mib';
 import type { Boots } from '../core/life/start/types';
-import { createArtifactSets } from '../features/moves/sets/create-artifact-sets';
-import { createRegistryRepository } from '../features/moves/sets/create-registry-repository';
-import type { ArtifactSets } from '../features/moves/sets/types';
 import { formatSubnet } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
-import { createSetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
-import type { SetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
-import { createSetMoveStart } from '../imp-ops/moves/create-set-move-start';
-import type { SetMoveStart, SetMoveStartParts } from '../imp-ops/moves/create-set-move-start';
-import type { SetMoveReceiveParts } from '../imp-ops/moves/types';
 import type { ImpCreates } from '../imps/imps/create-imp-creates';
 import { findImpHandle } from '../imps/imps/find-imp-handle';
 import { createImpService } from '../imps/imps/imp-service';
@@ -54,13 +44,8 @@ import { createImpdNetwork } from './create-impd-network';
 import { createImpdSaves } from './create-impd-saves';
 import type { ImpdStorage } from './create-impd-storage';
 import { createImpdVmRunner } from './create-impd-vm-runner';
-import { createLateParts } from './create-late-parts';
 import { createMemoryReadings } from './create-memory-readings';
-import type { createMoveClaims } from './create-move-claims';
-import type { createMoveFileHolds } from './create-move-file-holds';
 import { createTemplateOperation } from './create-parts';
-import { createPeerRepositoryLink } from './create-peer-repository-link';
-import type { PeerRepositoryLink } from './create-peer-repository-link';
 import type { ImpdDeps } from './impd-deps';
 import { NO_HOTPLUG } from './no-hotplug';
 import { createImpdOperations } from './register-reconcilers';
@@ -77,8 +62,6 @@ export interface GovernedParts extends Required<
   readonly sessions: Pick<ImpServiceDeps, 'countSessions' | 'readLegacySessions'>;
   readonly encodeClaim: ImpServiceDeps['encodeClaim'];
   readonly readClaimToken: ImpServiceDeps['readClaimToken'];
-  readonly moveClaims: ReturnType<typeof createMoveClaims>;
-  readonly moveFileHolds: ReturnType<typeof createMoveFileHolds>;
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
   readonly egress: NonNullable<ImpServiceDeps['egress']>;
@@ -91,9 +74,6 @@ export interface GovernedParts extends Required<
 }
 
 export interface GovernedImps {
-  // the two sides of a move over a set, which the moves attach their parts to once built
-  readonly moveStart: SetMoveStart & { readonly attach: (parts: SetMoveStartParts) => void };
-  readonly moveReceive: SetMoveReceive & { readonly attach: (parts: SetMoveReceiveParts) => void };
   readonly imps: Imps;
   readonly creates: ImpCreates;
 
@@ -112,12 +92,8 @@ export interface GovernedImps {
   readonly artifacts: ArtifactService;
   readonly writeImageTree: Parameters<typeof createArtifactOperation>[0]['writeTree'];
   readonly artifactSealer: ArtifactSealer;
-  readonly artifactSets: ArtifactSets;
   readonly memory: MemoryController;
   readonly identity: HostIdentity;
-
-  // the moves, which hold the signer that a read of a peer needs, attach to it once they are built
-  readonly peerRepositories: PeerRepositoryLink;
 }
 
 export function createImpdImps(
@@ -234,56 +210,6 @@ export function createImpdImps(
     triggerSeal: parts.triggerSeal,
   });
 
-  // Unset, impd builds no registry repository, so nothing can reach one.
-  const registry =
-    config.artifactRegistry === null
-      ? undefined
-      : createRegistryRepository({ spawn: deps.spawn, repository: config.artifactRegistry });
-
-  const peerRepositories = createPeerRepositoryLink();
-
-  const artifactSets = createArtifactSets({
-    db: deps.db,
-    storage: deps.storage,
-    now,
-    hashParts: (paths, signal) => runPartHashes(paths, signal, deps.runCommand),
-    diskBudget: parts.storage.diskBudget,
-    findRunner,
-    findArtifacts: () => artifacts,
-    repositories: registry === undefined ? {} : { registry },
-    connectPeer: peerRepositories.connect,
-    readPeerCall: peerRepositories.readCall,
-    ...(deps.moves?.maxBoundedManifests !== undefined && {
-      maxBoundedManifests: deps.moves.maxBoundedManifests,
-    }),
-  });
-
-  const moveStores = {
-    db: deps.db,
-    artifacts,
-    sets: artifactSets,
-    claims: parts.moveClaims,
-    fileHolds: parts.moveFileHolds,
-    findRunner,
-  };
-
-  const startParts = createLateParts<SetMoveStartParts>(
-    'a move started before the moves were built',
-  );
-
-  const moveStart = createSetMoveStart({
-    ...moveStores,
-    storage: deps.storage,
-    diskBudget: parts.storage.diskBudget,
-    maxCheckpoints: deps.moves?.maxCheckpoints ?? MAX_MOVED_CHECKPOINTS,
-    readParts: startParts.read,
-  });
-
-  const receiveParts = createLateParts<SetMoveReceiveParts>(
-    'a move was received before the moves were built',
-  );
-
-  const moveReceive = createSetMoveReceive({ ...moveStores, readParts: receiveParts.read });
   const deferred = buildDeferredAdmission();
   const boundaries = resolveImpBoundaries(deps.imps ?? {}, deps.clock.now, deps.runCommand);
   const admission = deferred.admission;
@@ -336,9 +262,6 @@ export function createImpdImps(
       ...boots.definitions,
       ...loads.definitions,
       ...capture.definitions,
-      ...artifactSets.definitions,
-      moveStart.definition,
-      moveReceive.definition,
       ...createsLink.definitions,
       templateOperation.definition,
     ],
@@ -368,7 +291,7 @@ export function createImpdImps(
       findPaths: (impID) => deps.storage.resolveImpPaths(impID),
     }),
     operations,
-    featureKinds: [moveStart.definition.kind, artifactCreate.definition.kind],
+    featureKinds: [artifactCreate.definition.kind],
     config,
     db: deps.db,
     startHooks: parts.startHooks,
@@ -513,11 +436,7 @@ export function createImpdImps(
     artifacts,
     artifactSealer,
     writeImageTree,
-    artifactSets,
     memory,
     identity,
-    peerRepositories,
-    moveStart: { ...moveStart, attach: startParts.attach },
-    moveReceive: { ...moveReceive, attach: receiveParts.attach },
   };
 }

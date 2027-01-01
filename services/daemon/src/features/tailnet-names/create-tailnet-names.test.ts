@@ -5,6 +5,7 @@ import { network } from '@impz/shared/test-utils/network';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { createStubBindMounts } from '@impz/testing/stand-in/vm/create-stub-bind-mounts';
 import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -17,6 +18,7 @@ import { parseServeStatus } from '../../host-net/net/read-serve-ports';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
 import { readImpByName } from '../../platform/db/list-imps';
 import { createForwardedPeers } from '../../services/wake-proxy/forwarded-peers';
+import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import { buildStubTailscaleServe } from '../../test-utils/network/build-stub-tailscale-serve';
 import { createStubTailscaleApi } from '../../test-utils/network/create-stub-tailscale-api';
 import { startTestWakeProxy } from '../../test-utils/network/start-test-wake-proxy';
@@ -1174,6 +1176,67 @@ test('it shows an imp’s service URL once its name is live', async () => {
   });
 
   expect(service).toBe('https://box.tail1234.ts.net');
+});
+
+test('it takes the name of an imp away before the host that takes the imp hears that it may', async () => {
+  const tailscale = buildStubTailscaleServe();
+
+  const api = createStubTailscaleApi({
+    client: { clientId: 'kExample', clientSecret: 'secret' },
+  });
+
+  network.use(...api.handlers);
+
+  const namesAtAnswer: number[] = [];
+
+  const hosts = await setupMoveHosts({
+    source: {
+      env: { IMP_TAILNET_NAMES: '1', IMP_TAILSCALE_NODE: '1' },
+      boundaries: {
+        runCommand: createStubBindMounts(tailscale.run),
+        readTailscale: () =>
+          Promise.resolve({
+            state: 'Running',
+            hostname: 'imp-host',
+            dnsName: 'imp-host.tail1234.ts.net',
+            ip: null,
+            ips: [],
+          }),
+      },
+    },
+    targetHook: async (request, forward) => {
+      const answer = await forward(request);
+
+      if (request.url.endsWith('/move/accept')) {
+        namesAtAnswer.push(api.services.all().length);
+      }
+
+      return answer;
+    },
+  });
+
+  const oauthFile = hosts.source.config.tailnetNames?.oauthFile;
+
+  invariant(oauthFile !== undefined);
+
+  await mkdir(dirname(oauthFile), { recursive: true });
+
+  await writeFile(oauthFile, JSON.stringify({ clientId: 'kExample', clientSecret: 'secret' }), {
+    mode: 0o600,
+  });
+
+  await createUbuntuImage(hosts.source);
+  await createReadyImp(hosts.source.client, { name: 'box', image: 'ubuntu' });
+
+  await waitFor(async () => {
+    const urls = await hosts.source.client.imps.url({ name: 'box' });
+
+    expect(urls.service).toBe('https://box.tail1234.ts.net');
+  });
+
+  await hosts.runMove('box', true);
+
+  expect(namesAtAnswer).toStrictEqual([0]);
 });
 
 test('it shows no service URL before the name is live', async () => {

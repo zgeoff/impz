@@ -202,10 +202,7 @@ export function pickZfsSuites(shard: string | undefined): readonly string[] {
   const directory = 'services/daemon/src/vm/storage/zfs';
 
   if (shard === undefined || shard === '' || shard === '1') {
-    return [
-      directory,
-      'services/daemon/src/features/moves/sets/create-fetch-operation.zfs.test.ts',
-    ];
+    return [directory];
   }
 
   if (shard === '2' || shard === '3') {

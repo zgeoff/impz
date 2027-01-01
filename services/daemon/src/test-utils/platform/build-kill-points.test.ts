@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { once } from 'node:events';
+import { ignoreRejection } from '@zgeoff/std';
 import { buildKillPoints } from './build-kill-points';
 import { createTestDatabase } from './create-test-database';
 import { runSql } from './run-sql';
@@ -287,6 +288,36 @@ test('it delivers a driver failure when the after point passes', async () => {
     { kind: 'driver', method: 'copy', moment: 'before' },
     { kind: 'driver', method: 'copy', moment: 'after' },
   ]);
+});
+
+test('it parks a call of a dead program without running it, and counts it as no point', async () => {
+  const points = buildKillPoints(2);
+
+  points.arm();
+
+  const alive = await points.runCall(() => Promise.resolve('ran'));
+
+  ignoreRejection(
+    points.wrapCall('copy', () => Promise.resolve()),
+    'a parked call fails once it unwinds',
+  );
+
+  await points.stopped;
+
+  const ran: string[] = [];
+
+  const parked = points.runCall(() => {
+    ran.push('a call after the death');
+
+    return Promise.resolve();
+  });
+
+  expect({
+    alive,
+    status: Bun.peek.status(parked),
+    ran,
+    points: points.trace.length,
+  }).toStrictEqual({ alive: 'ran', status: 'pending', ran: [], points: 2 });
 });
 
 test('it waits for an interrupted driver body before reporting the stop', async () => {

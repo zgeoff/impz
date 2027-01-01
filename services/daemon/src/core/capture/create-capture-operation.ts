@@ -20,7 +20,7 @@ const CaptureHold = z.object({ holder: z.string(), label: z.string().nullable() 
 const CaptureHolds = z.array(CaptureHold).min(1).readonly();
 
 const Params = z.object({
-  kind: z.enum(['checkpoint', 'backup', 'template', 'watchdog']),
+  kind: z.enum(['checkpoint', 'backup', 'template', 'watchdog', 'move-disk']),
   id: z.string(),
   impID: z.string(),
   holds: CaptureHolds,

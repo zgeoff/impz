@@ -271,13 +271,47 @@ list_dropped_work() {
     | "imp \($name) (\($open.impId)) has the open \(.kind) \($open.id): \(.settle)"' <<< "$dropped $work $imps"
 }
 
-# Prints a line for each open move, from the query in the new image, which the
-# new impd runs at its start too. It only reads the database, which the old impd
-# has open. A release before 9.0.0, or an old image without the SQLite client,
-# leaves the check to that start.
+# Asks the running impd for its open moves, and prints the answer with its HTTP
+# status on a line of its own. curl reads the token from its input, so no
+# process list shows it.
+# shellcheck disable=SC2016 # the container's shell expands it
+readonly ask_moves='printf "authorization: Bearer %s\n" "$(cat /var/lib/imp/token)" |
+  curl -s -m 60 -H @- -H "content-type: application/json" -d "{}" \
+    -w "\n%{http_code}" http://127.0.0.1:7070/rpc/moves/list'
+
+# Prints a line for each open move, with the way to settle it, those included
+# that another host took and has not confirmed. An impd that has no such call
+# keeps its moves in the tables that query_open_moves reads. A release before
+# 9.0.0 leaves the check to the new impd's start.
 list_open_moves() {
-  local query client
+  local answer
   [ ${#work_json[@]} -gt 0 ] || return 0
+  answer=$("$runtime" exec "$container" sh -c "$ask_moves") || return 1
+  case ${answer##*$'\n'} in
+    200) format_open_moves <<< "${answer%$'\n'*}" ;;
+    404) query_open_moves ;;
+    *) return 1 ;;
+  esac
+}
+
+format_open_moves() {
+  jq -r '.json[]
+    | (if .imp.project then "\(.imp.project)/" else "" end + .imp.name) as $name
+    | "imp \($name) (\(.imp.id)) " + (
+        if .side == "target" then
+          "is arriving from \(.peer) (ticket \(.ticket)): wait until it arrives or is removed"
+        elif .phase == "moved" or .phase == "removing" then
+          "has moved to \(.peer), and its copy here is not gone yet (ticket \(.ticket)): keep both hosts up until it is"
+        else
+          "is moving to \(.peer) (ticket \(.ticket)): wait until it has moved, or run impz move \($name) <host> --abort"
+        end)'
+}
+
+# Prints the same lines from the query in the new image, which the new impd runs
+# at its start too. It only reads the database, which the old impd has open. An
+# old image without the SQLite client leaves the check to that start.
+query_open_moves() {
+  local query client
   client=$("$runtime" exec "$container" sh -c 'command -v sqlite3 || true') || return 1
   if [ -z "$client" ]; then
     echo "upgrade: $old has no sqlite3 to look for an open move with; impd looks when it starts on $image" >&2

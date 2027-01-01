@@ -346,35 +346,24 @@ test.each([
 test.each([
   {
     name: 'a sending imp',
-    move: {
-      kind: 'sending',
-      ticketId: 't1',
-      phase: 'fetched',
-      outcome: 'pending',
-      peer: 'host:b',
-    } as const,
-    line: 'move        ticket t1, phase fetched, outcome pending, to host:b',
+    move: { kind: 'sending', ticketId: 't1', phase: 'offered', peer: 'b' } as const,
+    line: 'move        sending to b, offered (ticket t1)',
   },
   {
-    name: 'a sending imp whose sender recorded no receiver',
+    name: 'an imp that the other host refused',
     move: {
       kind: 'sending',
       ticketId: 't0',
-      phase: 'open',
-      outcome: 'pending',
-      peer: null,
+      phase: 'aborted',
+      peer: 'host:b',
+      why: 'no\nroom',
     } as const,
-    line: 'move        ticket t0, phase open, outcome pending, to an unknown host',
+    line: String.raw`move        sending to host:b, aborted: no\x0aroom (ticket t0)`,
   },
   {
     name: 'a receiving imp',
-    move: { kind: 'receiving', ticketId: 't2', peer: 'host:a' } as const,
-    line: 'move        receiving from host:a (ticket t2)',
-  },
-  {
-    name: 'a receiving imp whose sender is no longer on record',
-    move: { kind: 'receiving', ticketId: 't3', peer: null } as const,
-    line: 'move        receiving from an unknown host (ticket t3)',
+    move: { kind: 'receiving', ticketId: 't2', phase: 'fetching', peer: 'a' } as const,
+    line: 'move        receiving from a, fetching (ticket t2)',
   },
 ])('#formatExplain shows the move of $name beside its state', (row) => {
   const explanation: Explanation = {

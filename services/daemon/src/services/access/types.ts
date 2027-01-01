@@ -6,7 +6,6 @@ import type {
   Imp,
   ImpAttributes,
   ImpRef,
-  PrincipalId,
   ProcedureMeta,
 } from '@impz/api';
 import type {
@@ -73,23 +72,10 @@ export type Target =
       readonly on: 'grant';
       readonly imps: readonly ImpAttributes[];
       readonly secret: GrantSecret;
-    }
-
-  // A peer's move call. `isAllowedNow` comes from the move's own phase table, and
-  // `survivesExpiry` is true for the calls that run on an expired ticket: an `abort`, and a
-  // `commit` that already took effect.
-  | {
-      readonly on: 'move';
-      readonly peer: PrincipalId;
-      readonly ticketPeer: PrincipalId;
-      readonly expiresAt: number;
-      readonly isAllowedNow: boolean;
-      readonly survivesExpiry: boolean;
     };
 
-// `by` is null for a `move` target
 export type Decision =
-  | { readonly allowed: true; readonly by: AccessGrant | null }
+  | { readonly allowed: true; readonly by: AccessGrant }
   | {
       readonly allowed: false;
       readonly message: string;

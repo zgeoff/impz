@@ -1,8 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
-import { removeFinishedSendTickets } from '../remove-finished-send-tickets';
-import { runMigrations, runMigrationsTo } from '../run-migrations';
+import { runMigrationsTo } from '../run-migrations';
 
 async function setupTest() {
   const db = createUnmigratedDatabase();
@@ -19,33 +18,33 @@ async function setupTest() {
         VALUES (?, ?, 'orchard', 'sapling', 'host:pine', 'set', 'committed', 10, 15, 19)`,
         [id, id],
       ),
+    removeTickets: async () => {
+      await runSql(db, 'DELETE FROM move_send_outcomes');
+      await runSql(db, 'DELETE FROM move_send_tickets');
+    },
     readHandovers: () => runSql(db, 'SELECT * FROM move_handovers ORDER BY ticket_id'),
   };
 }
 
-test('it remembers an old handover after cleanup removes the ticket', async () => {
+test('it remembers an old handover after the ticket goes', async () => {
   const ctx = await setupTest();
 
   await ctx.writeTicket('first');
 
   await runSql(ctx.db, "INSERT INTO move_send_outcomes VALUES ('first','moved',12)");
-  await runMigrations(ctx.db);
+  await runMigrationsTo(ctx.db, '081_retain_handovers');
 
-  await removeFinishedSendTickets(
-    ctx.db,
-    () => 20,
-    () => Promise.resolve(true),
-  );
+  await ctx.removeTickets();
 
   const handovers = await ctx.readHandovers();
 
   expect(handovers).toStrictEqual([{ ticket_id: 'first', imp_id: 'orchard', at_ms: 12 }]);
 });
 
-test('it keeps each new handover of an imp after pruning without recording aborted tickets', async () => {
+test('it keeps each new handover of an imp after its tickets go, without recording aborted ones', async () => {
   const ctx = await setupTest();
 
-  await runMigrations(ctx.db);
+  await runMigrationsTo(ctx.db, '081_retain_handovers');
 
   await ctx.writeTicket('first');
   await ctx.writeTicket('second');
@@ -56,12 +55,7 @@ test('it keeps each new handover of an imp after pruning without recording abort
     "INSERT INTO move_send_outcomes VALUES ('first','moved',12),('second','aborted',13),('third','moved',14)",
   );
 
-  await removeFinishedSendTickets(
-    ctx.db,
-    () => 20,
-    () => Promise.resolve(true),
-    1,
-  );
+  await ctx.removeTickets();
 
   const handovers = await ctx.readHandovers();
 
@@ -74,7 +68,7 @@ test('it keeps each new handover of an imp after pruning without recording abort
 test('it rolls back the handover with the decision', async () => {
   const ctx = await setupTest();
 
-  await runMigrations(ctx.db);
+  await runMigrationsTo(ctx.db, '081_retain_handovers');
 
   await ctx.writeTicket('cut');
 
@@ -92,21 +86,17 @@ test('it rolls back the handover with the decision', async () => {
 });
 
 test.each(['DELETE FROM move_handovers', "UPDATE move_handovers SET imp_id='another'"])(
-  'it prevents changes to a pruned ticket’s handover through %s',
+  'it prevents changes to the handover of a ticket that is gone through %s',
   async (statement) => {
     const ctx = await setupTest();
 
-    await runMigrations(ctx.db);
+    await runMigrationsTo(ctx.db, '081_retain_handovers');
 
     await ctx.writeTicket('first');
 
     await runSql(ctx.db, "INSERT INTO move_send_outcomes VALUES ('first','moved',12)");
 
-    await removeFinishedSendTickets(
-      ctx.db,
-      () => 20,
-      () => Promise.resolve(true),
-    );
+    await ctx.removeTickets();
 
     await expect(runSql(ctx.db, statement)).rejects.toThrow('handover history');
   },

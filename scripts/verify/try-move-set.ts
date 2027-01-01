@@ -3,7 +3,7 @@ import type { Endpoints } from '@wringer/core';
 import { toSettledResult } from '@zgeoff/std';
 import { createRunClient } from './create-run-client.ts';
 
-// Reads whether this host takes moves over sets, and asks it to move the imp to a host it does not
+// Reads whether this host has a key to move imps with, and asks it to move the imp to a host it does not
 // trust, which it refuses before it touches the imp.
 export async function tryMoveSet(
   endpoints: Endpoints,
@@ -16,7 +16,7 @@ export async function tryMoveSet(
   const refusal =
     sent.status === 'fulfilled' ? { refused: 'allowed', message: '' } : readRefusal(sent.reason);
 
-  return { moveSets: info.features?.moveSets === true, ...refusal };
+  return { moveSets: info.moves !== undefined, ...refusal };
 }
 
 function readRefusal(error: unknown): { readonly refused: string; readonly message: string } {

@@ -8,12 +8,6 @@ interface ProcedureLimit {
   readonly liftsIdle: boolean;
 }
 
-// Drop each entry when its owner declares the procedure.
-const LEGACY_HOURS = new Map([
-  ['moves.send', 6],
-  ['moves.abort', 1],
-]);
-
 // Waits a fixed 60 s, so its input holds no wait to read.
 const FIXED_WAITS = new Set(['operations.wait']);
 
@@ -26,12 +20,10 @@ export function collectProcedureLimits(
   for (const entry of collectProcedureAccess(legacy)) {
     const path = entry.path;
     const access = entry.access;
-    const hours = LEGACY_HOURS.get(path);
 
     limits.set(path, {
-      deadlineMs: hours === undefined ? null : deadline({ hours }),
+      deadlineMs: null,
       liftsIdle:
-        hours !== undefined ||
         access?.on === 'imp' ||
         access?.on === 'grant' ||
         (access?.on === 'any' && access.filter !== undefined),
@@ -70,6 +62,10 @@ export function collectProcedureLimits(
   return limits;
 }
 
+function isProcedure(node: PublicProcedure | PublicProcedures): node is PublicProcedure {
+  return 'rules' in node && 'input' in node && node.input instanceof z.ZodType && 'output' in node;
+}
+
 function deadline(limit: AnswerLimit): number {
   const durationMs = 'seconds' in limit ? limit.seconds * 1000 : limit.hours * 3_600_000;
 
@@ -78,10 +74,6 @@ function deadline(limit: AnswerLimit): number {
   }
 
   return durationMs;
-}
-
-function isProcedure(node: PublicProcedure | PublicProcedures): node is PublicProcedure {
-  return 'rules' in node && 'input' in node && node.input instanceof z.ZodType && 'output' in node;
 }
 
 function hasWait(schema: unknown, seen: Set<unknown>): boolean {

@@ -31,7 +31,6 @@
       "@opentelemetry/sdk-trace-base": "2.12.0",
       "@orpc/client": "2.0.0-beta.55",
       "@orpc/contract": "2.0.0-beta.55",
-      "@orpc/openapi": "2.0.0-beta.55",
       "@orpc/server": "2.0.0-beta.55",
       "@orpc/tanstack-query": "2.0.0-beta.55",
       "@peculiar/x509": "2.2.0",

@@ -1238,15 +1238,14 @@ test('#imps.update lets the owner change settings while work is parked', async (
   expect([updated.labels, updated.httpPort]).toStrictEqual([{ tier: 'green' }, 8080]);
 });
 
-test('#imps.wake ignores a parked feature that does not hold the imp', async () => {
+test('#imps.wake ignores a parked save of files, which does not hold the imp', async () => {
   const ctx = await setupTest();
   const imp = await createReadyImp(ctx.client, { name: 'fern' });
-
-  await ctx.queueAndRestart(imp.id, 'move-start');
-
+  const id = await ctx.queueAndRestart(imp.id, 'artifact-create');
   const woke = await ctx.client.imps.wake({ name: 'fern' });
+  const operation = await ctx.client.operations.get({ id });
 
-  expect(woke.state).toBe('running');
+  expect([woke.state, operation.state]).toStrictEqual(['running', 'parked']);
 });
 
 test('#operations.get keeps a deferred create untouched while another operation parks its imp', async () => {

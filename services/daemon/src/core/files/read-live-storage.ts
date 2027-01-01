@@ -6,9 +6,7 @@ import type { LiveGuard } from '../../platform/db/types';
 import { buildStagedArtifactId } from '../../vm/storage/build-staged-artifact-id';
 import { parseStorageKey } from '../../vm/storage/parse-storage-key';
 import type { LiveStorage } from '../../vm/storage/storage-backend';
-import { toReplayDiskId } from '../../vm/storage/to-replay-disk-id';
 import { ARTIFACT_CREATE_KIND } from './artifacts/constants';
-import { FetchPublicationSchema } from './artifacts/fetch-publication-schema';
 
 // One transaction checks the credential and reads every name, so nothing changes between two reads.
 // The keys that are being published come first: a key whose row commits leaves that set only after
@@ -47,23 +45,6 @@ async function readNames(db: ImpQueries, publishing: readonly string[]): Promise
     ...publishing,
     ...arrivals.flatMap((arrival) => [arrival.stage_key, arrival.storage_key]),
   ]);
-
-  const fetches = await db
-    .selectFrom('operation_steps')
-    .innerJoin('operations', 'operations.id', 'operation_steps.operation_id')
-    .select('operation_steps.undo_record')
-    .where('operations.state', 'in', ['queued', 'running'])
-    .where('operation_steps.name', '=', 'commit')
-    .where('operation_steps.undo_record', 'is not', null)
-    .execute();
-
-  for (const fetch of fetches) {
-    const publication = FetchPublicationSchema.safeParse(JSON.parse(fetch.undo_record ?? 'null'));
-
-    for (const file of publication.data?.fetchPublication ?? []) {
-      artifactKeys.add(file.id);
-    }
-  }
 
   const templateKeys = new Set<string>();
 
@@ -111,19 +92,8 @@ async function readNames(db: ImpQueries, publishing: readonly string[]): Promise
     (work) => RemovalStages.safeParse(work.params).data?.stages ?? [],
   );
 
-  // the working disk of a set move's checkpoint replay lives as long as its ticket
-  const replays = await db
-    .selectFrom('move_tickets')
-    .select('id')
-    .where('kind', '=', 'set')
-    .where('checkpoints', '>', 0)
-    .execute();
-
   return {
-    impIds: new Set([
-      ...imps.map((imp) => imp.id),
-      ...replays.map((ticket) => toReplayDiskId(ticket.id)),
-    ]),
+    impIds: new Set(imps.map((imp) => imp.id)),
     checkpointIds,
     imageDigests,
     artifactKeys,

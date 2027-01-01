@@ -86,8 +86,8 @@ Before calling `loadMemory`, verify that the helper is bound to that lease.
 ### Memory files
 
 - Publish the helper's save bytes as `mem` and its config as `vmstate` in the same
-  [artifact set](../../architecture/storage/artifacts.md#artifact-sets). Restore with the saved
-  machine identifier and compatible device configuration.
+  [artifact](../../architecture/storage/artifacts.md). Restore with the saved machine identifier and
+  compatible device configuration.
 - Put the hardware UUID and macOS build in `MemoryIdentity.hostBuild`. If either differs, report the
   saved memory as incompatible before loading it. The core decides
   [what the imp boots from](../core/life.md#the-kinds-of-work). When moving to another Mac,

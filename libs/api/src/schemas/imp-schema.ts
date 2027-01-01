@@ -3,7 +3,6 @@ import { partFields } from '../generated/part-fields';
 import { FallbackSchema } from './fallback-schema';
 import { ImpStateSchema } from './imp-state-schema';
 import { LabelsSchema } from './labels-schema';
-import { MoveStateSchema } from './move-status-schema';
 import { NameSchema } from './name-schema';
 import { PrincipalIdSchema } from './principal-id-schema';
 import { ProjectNameSchema } from './project-name-schema';
@@ -85,8 +84,6 @@ const ImpFieldsAfterSessions = {
   outdated: z.array(OutdatedPartSchema).readonly().optional(),
 
   cpu: z.object({ limit: z.number().positive().nullable(), weight: z.int() }).optional(),
-
-  move: MoveStateSchema.optional(),
 };
 
 export const LegacyImpSchema = z.object({

@@ -15,6 +15,7 @@ import invariant from 'tiny-invariant';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import { createStubResticCommand } from '../../test-utils/imp-ops/create-stub-restic-command';
+import { NOTHING_LEFT, readMoveLeftovers } from '../../test-utils/imp-ops/read-move-leftovers';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { seedImpClaim } from '../../test-utils/platform/seed-imp-claim';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
@@ -3300,16 +3301,93 @@ test('it leaves active leases and holds on the original imp when restoring a bac
   });
 });
 
-test('it leaves live leases and holds behind when an already sleeping imp moves', async () => {
-  const ctx = await setupMoveHosts({
-    isShared: true,
-    target: { env: { IMP_MOVE_SETS: 'true', IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
-  });
+test.each([false, true])(
+  'it keeps the lease of an imp when the target of its move has no room, with stop %p',
+  async (stop) => {
+    const ctx = await setupMoveHosts({
+      target: {
+        boundaries: {
+          readDiskSpace: () => Promise.resolve({ usedBytes: 1024, availableBytes: 0 }),
+        },
+      },
+    });
+
+    await createUbuntuImage(ctx.source);
+
+    const source = ctx.source.client;
+
+    await createReadyImp(source, { name: 'willow', image: 'ubuntu' });
+
+    await source.leases.acquire({ name: 'willow', label: 'build', ttlSeconds: 900 });
+
+    await expect(ctx.runMove('willow', stop)).rejects.toMatchObject({ code: 'DISK_FULL' });
+
+    const imp = await source.imps.get({ name: 'willow' });
+    const leases = await source.leases.list({ name: 'willow' });
+
+    expect({
+      state: imp.state,
+      leases: leases.map((lease) => lease.owner.label),
+      kept: await readMoveLeftovers(ctx.source),
+    }).toStrictEqual({ state: 'running', leases: ['build'], kept: NOTHING_LEFT });
+  },
+);
+
+test('it leaves a leased imp running and free', async () => {
+  const ctx = await setupMoveHosts();
 
   await createUbuntuImage(ctx.source);
-  await createUbuntuImage(ctx.target);
 
-  const source = ctx.sourceApp.client;
+  const source = ctx.source.client;
+
+  await createReadyImp(source, { name: 'willow', image: 'ubuntu' });
+
+  await source.leases.acquire({ name: 'willow', label: 'build', ttlSeconds: 900 });
+
+  await expect(ctx.runMove('willow')).rejects.toMatchObject({ code: 'LEASED' });
+
+  const refused = await source.imps.get({ name: 'willow' });
+  const kept = await readMoveLeftovers(ctx.source);
+
+  await source.leases.release({ name: 'willow', label: 'build' });
+  await source.imps.stop({ name: 'willow' });
+
+  const stopped = await source.imps.get({ name: 'willow' });
+
+  expect({ refused: refused.state, kept, stopped: stopped.state }).toStrictEqual({
+    refused: 'running',
+    kept: NOTHING_LEFT,
+    stopped: 'stopped',
+  });
+});
+
+test('it moves a leased imp with --stop, and leaves the lease behind', async () => {
+  const ctx = await setupMoveHosts();
+
+  await createUbuntuImage(ctx.source);
+
+  const source = ctx.source.client;
+
+  const imp = await createReadyImp(source, { name: 'willow', image: 'ubuntu' });
+
+  await source.leases.acquire({ name: 'willow', label: 'build', ttlSeconds: 900 });
+  await ctx.runMove('willow', true);
+
+  const arrived = await ctx.target.client.imps.get({ name: 'willow' });
+
+  expect({ id: arrived.id, state: arrived.state, leases: arrived.leases }).toStrictEqual({
+    id: imp.id,
+    state: 'stopped',
+    leases: { leases: [], otherCount: 0 },
+  });
+});
+
+test('it leaves live leases and holds behind when an already sleeping imp moves', async () => {
+  const ctx = await setupMoveHosts({ isShared: true });
+
+  await createUbuntuImage(ctx.source);
+
+  const source = ctx.source.client;
 
   const imp = await createReadyImp(source, { name: 'willow', image: 'ubuntu' });
 
@@ -3323,8 +3401,9 @@ test('it leaves live leases and holds behind when an already sleeping imp moves'
 
   const sent = await ctx.runMove('willow');
 
-  const target = ctx.targetApp.client;
+  const target = ctx.target.client;
 
+  const status = await source.moves.status({ ticket: sent.ticket });
   const received = await target.imps.get({ name: imp.id });
   const leases = await target.leases.list({ name: imp.id });
 
@@ -3335,24 +3414,20 @@ test('it leaves live leases and holds behind when an already sleeping imp moves'
     .execute();
 
   expect({
-    phase: sent.phase,
+    left: status.left,
     id: received.id,
     view: received.leases,
     holdUntil: received.holdUntil,
     leases,
     rows,
   }).toStrictEqual({
-    phase: 'committed',
+    left: [{ what: '2 lease(s)', why: expect.any(String) }],
     id: imp.id,
     view: { leases: [], otherCount: 0 },
     holdUntil: undefined,
     leases: [],
     rows: [],
   });
-
-  expect(ctx.source.logs.filter((line) => line.includes('do not travel'))).toStrictEqual([
-    'WARNING impd.move imp=willow 2 lease(s) do not travel in a move over a set',
-  ]);
 });
 
 test('it keeps lease rows when a watchdog restart cannot stop the VM', async () => {

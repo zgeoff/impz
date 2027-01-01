@@ -7,6 +7,8 @@
       "completedStep": 9,
       "retiredPaths": [
         "imp-ops/governor/",
+        "imp-ops/backup/create-restored-imp.ts",
+        "imp-ops/backup/remove-cut-off-restore.ts",
         "platform/db/require-transition.ts",
         "imps/imps/imp-lock.ts",
         "imps/imps/lock-free-sleep.ts",
@@ -21,29 +23,27 @@
         "platform/db/is-staged-for.ts",
         "platform/db/move-transitions.ts",
         "vm/storage/storage-gate.ts",
-        "imp-ops/backup/create-restored-imp.ts",
-        "imp-ops/backup/remove-cut-off-restore.ts",
         "imps/imps/create-memory-forked-imp.ts",
         "imps/imps/make-memory-fork.ts",
         "imp-ops/artifact-sets/",
         "imp-ops/imp-import/",
+        "imp-ops/moves/",
+        "imp-ops/",
+        "impd/create-impd-moves.ts",
+        "surface/moves/",
         "platform/telemetry/",
         "identity/auth/",
         "network/egress/",
         "network/networks/",
-        "network/broker/"
+        "network/broker/",
+        "network/"
       ],
       "oldPaths": {
-        "imp-ops/moves/": 16,
-        "surface/moves/": 16,
         "identity/": 17,
-        "imp-ops/": 17,
         "impd/create-impd-imps.ts": 17,
-        "impd/create-impd-moves.ts": 17,
         "impd/create-impd-services.ts": 17,
         "impd/start-impd-tickers.ts": 17,
         "imps/": 17,
-        "network/": 17,
         "surface/": 17
       }
     }
@@ -97,9 +97,7 @@
           // Kysely's TransactionBuilder, which a stand-in for a dying process replaces
           "execute",
           // the Provider interface of @pulumi/pulumi's provider host
-          "delete",
-          // the ArtifactSets contract: a set is published to a repository and fetched from it
-          "fetchSet"
+          "delete"
         ]
       }
     ],
@@ -107,10 +105,9 @@
       "error",
       {
         // p-retry's option, which decides whether a failed attempt retries
-        // the ArtifactRepository contract, whose hasBlob asks the repository over the network
         // the Access contract, whose findCaller asks tailscaled who a peer is
         // the wake proxy's contract, whose findLabel reads the imps again for a label it doesn't know
-        "exemptNames": ["shouldRetry", "hasBlob", "findCaller", "findLabel"]
+        "exemptNames": ["shouldRetry", "findCaller", "findLabel"]
       }
     ],
     "zgeoff/no-abbreviated-names": [
@@ -319,7 +316,7 @@
           // what the saved files take from the VM's folders: the storage contract and its names
           "daemon-files-dependencies": [
             "services/daemon/src/vm/files/write-regular-file.ts",
-            "services/daemon/src/vm/storage/{build-staged-artifact-id,constants,disk-full-error,is-delta-part,kept-secret-files,parse-storage-key,print-sweep,storage-backend,to-replay-disk-id,to-stage-key,types,vm-paths}.ts"
+            "services/daemon/src/vm/storage/{build-staged-artifact-id,constants,disk-full-error,is-delta-part,kept-secret-files,parse-storage-key,print-sweep,storage-backend,to-stage-key,types,vm-paths}.ts"
           ],
           // the saved-file store and its rows, which the layers above the core call
           "daemon-artifacts": ["services/daemon/src/core/files/artifacts/**"],
@@ -340,7 +337,6 @@
           "daemon-state-input": [
             "services/daemon/src/core/state/{types,write-imp-fact,require-transition,constants,decide-imp-change,create-kernel-fault-reader}.ts"
           ],
-          "daemon-state-move": ["services/daemon/src/core/state/update-imp-committed.ts"],
           "daemon-state-writer": ["services/daemon/src/core/state/write-imp-fact.ts"],
           "daemon-core-uses": ["services/daemon/src/core/uses/**"],
           "daemon-core-repair": ["services/daemon/src/core/repair/**"],
@@ -487,7 +483,6 @@
             "services/daemon/src/platform/errors/{impd-error,build-not-found-error}.ts"
           ],
           "daemon-imps": ["services/daemon/src/imps/**"],
-          "daemon-network": ["services/daemon/src/network/**"],
           "daemon-identity": ["services/daemon/src/identity/**"],
           "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
           "daemon-capture-contract": [
@@ -634,9 +629,6 @@
             "services/daemon/src/features/checkpoints/{append-captured-checkpoint,build-imp-holder,checkpoint-record,create-checkpoint-pins}.ts",
             "services/daemon/src/features/checkpoints/tables.json"
           ],
-          "daemon-checkpoint-replays": [
-            "services/daemon/src/features/checkpoints/{checkpoint-copies,checkpoints-copy-part}.ts"
-          ],
           "daemon-checkpoint-tests": [
             "services/daemon/src/core/capture/create-synced-disk-capture.test.ts",
             "services/daemon/src/core/life/remove/create-parked-removals.test.ts",
@@ -667,7 +659,6 @@
           "daemon-sign-in-config": [
             "services/daemon/src/features/sign-in/oauth/public-mcp-config.ts"
           ],
-          "daemon-sign-in-callers": ["services/daemon/src/identity/identity-config.ts"],
           "daemon-sign-in-caller-tests": [
             "services/daemon/src/impd/start-impd-listeners.test.ts",
             "services/daemon/src/platform/db/migrations/migration-046-move-grants-to-mcp-auth.test.ts",
@@ -717,7 +708,6 @@
             "services/daemon/src/features/backups/backup-config.ts",
             "services/daemon/src/features/https/read-https-config.ts",
             "services/daemon/src/features/idle-sleep/read-idle-sleep-config.ts",
-            "services/daemon/src/features/moves/sets/artifact-registry-schema.ts",
             "services/daemon/src/features/sign-in/oauth/public-mcp-config.ts",
             "services/daemon/src/features/ssh/read-ssh-config.ts",
             "services/daemon/src/features/tailnet-names/tailnet-names-config.ts",
@@ -779,57 +769,13 @@
             "services/daemon/src/core/definition/{build-copy-input,export-imp,export-twin,host-part,parse-copy,to-copy-fields,to-imp-definition,types}.ts"
           ],
           "daemon-copy-part-contract": ["services/daemon/src/core/definition/define-copy-part.ts"],
-          "daemon-legacy-move-consumers": [
-            "services/daemon/src/imp-ops/moves/**",
-            "services/daemon/src/impd/create-impd.test.ts"
-          ],
-          "daemon-legacy-move-inputs": [
-            "services/daemon/src/features/moves/{check-send-offer,move-header,parse-set-header,read-send-index,require-parsed-header}.ts"
-          ],
-          "daemon-move-trust": ["services/daemon/src/features/moves/trust/**"],
+          "daemon-moves": ["services/daemon/src/features/moves/**"],
           "daemon-host-identity": ["services/daemon/src/services/host-identity/**"],
           "daemon-durable-files": ["services/daemon/src/platform/process/write-file-durably.ts"],
-          "daemon-legacy-trust-consumers": ["services/daemon/src/surface/moves/**"],
-          "daemon-move-peers": ["services/daemon/src/features/moves/peers/**"],
-          "daemon-move-peer-inputs": [
-            "services/daemon/src/platform/db/{open-database,read-trusted-issuer}.ts",
-            "services/daemon/src/platform/process/{create-end-watched-stream,send-long-request,start-real-timer,start-timer}.ts",
-            "services/daemon/src/platform/secrets/{is-same-digest,parse-opaque-token}.ts"
-          ],
-          "daemon-move-sets": ["services/daemon/src/features/moves/sets/**"],
-          "daemon-move-set-routes": [
-            "services/daemon/src/features/moves/sets/{create-set-reads,set-read-paths}.ts"
-          ],
-          "daemon-move-set-inputs": [
-            "services/daemon/src/platform/build-arrival-keys.ts",
-            "services/daemon/src/platform/db/{artifact-row,open-database,with-imp-transaction}.ts",
-            "services/daemon/src/platform/process/{create-end-watched-stream,get-impd-logger,to-checked-stream,types}.ts",
-            "services/daemon/src/vm/storage/{constants,is-storage-key,parse-storage-key,read-data-blocks,storage-backend,types}.ts",
-            "services/daemon/src/core/files/disk-budget.ts",
-            "services/daemon/src/core/files/artifacts/{add-stream-digest,build-artifact-documents,build-artifact-manifest,build-operation-holder,build-part-digests,constants,fetch-publication-schema,is-artifact-holder,parse-part-digests,parse-stored-tag,part-name-schema,read-artifact,remove-operation-holder,require-file-parts,run-part-hashes,to-artifact,to-part-media-type,types,write-holder,write-tag}.ts"
-          ],
-          "daemon-move-composers": [
-            "services/daemon/src/impd/{create-impd-imps,create-impd-moves,create-peer-repository-link}.ts"
-          ],
+          "daemon-imps-composer": ["services/daemon/src/impd/create-impd-imps.ts"],
           "daemon-move-peer-tests": [
             "services/daemon/src/surface/create-app.test.ts",
-            "services/daemon/src/test-utils/imp-ops/{build-signed-peer-request,create-move-hosts,create-stub-move-source,create-stub-peer-host}.ts"
-          ],
-          "daemon-move-set-tests": [
-            "services/daemon/src/test-utils/imp-ops/{create-memory-artifact-repository,create-stopping-artifact-repository,create-stub-registry,create-test-artifact-sets,create-test-backend-sets}.ts"
-          ],
-          "daemon-move-host-tests": ["services/daemon/src/test-utils/imp-ops/create-set-peer.ts"],
-          "daemon-move-claims": [
-            "services/daemon/src/features/moves/{claim-and-halt,move-claims,remove-staged-imp,remove-staged-imp.test}.ts"
-          ],
-          "daemon-move-readers": [
-            "services/daemon/src/features/moves/{check-send-offer,move-header,move-header.test,parse-set-header,read-send-index,require-parsed-header}.ts",
-            "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest}.ts"
-          ],
-          "daemon-move-set-types": ["services/daemon/src/features/moves/sets/types.ts"],
-          "daemon-move-set-type-inputs": [
-            "services/daemon/src/platform/db/with-imp-transaction.ts",
-            "services/daemon/src/core/files/artifacts/types.ts"
+            "services/daemon/src/test-utils/imp-ops/{create-move-hosts,create-stub-move-source,create-stub-peer-host}.ts"
           ],
           "daemon-backups": ["services/daemon/src/features/backups/**"],
           "daemon-backup-runs": [
@@ -850,7 +796,6 @@
             "services/daemon/src/features/backups/{create-backup-service,run-restore}.test.ts"
           ],
           "daemon-legacy-backups": [
-            "services/daemon/src/imp-ops/imp-ops-config.ts",
             "services/daemon/src/features/credential-broker/identity/load-or-create-identity.test.ts",
             "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-host-parts,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
             "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts"
@@ -859,34 +804,11 @@
             "services/daemon/src/vm/storage/{build-digest-tag,build-imp-paths,storage-backend,write-changed-blocks}.ts",
             "services/daemon/src/core/files/artifacts/types.ts"
           ],
-          "daemon-move-transfers": [
-            "services/daemon/src/features/moves/{move-file-holds,remove-unused-move-set-holds,settle-move-operations,undo-unrecorded-move-set}.ts",
-            "services/daemon/src/features/moves/sets/create-fetch-publication.ts"
-          ],
-          "daemon-move-transfer-inputs": [
-            "services/daemon/src/platform/process/get-impd-logger.ts",
-            "services/daemon/src/core/files/artifacts/types.ts",
-            "services/daemon/src/vm/storage/storage-backend.ts"
-          ],
           "daemon-create-request": ["services/daemon/src/core/create/{to-create-params,types}.ts"],
           "daemon-grant-formats": [
             "services/daemon/src/platform/secrets/scoped-grant-schema.ts",
             "services/daemon/src/services/secrets-and-grants/grants/filtered-grant-schema.ts"
           ],
-          "daemon-move-grants": [
-            "services/daemon/src/features/moves/{drop-unkept-grants,log-unkept-grants,read-unkept-reason,write-staged-grants}.ts"
-          ],
-          "daemon-move-grant-inputs": [
-            "services/daemon/src/platform/db/{open-database,read-move-ticket,read-trusted-issuer,types,with-imp-transaction}.ts",
-            "services/daemon/src/platform/process/get-impd-logger.ts"
-          ],
-          "daemon-move-inputs": [
-            "services/daemon/src/platform/guest-link-schema.ts",
-            "services/daemon/src/platform/db/{open-database,read-send-ticket,service-ports-schema,with-imp-transaction}.ts",
-            "services/daemon/src/vm/sleep/{snapshot-meta,vm-identity}.ts",
-            "services/daemon/src/core/files/artifacts/constants.ts"
-          ],
-          "daemon-imp-ops": ["services/daemon/src/imp-ops/**"],
           "daemon-surface": ["services/daemon/src/surface/**"],
           "daemon-test-utils": ["services/daemon/src/test-utils/**"],
           // the vm layer's folders from the bottom up, with vm-config.ts at the bottom
@@ -935,7 +857,7 @@
           "daemon-below-surface": [
             "services/daemon/src/api/**",
             "services/daemon/src/{features,services}/*/**",
-            "services/daemon/src/{platform,host-net,vm,imps,network,identity,imp-ops}/**",
+            "services/daemon/src/{platform,host-net,vm,imps,network,identity}/**",
             "services/daemon/src/core/{create,fits}/**",
             "services/daemon/src/core/{tables,write-imp,events,definition,state}/**",
             "services/daemon/src/core/life/{boot,remove,restore}/**",
@@ -1002,7 +924,7 @@
               "**/test-setup.ts"
             ],
             "allow": ["daemon-platform", "daemon-host-net", "daemon-network-contract"],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
+            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, identity, surface"
           },
           {
             "name": "daemon-layer-vm",
@@ -1019,7 +941,7 @@
               "daemon-vm-contract",
               "daemon-disk-contract"
             ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
+            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, identity, surface"
           },
           {
             "name": "daemon-vm-no-database",
@@ -1555,27 +1477,7 @@
               "daemon-held-record",
               "daemon-vm-contract"
             ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
-          },
-          {
-            "name": "daemon-layer-network",
-            "from": ["daemon-network"],
-            "ignore": [
-              "**/*.{test,e2e}.{ts,tsx}",
-              "**/{test-utils,smoke,mocks}/**",
-              "**/test-setup.ts"
-            ],
-            "allow": [
-              "daemon-tailnet-names-config",
-              "daemon-access-entries",
-              "daemon-platform",
-              "daemon-host-net",
-              "daemon-vm",
-              "daemon-imps",
-              "daemon-network",
-              "daemon-vm-contract"
-            ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
+            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, identity, surface"
           },
           {
             "name": "daemon-layer-identity",
@@ -1592,10 +1494,9 @@
               "daemon-host-net",
               "daemon-vm",
               "daemon-imps",
-              "daemon-network",
               "daemon-identity"
             ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
+            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, identity, surface"
           },
           {
             "name": "daemon-part-dependencies",
@@ -1616,11 +1517,7 @@
               "services/daemon/src/features/public-exposure/**",
               "services/daemon/src/features/credential-broker/**",
               "services/daemon/src/features/tailnet-names/**",
-              "services/daemon/src/features/moves/{check-send-offer,move-header,move-header.test,parse-set-header,read-send-index,require-parsed-header}.ts",
-              "services/daemon/src/features/moves/{claim-and-halt,move-claims,remove-staged-imp,remove-staged-imp.test}.ts",
-              "services/daemon/src/features/moves/{drop-unkept-grants,log-unkept-grants,read-unkept-reason,write-staged-grants}.ts",
-              "services/daemon/src/features/moves/{move-file-holds,remove-unused-move-set-holds,settle-move-operations,undo-unrecorded-move-set,undo-unrecorded-move-set.test}.ts",
-              "services/daemon/src/features/moves/{peers,sets}/**",
+              "services/daemon/src/features/moves/**/*.test.ts",
               "services/daemon/src/services/host-identity/**",
               "services/daemon/src/services/images/**",
               "services/daemon/src/services/programs/**",
@@ -1651,18 +1548,6 @@
             "ignore": ["**/*.test.ts", "**/test-utils/**"],
             "allow": ["daemon-sign-in", "daemon-part-contracts", "daemon-sign-in-inputs"],
             "reason": "Sign-in reads the token store, and opens the OAuth library on the database itself, until access and the core offer both."
-          },
-          {
-            "name": "daemon-sign-in-callers",
-            "from": ["daemon-sign-in-callers"],
-            "to": ["daemon-parts"],
-            "allow": [
-              "daemon-access-contract",
-              "daemon-access-entries",
-              "daemon-secret-types",
-              "daemon-sign-in-entries"
-            ],
-            "reason": "The config reads the OAuth settings."
           },
           {
             "name": "daemon-sign-in-opening",
@@ -1928,12 +1813,10 @@
               "daemon-wake-proxy-peers"
             ],
             "ignore": [
-              "services/daemon/src/network/network-config.ts",
               "services/daemon/src/test-utils/network/create-stub-tailscale-api.ts",
               // write the exposure of an imp, to test what else reads or keeps it
               "services/daemon/src/core/capture/create-paused-capture.test.ts",
               "services/daemon/src/features/forks/create-forks.test.ts",
-              "services/daemon/src/test-utils/imp-ops/create-test-move-claims.ts",
               // test the records of public exposure on the Cloudflare provider of HTTPS
               "services/daemon/src/features/public-exposure/{create-public-exposure,create-public-records}.test.ts",
               "services/daemon/src/config.ts",
@@ -1956,33 +1839,29 @@
               "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-impd-tables,create-parts}.ts",
               "services/daemon/src/impd/programs/{add-broker-set-up,types,wire-program-opener}.ts",
               "services/daemon/src/drivers/session-logs/**",
-              "services/daemon/src/impd/{create-impd-imps,create-impd-moves,create-peer-repository-link}.ts",
+              "services/daemon/src/impd/create-impd-imps.ts",
               "services/daemon/src/impd/generated-parts/part-migrations.ts",
               "services/daemon/src/impd/impd-deps.ts",
               "services/daemon/src/test-utils/index.ts",
               "services/daemon/src/test-utils/identity/create-test-access.ts",
               "services/daemon/src/test-utils/imps/{build-stub-client-opener,create-test-image-builds}.ts",
-              "services/daemon/src/imp-ops/moves/**",
               "services/daemon/src/impd/start-impd-tickers.ts",
               "services/daemon/src/features/backups/{create-backup-service,run-restore}.test.ts",
-              "services/daemon/src/imp-ops/imp-ops-config.ts",
               "services/daemon/src/impd/{build-image-rules,create-image-service}.{test.,}ts",
               "services/daemon/src/impd/create-image-build-deps.test.ts",
               "services/daemon/src/impd/create-impd-storage.ts",
               "services/daemon/src/impd/create-impd-services.ts",
               "services/daemon/src/impd/create-impd.test.ts",
               "services/daemon/src/surface/{create-router,create-app.test}.ts",
-              "services/daemon/src/surface/moves/**",
               "services/daemon/src/platform/db/run-migrations.test.ts",
               "services/daemon/src/impd/create-impd.ts",
               "services/daemon/src/test-utils/imps/create-stub-docker-cli.{test.,}ts",
               "services/daemon/src/test-utils/vm/{create-image-artifact-deps,create-test-artifacts}.ts",
               "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-host-parts,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
               "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts",
-              "services/daemon/src/test-utils/imp-ops/{build-signed-peer-request,create-memory-artifact-repository,create-move-hosts,create-set-peer,create-stopping-artifact-repository,create-stub-move-source,create-stub-peer-host,create-stub-registry,create-test-artifact-sets,create-test-backend-sets}.ts",
+              "services/daemon/src/test-utils/imp-ops/{create-move-hosts,create-stub-move-source,create-stub-peer-host}.ts",
               "services/daemon/src/impd/create-impd-{app,firewall}.ts",
               "services/daemon/src/impd/{load-impd-access,start-impd-listeners.test}.ts",
-              "services/daemon/src/identity/identity-config.ts",
               "services/daemon/src/api/public-listener.test.ts",
               "services/daemon/src/platform/db/migrations/migration-046-move-grants-to-mcp-auth.test.ts",
               // may import only what daemon-legacy-backup-imports lists
@@ -2024,56 +1903,23 @@
             "reason": "The shared loader composes feature settings in configuration validation order."
           },
           {
-            "name": "daemon-legacy-move-imports",
-            "from": ["daemon-legacy-move-consumers"],
-            "to": ["daemon-parts"],
-            "ignore": [
-              "services/daemon/src/impd/create-impd.test.ts",
-              "services/daemon/src/imp-ops/moves/{create-send-tickets,create-set-move-receive,create-set-move-start,move-sender,read-warm-header}.test.ts"
-            ],
-            "allow": [
-              "daemon-checkpoint-record",
-              "daemon-checkpoint-replays",
-              "daemon-image-record",
-              "daemon-legacy-move-inputs",
-              "daemon-move-claims",
-              "daemon-move-grants",
-              "daemon-move-peers",
-              "daemon-move-sets",
-              "daemon-move-transfers",
-              "daemon-move-trust",
-              "daemon-network-policy-entries",
-              "daemon-secret-types"
-            ],
-            "reason": "The existing moves use the sets, the signed calls, the stored formats and host trust, and replay checkpoints through their feature, until the sender migration."
-          },
-          {
-            "name": "daemon-move-composer-imports",
-            "from": ["daemon-move-composers"],
+            "name": "daemon-imps-composer-imports",
+            "from": ["daemon-imps-composer"],
             "to": ["daemon-parts"],
             "allow": [
               "daemon-access-entries",
               "daemon-image-tar-writer",
-              "daemon-move-peers",
-              "daemon-move-sets",
               "daemon-network-policy-entries",
               "daemon-secret-types"
             ],
-            "reason": "The composition root builds the sets, the signed calls and the writer of an image's disk. Take any other part from create-parts.ts."
+            "reason": "The composition root builds the writer of an image's disk. Take any other part from create-parts.ts."
           },
           {
             "name": "daemon-move-peer-test-imports",
             "from": ["daemon-move-peer-tests"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-access-entries", "daemon-image-record", "daemon-move-peers"],
-            "reason": "These tests and stand-ins sign the calls of a peer, and seed the image of an imp."
-          },
-          {
-            "name": "daemon-move-set-test-imports",
-            "from": ["daemon-move-set-tests"],
-            "to": ["daemon-parts"],
-            "allow": ["daemon-move-sets"],
-            "reason": "These stand-ins hold the artifact sets of a test."
+            "allow": ["daemon-access-entries", "daemon-image-record", "daemon-moves"],
+            "reason": "These tests and stand-ins play the other host of a move."
           },
           {
             "name": "daemon-checkpoint-test-imports",
@@ -2081,32 +1927,6 @@
             "to": ["daemon-parts"],
             "allow": ["daemon-checkpoint-record", "daemon-image-record"],
             "reason": "These tests and seeds read checkpoints and images through the modules that write them."
-          },
-          {
-            "name": "daemon-move-host-test-imports",
-            "from": ["daemon-move-host-tests"],
-            "to": ["daemon-parts"],
-            "allow": [
-              "daemon-access-entries",
-              "daemon-move-peers",
-              "daemon-move-sets",
-              "daemon-move-trust"
-            ],
-            "reason": "The stand-in host serves its sets over signed calls to a host it trusts."
-          },
-          {
-            "name": "daemon-move-sets-sealed",
-            "from": ["daemon-src"],
-            "to": ["daemon-move-sets"],
-            "allowWithin": "services/daemon/src/features/*",
-            "ignore": [
-              "services/daemon/src/config.ts",
-              "services/daemon/src/imp-ops/moves/**",
-              "services/daemon/src/surface/moves/**",
-              "services/daemon/src/impd/{create-impd-imps,create-impd-moves,create-peer-repository-link,create-impd.test}.ts",
-              "services/daemon/src/test-utils/imp-ops/{create-memory-artifact-repository,create-set-peer,create-stopping-artifact-repository,create-stub-registry,create-test-artifact-sets,create-test-backend-sets}.ts"
-            ],
-            "reason": "Only moves read the artifact sets. Keep a saved file through Files in the core."
           },
           {
             "name": "daemon-image-service-imports",
@@ -2193,151 +2013,16 @@
             "reason": "A run also takes the capture, the held imp and the room on the disk, by their types."
           },
           {
-            "name": "daemon-legacy-trust-imports",
-            "from": ["daemon-legacy-trust-consumers"],
-            "to": ["daemon-parts"],
-            "allow": [
-              "daemon-move-peers",
-              "daemon-move-set-routes",
-              "daemon-move-trust",
-              "daemon-access-entries"
-            ],
-            "reason": "The host and peer routes use move trust, signed answers, the reads of a set and Access."
-          },
-          {
-            "name": "daemon-layer-move-peers",
-            "from": ["daemon-move-peers"],
-            "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-move-peers", "daemon-move-trust", "daemon-move-peer-inputs"],
-            "reason": "A signed call needs only move trust, the issuer records and the platform's streams and timers."
-          },
-          {
-            "name": "daemon-layer-move-sets",
-            "from": ["daemon-move-sets"],
-            "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-move-sets", "daemon-move-peers", "daemon-move-set-inputs"],
-            "reason": "The sets read and write saved files through the storage contract. Pass other calls in through create-parts.ts."
-          },
-          {
             "name": "daemon-layer-host-identity",
             "from": ["daemon-host-identity"],
             "allow": ["daemon-host-identity", "daemon-durable-files"],
             "reason": "Host identity needs only the platform's durable file writer."
           },
           {
-            "name": "daemon-layer-move-claims",
-            "ignore": ["**/*.test.ts"],
-            "from": ["daemon-move-claims"],
-            "allow": [
-              "daemon-move-claims",
-              "daemon-claim-contract",
-              "daemon-held-record",
-              "daemon-turn-reads",
-              "daemon-move-inputs"
-            ],
-            "reason": "A move holds its imp through the claim contract of the core. Pass the host work in."
-          },
-          {
-            "name": "daemon-layer-move-grants",
-            "from": ["daemon-move-grants"],
-            "allow": [
-              "daemon-move-grants",
-              "daemon-move-readers",
-              "daemon-move-grant-inputs",
-              "daemon-secret-types"
-            ],
-            "reason": "A move asks the secrets and grants service, passed in, to write or drop the grants of its imp."
-          },
-          {
-            "name": "daemon-layer-move-set-types",
-            "from": ["daemon-move-set-types"],
-            "allow": ["daemon-move-set-types", "daemon-move-set-type-inputs"],
-            "reason": "The types of a set name only a saved file and the transaction it commits in."
-          },
-          {
-            "name": "daemon-layer-move-readers",
-            "from": ["daemon-move-readers"],
-            "allow": [
-              "daemon-checkpoint-identity",
-              "daemon-move-readers",
-              "daemon-move-set-types",
-              "daemon-grant-formats",
-              "daemon-move-inputs"
-            ],
-            "reason": "Read only the stored move formats, grant records and VM metadata."
-          },
-          {
-            "name": "daemon-layer-move-transfers",
-            "from": ["daemon-move-transfers"],
-            "allow": [
-              "daemon-move-transfers",
-              "daemon-move-readers",
-              "daemon-move-set-types",
-              "daemon-move-inputs",
-              "daemon-move-transfer-inputs"
-            ],
-            "reason": "Move transfers use the operation journal, file holds and storage keys."
-          },
-          {
             "name": "daemon-layer-grant-formats",
             "from": ["daemon-grant-formats"],
             "allow": ["daemon-grant-formats"],
             "reason": "Keep the grant formats independent of move, backup and broker operations."
-          },
-          {
-            "name": "daemon-copy-reader",
-            "from": ["daemon-imp-ops"],
-            "to": ["daemon-definition-readers"],
-            "ignore": [
-              "services/daemon/src/imp-ops/moves/{read-move-header,create-staged-imp,create-set-move-receive.test}.ts"
-            ],
-            "reason": "Only the copy readers and writers use the definition."
-          },
-          {
-            "name": "daemon-layer-imp-ops",
-            "from": ["daemon-imp-ops"],
-            "ignore": [
-              "**/*.{test,e2e}.{ts,tsx}",
-              "**/{test-utils,smoke,mocks}/**",
-              "**/test-setup.ts"
-            ],
-            "allow": [
-              "daemon-checkpoint-identity",
-              "daemon-access-entries",
-              "daemon-backups",
-              "daemon-image-record",
-              "daemon-state-move",
-              "daemon-platform",
-              "daemon-host-net",
-              "daemon-artifacts",
-              "daemon-stored-files",
-              "daemon-vm",
-              "daemon-imps",
-              "daemon-network",
-              "daemon-identity",
-              "daemon-move-claims",
-              "daemon-move-grants",
-              "daemon-move-peers",
-              "daemon-move-readers",
-              "daemon-move-sets",
-              "daemon-move-transfers",
-              "daemon-move-trust",
-              "daemon-grant-formats",
-              "daemon-definition-readers",
-              "daemon-capture-contract",
-              "daemon-core-saved-memory",
-              "daemon-file-hold-contract",
-              "daemon-held-record",
-              "daemon-turn-entry",
-              "daemon-claim-contract",
-              "daemon-create-request",
-              "daemon-checkpoint-record",
-              "daemon-checkpoint-replays",
-              "daemon-imp-ops",
-              "daemon-network-policy-entries",
-              "daemon-secret-types"
-            ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
           {
             "name": "daemon-layer-api",
@@ -2361,12 +2046,7 @@
               "daemon-host-net",
               "daemon-vm",
               "daemon-imps",
-              "daemon-network",
               "daemon-identity",
-              "daemon-imp-ops",
-              "daemon-move-peers",
-              "daemon-move-set-routes",
-              "daemon-move-trust",
               "daemon-surface",
               "daemon-core-create",
               "daemon-core-host-memory",
@@ -2380,7 +2060,7 @@
               "daemon-sign-in-entries",
               "daemon-wake-proxy-peers"
             ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
+            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, identity, surface"
           },
           {
             "name": "daemon-vm-folder-config",
@@ -2665,9 +2345,7 @@
               "daemon-host-net",
               "daemon-vm",
               "daemon-imps",
-              "daemon-network",
               "daemon-identity",
-              "daemon-imp-ops",
               "daemon-surface",
               "daemon-api",
               "daemon-drivers",
@@ -2929,9 +2607,6 @@
         "services/daemon/src/platform/db/{drop-unnamed-image-pins,remove-image-name,write-image-name}.ts",
         // services/secrets-and-grants
         "services/daemon/src/platform/secrets/scoped-grant-schema.ts",
-        // features/moves
-        "services/daemon/src/platform/caller/build-host-principal.ts",
-        "services/daemon/src/platform/db/{probe-slot-free,read-move-ticket,read-send-ticket,read-staged-imp,read-trusted-issuer,remove-finished-send-tickets,write-peer-nonce,write-send-outcome}.ts",
         // the credential broker
         "services/daemon/src/platform/db/{read-broker-peer,write-audit-entry}.ts",
         // core/files
@@ -2941,7 +2616,7 @@
         "services/daemon/src/platform/db/{append-imp-change,append-imp-event,create-imp-event-log,event-bus,imp-log-entry,is-host-label-change,is-imp-set-change,read-imp-events-after,tail-imp-events}.ts",
         // the network slots of core/life
         "services/daemon/src/platform/{attachment-schema,guest-link-schema}.ts",
-        "services/daemon/src/platform/db/{allocate-slot,list-slot-leases,list-taken-slots,read-guest-link,read-slot-lease,slot-lease,slot-taken-error,to-slot-lease,write-guest-link,write-lease-attachment,write-lease-state,write-slot-lease}.ts",
+        "services/daemon/src/platform/db/{allocate-slot,list-slot-leases,list-taken-slots,read-guest-link,read-slot-lease,slot-lease,to-slot-lease,write-guest-link,write-lease-attachment,write-lease-state,write-slot-lease}.ts",
         // the rows of an imp, in the core
         "services/daemon/src/platform/db/{build-address-refusal-error,find-address-refusal,imp-clash-error,imps-schema,list-cold-boots,list-imps,read-address-refusal,read-imp-by-ref,read-imp-by-target,read-open-captures,read-open-removals,require-free-host-label,to-imp-attributes,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,to-move-claim,types,update-imp-settings}.ts",
         "services/daemon/src/platform/errors/{address-taken-error,build-not-found-error}.ts",
@@ -3019,7 +2694,7 @@
       // journey can show that the limit is lifted, so each goes through the one helper
       "files": [
         "adapters/client/src/connection/send-long-call.ts",
-        "services/daemon/src/platform/process/send-long-request.ts",
+        "services/daemon/src/features/moves/peers/send-long-request.ts",
         "services/daemon/src/services/wake-proxy/create-proxy-forwarder.ts"
       ],
       "rules": {

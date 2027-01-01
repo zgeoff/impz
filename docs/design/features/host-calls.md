@@ -191,12 +191,19 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it leaves no key file when the write of the key is cut off, and the next start makes one` and
       `it makes a whole key after a start that died half way through writing one` in
       `features/moves/trust/load-or-create-host-key.test.ts`
-- [ ] "it answers the same call twice with the same answer" passes for `open`, `accept`, `done` and
-      `drop`.
+- [x] "it answers the same call twice with the same answer" passes for `open`, `accept`, `done` and
+      `drop`: `it answers the call open twice with the same answer, and brings one imp`,
+      `it answers the call accept twice with the same answer, and removes the imp once`, the same
+      for `done`, and `it answers the call drop twice with the same answer` in
+      `features/moves/tickets/create-move-tickets.test.ts`
 - [x] A call that is old, repeated or signed for another request is refused:
-      `it answers $status for a request signed $row`, `it refuses a replayed call with a conflict`
-      and `it refuses an open call whose body changed after it was signed, and claims no nonce` in
-      `surface/moves/create-move-peer-handler.test.ts`
+      `it answers 401 for a call signed 90 s old` and `it refuses a call that it took before` in
+      `impd/build-arrival-host.test.ts`, and
+      `it refuses a request with the signature of another path, unsigned` and
+      `it refuses a call whose body changed after it was signed` in
+      `features/moves/tickets/create-peer-handler.test.ts`
 - [x] The open reads of a host that is no longer trusted end, and no other host's:
-      `it ends the open reads of a host that is no longer trusted` in
-      `surface/moves/create-move-peer-handler.test.ts`
+      `it cuts a file that it serves once trust in the reader ends` in
+      `features/moves/tickets/create-peer-handler.test.ts` and
+      `#removeIssuer ends the open reads of that issuer, and no other issuer’s` in
+      `features/moves/trust/create-trust-bundle.test.ts`

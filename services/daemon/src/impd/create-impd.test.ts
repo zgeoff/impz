@@ -34,17 +34,9 @@ import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../config';
 import { readTaggedArtifact } from '../core/files/artifacts/read-tagged-artifact';
-import { runPartHashes } from '../core/files/artifacts/run-part-hashes';
 import { buildSleepTag } from '../core/files/build-sleep-tag';
 import { WAKE_KIND, WakeParamsSchema } from '../core/life/load/wake-params';
 import { SLEEP_KIND } from '../core/life/sleep/sleep-params';
-import { signPeerAnswer } from '../features/moves/peers/sign-peer-answer';
-import {
-  ARTIFACT_FETCH_KIND,
-  ARTIFACT_PUBLISH_KIND,
-  INDEX_MEDIA_TYPE,
-} from '../features/moves/sets/constants';
-import { createArtifactSets } from '../features/moves/sets/create-artifact-sets';
 import { readServiceToken } from '../features/sign-in/test-utils/read-service-token';
 import { seedServiceFiles } from '../features/sign-in/test-utils/seed-service-files';
 import { pickGuestNic } from '../host-net/leases/pick-guest-nic';
@@ -52,14 +44,11 @@ import { DEFAULT_BUILD_IMAGE } from '../imps/docker-contract/default-build-image
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import { createImp, listImps, readImpByName } from '../platform/db/list-imps';
 import type { DirectImpDatabase, ImpDatabase } from '../platform/db/open-database';
-import { writeMoveTicket } from '../platform/db/read-move-ticket';
 import { CORE_MIGRATIONS, runMigrations } from '../platform/db/run-migrations';
 import { ImpdError } from '../platform/errors/impd-error';
 import { runChecked } from '../platform/process/run-checked';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
 import { createImage } from '../services/images/storage/create-image';
-import { buildMockMoveTicketRow } from '../test-utils/imp-ops/build-mock-move-ticket-row';
-import { createStubPeerHost } from '../test-utils/imp-ops/create-stub-peer-host';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createFilesTar } from '../test-utils/imps/create-files-tar';
@@ -826,7 +815,7 @@ test('it keeps an unregistered claim through startup and logs its owner', async 
   );
 });
 
-test('it shows a moved source in its move status alone, and lets no call start or remove it', async () => {
+test('it hides an imp that this host handed over, and lets no call start or remove it', async () => {
   const ctx = await setupTest();
 
   const client = ctx.client;
@@ -836,11 +825,9 @@ test('it shows a moved source in its move status alone, and lets no call start o
   const id = source.id;
 
   const read = await client.tokens.create({ name: 'reader', scope: 'read', imps: ['dev'] });
-  const other = await client.tokens.create({ name: 'other', scope: 'manage', imps: ['elsewhere'] });
   const own = await client.tokens.create({ name: 'operator', scope: 'manage', imps: ['dev'] });
 
   const reader = ctx.buildClient(read.secret);
-  const stranger = ctx.buildClient(other.secret);
   const operator = ctx.buildClient(own.secret);
   const target = { name: 'dev' };
   const missing = { code: 'NOT_FOUND', data: { kind: 'imp', name: 'dev' } };
@@ -865,10 +852,6 @@ test('it shows a moved source in its move status alone, and lets no call start o
 
   await expect(client.exec.ticket(target)).rejects.toMatchObject(missing);
   await expect(client.imps.policy(target)).rejects.toMatchObject(missing);
-  await expect(reader.moves.status({ name: id })).resolves.toStrictEqual({ state: 'moved' });
-  await expect(reader.moves.abort(target)).rejects.toMatchObject({ code: 'FORBIDDEN' });
-  await expect(stranger.moves.status(target)).rejects.toMatchObject(missing);
-  await expect(stranger.moves.abort(target)).rejects.toMatchObject(missing);
 });
 
 test('it recovers a claim after matching the running VM and before afterImps', async () => {
@@ -1966,169 +1949,6 @@ test('it parks an unknown operation before reconciling imps at startup', async (
       expect.stringContaining('parked: no operation of kind shelf.build is defined'),
       expect.stringContaining('imp=dev firecracker is gone'),
     ],
-  });
-});
-
-test('it finishes the startup recovery of a publish that waits for a seal, with no reconciler running yet', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const [image] = await readArtifacts(ctx.db);
-
-  invariant(image !== undefined);
-
-  // only the shape of the operation is read, to queue it; impd's own runner runs it
-  const [publish] = createArtifactSets({
-    db: ctx.db,
-    storage: ctx.storage,
-    now: ctx.now,
-    hashParts: (paths, signal) => runPartHashes(paths, signal, runCommand),
-    diskBudget: ctx.diskBudget,
-    findRunner: () => {
-      throw new Error('this definition only queues the operation');
-    },
-    findArtifacts: () => ctx.artifacts,
-    repositories: {},
-    connectPeer: () => {
-      throw new Error('this definition only queues the operation');
-    },
-    readPeerCall: () => Promise.reject(new Error('this definition only queues the operation')),
-  }).definitions;
-
-  invariant(publish !== undefined);
-
-  await ctx.db.transaction().execute((trx) =>
-    queueOperation(
-      trx,
-      publish,
-      {
-        params: {
-          requestId: 'request-1',
-          name: 'set-1',
-          repositoryKind: 'registry',
-          artifactIds: [image.id],
-          holder: 'pin:test',
-          annotations: {},
-          streamIds: [],
-        },
-        principal: 'impd',
-        targetId: null,
-        parentId: null,
-        retryKey: null,
-        now: Date.UTC(2026, 0, 1),
-      },
-      buildTimeSortedIds(),
-    ),
-  );
-
-  await ctx.restartImpd();
-
-  const [operation] = await readOperationsOfKind(ctx.db, ARTIFACT_PUBLISH_KIND);
-  const [sealed] = await readArtifacts(ctx.db);
-
-  expect({ state: operation?.state, hasDigest: sealed?.digest !== null }).toStrictEqual({
-    state: 'failed',
-    hasDigest: true,
-  });
-});
-
-test('it finishes the startup recovery of a fetch that a restart cut by reading a signed set from the peer', async () => {
-  const sender = await createStubPeerHost([]);
-
-  const requests: string[] = [];
-
-  const ctx = await setupTest({
-    boundaries: {
-      moves: {
-        fetch: (request) => {
-          requests.push(new URL(request.url).pathname);
-
-          return signPeerAnswer(
-            sender.signer,
-            { method: request.method, targetUri: request.url, headers: request.headers },
-            Response.json({
-              schemaVersion: 2,
-              mediaType: INDEX_MEDIA_TYPE,
-              manifests: [],
-              annotations: {},
-            }),
-          );
-        },
-      },
-    },
-  });
-
-  await ctx.client.hosts.trust({
-    name: 'sender',
-    key: sender.key,
-    url: 'http://100.64.0.2:7070',
-  });
-
-  // only the shape of the operation is read, to queue it; impd's own runner runs it
-  const [, fetch] = createArtifactSets({
-    db: ctx.db,
-    storage: ctx.storage,
-    now: ctx.now,
-    hashParts: (paths, signal) => runPartHashes(paths, signal, runCommand),
-    diskBudget: ctx.diskBudget,
-    findRunner: () => {
-      throw new Error('this definition only queues the operation');
-    },
-    findArtifacts: () => ctx.artifacts,
-    repositories: {},
-    connectPeer: () => {
-      throw new Error('this definition only queues the operation');
-    },
-    readPeerCall: () => Promise.reject(new Error('this definition only queues the operation')),
-  }).definitions;
-
-  invariant(fetch !== undefined);
-
-  await writeMoveTicket(
-    ctx.db,
-    buildMockMoveTicketRow({ id: 't1', kind: 'set', set_secret: 's', peer_issuer: sender.issuer }),
-  );
-
-  await ctx.db.transaction().execute((trx) =>
-    queueOperation(
-      trx,
-      fetch,
-      {
-        params: {
-          requestId: 'request-1',
-          name: 'move/t1',
-          repository: {
-            kind: 'peer',
-            url: 'http://100.64.0.2:7070',
-            issuer: sender.issuer,
-            ticketId: 't1',
-          },
-          holder: 'pin:test',
-          tags: 'drop',
-          maxBytes: null,
-          roomBytes: null,
-          stream: null,
-          history: null,
-          indexDigest: null,
-        },
-        principal: 'impd',
-        targetId: null,
-        parentId: null,
-        retryKey: null,
-        now: Date.UTC(2026, 0, 1),
-      },
-      buildTimeSortedIds(),
-    ),
-  );
-
-  await ctx.restartImpd();
-
-  const [operation] = await readOperationsOfKind(ctx.db, ARTIFACT_FETCH_KIND);
-
-  expect({ requests, state: operation?.state }).toStrictEqual({
-    requests: ['/move/set/index'],
-    state: 'succeeded',
   });
 });
 

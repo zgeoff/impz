@@ -9,14 +9,7 @@ interface Entry {
   readonly route: Route | null;
 }
 
-const API_PATHS = [
-  '/health',
-  '/rpc*',
-  '/move/:step',
-  '/move/send/:call',
-  '/move/set/index',
-  '/move/set/blob/:hex',
-];
+const API_PATHS = ['/health', '/rpc*'];
 
 export function createRouteRegistry(parts: readonly ApiPart[]) {
   const entries: Record<Listener, Entry[]> = { api: [], public: [] };

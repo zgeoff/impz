@@ -1,6 +1,7 @@
 import * as z from 'zod';
 import { partFlagSchemas } from '../generated/part-flag-schemas';
 import { GuestArchSchema } from './guest-arch-schema';
+import { HostKeySchema, ThumbprintSchema } from './host-key-schema';
 import { IdentityIssuerSchema } from './identity-trust-document-schema';
 
 const CountSchema = z.int().nonnegative();
@@ -141,10 +142,6 @@ const SystemFeaturesSchema = z.object({
   // An impd without this signs no move request, checks none, and takes a move ticket with no
   // issuer.
   signedMoves: z.boolean().optional(),
-
-  // An impd with this on takes `moves.send` with `{ name, to }`, where `to` is the issuer of a
-  // trusted host, and moves the imp over a set in one call.
-  moveSets: z.boolean().optional(),
 
   // An impd without this drops `project` and `labels` on `imps.create` and `imps.fork`, and on
   // `imps.update`, unread, so the call makes or changes an imp with no project or labels.
@@ -334,6 +331,9 @@ export const SystemInfoSchema = z.object({
 
   // null while IMP_TAILNET_NAMES is off
   tailnetNames: TailnetNamesSchema.nullable().optional(),
+
+  // the key that this host signs its calls to other hosts with
+  moves: z.object({ issuer: HostKeySchema.shape.kid, thumbprint: ThumbprintSchema }).optional(),
 });
 
 export type SystemInfo = z.infer<typeof SystemInfoSchema>;

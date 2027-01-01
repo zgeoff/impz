@@ -69,10 +69,9 @@ A ticked line names the test that proves it, with a path that starts in `service
 
 - [x] When Tailscale answers within the 20 seconds, a name goes before the hand-over is answered,
       and a second call for the same imp is safe:
-      `it lets a name go before the hand-over is answered` in
-      `src/features/tailnet-names/create-tailnet-names.test.ts`, and
-      `it releases the tailnet name before it answers an accept` in
-      `src/imp-ops/moves/create-send-tickets.test.ts`
+      `it lets a name go before the hand-over is answered` and
+      `it takes the name of an imp away before the host that takes the imp hears that it may` in
+      `src/features/tailnet-names/create-tailnet-names.test.ts`
 - [x] A pass that began before the hand-over doesn't put the name back:
       `it puts no name back for an imp that was handed over` in
       `src/features/tailnet-names/create-tailnet-names.test.ts`

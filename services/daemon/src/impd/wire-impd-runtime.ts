@@ -95,6 +95,7 @@ export function wireImpdRuntime(config: Config, deps: Readonly<ImpdDeps>, ports:
     moves: {
       readSelf: () => self,
       isPeerAddress: buildPeerRanges(config.moves.testCidr).isAllowed,
+      clock: deps.clock,
     },
     idleSleep: {
       settings: config,

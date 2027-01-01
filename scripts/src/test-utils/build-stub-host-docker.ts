@@ -52,6 +52,7 @@ case "$*" in
   "exec imp-host ${cli} ls --help") ${oldNameHelp} ;;
   "exec imp-host ${cli} ${list}") echo ${formatShellWord(imps)} ;;
   "exec imp-host impz operations list") echo '[]' ;;
+  "exec imp-host sh -c "*/rpc/moves/list) printf 'not found\\n404' ;;
   "exec imp-host sh -c command -v sqlite3 || true") echo /usr/bin/sqlite3 ;;
   "exec -i imp-host sqlite3 "*" /var/lib/imp/db/imp.sqlite") cat > /dev/null ;;
   "exec imp-host ${cli} sleep "${formatShellWord(stub.sleeplessImp ?? '')}) exit 1 ;;

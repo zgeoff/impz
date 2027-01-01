@@ -82,99 +82,35 @@ test.each([
 
 test.each([
   {
-    name: 'a sending imp with no outcome on record as pending',
-    state: 'sending' as const,
-    status: {
-      set: { ticketId: 't1', phase: 'open' as const, outcome: null, peer: 'host:b' },
-    },
-    expected: {
-      kind: 'sending',
-      ticketId: 't1',
-      phase: 'open',
-      outcome: 'pending',
-      peer: 'host:b',
-    },
+    name: 'an imp on its way out',
+    ticket: { side: 'source' as const, phase: 'offered' as const, isOpen: true, why: null },
+    expected: { kind: 'sending', ticketId: 't1', phase: 'offered', peer: 'b' },
   },
   {
-    name: 'a moved imp with the outcome the sender recorded',
-    state: 'moved' as const,
-    status: {
-      set: {
-        ticketId: 't2',
-        phase: 'accepted' as const,
-        outcome: 'moved' as const,
-        peer: 'host:b',
-      },
+    name: 'an imp that the other host refused, with the reason',
+    ticket: {
+      side: 'source' as const,
+      phase: 'aborted' as const,
+      isOpen: false,
+      why: { code: 'DISK_FULL', message: 'no room' },
     },
-    expected: {
-      kind: 'sending',
-      ticketId: 't2',
-      phase: 'accepted',
-      outcome: 'moved',
-      peer: 'host:b',
-    },
+    expected: { kind: 'sending', ticketId: 't1', phase: 'aborted', peer: 'b', why: 'no room' },
   },
   {
-    name: 'a sending imp whose older sender names no receiver',
-    state: 'sending' as const,
-    status: { set: { ticketId: 't0', phase: 'open' as const, outcome: null } },
-    expected: {
-      kind: 'sending',
-      ticketId: 't0',
-      phase: 'open',
-      outcome: 'pending',
-      peer: null,
-    },
-  },
-  {
-    name: 'a receiving imp with its ticket and the sender',
-    state: 'receiving' as const,
-    status: { receive: { ticketId: 't3', peer: 'host:a' } },
-    expected: { kind: 'receiving', ticketId: 't3', peer: 'host:a' },
-  },
-  {
-    name: 'a receiving imp whose sender is no longer on record',
-    state: 'receiving' as const,
-    status: { receive: { ticketId: 't4', peer: null } },
-    expected: { kind: 'receiving', ticketId: 't4', peer: null },
-  },
-  {
-    name: 'an imp whose last move aborted and cleared its mark, as aborted',
-    state: undefined,
-    status: {
-      set: { ticketId: 't5', phase: 'open' as const, outcome: 'aborted' as const, peer: 'host:b' },
-    },
-    expected: {
-      kind: 'sending',
-      ticketId: 't5',
-      phase: 'open',
-      outcome: 'aborted',
-      peer: 'host:b',
-    },
-  },
-  {
-    name: 'an imp that came back after a finished move, as none',
-    state: undefined,
-    status: {
-      set: {
-        ticketId: 't6',
-        phase: 'accepted' as const,
-        outcome: 'moved' as const,
-        peer: 'host:b',
-      },
-    },
+    name: 'an imp that came here, as none',
+    ticket: { side: 'target' as const, phase: 'done' as const, isOpen: false, why: null },
     expected: undefined,
   },
 ])('#buildExplanation shows the move of $name', (row) => {
-  const imp = buildMockImp({
-    name: 'web',
-    state: 'stopped',
-    ...(row.state !== undefined && { move: row.state }),
-  });
+  const imp = buildMockImp({ name: 'web', state: 'stopped' });
 
   const explanation = buildExplanation(imp, { cause: 'unknown' }, [], {
-    state: row.state ?? null,
-    ...row.status,
+    ticket: 't1',
+    peer: 'b',
+    imp: { id: imp.id, name: imp.name, project: null },
+    left: [],
+    changedAtMs: 0,
+    ...row.ticket,
   });
 
   expect(explanation.move).toStrictEqual(row.expected);

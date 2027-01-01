@@ -2,47 +2,67 @@ import type { openTableCore } from '../core/tables/open-table-core';
 import { createMoves } from '../features/moves/create-moves';
 import { GENERATED_TABLES } from '../features/moves/generated-tables';
 import type { Rows } from '../features/moves/generated-tables';
+import type { PeerSigner } from '../features/moves/peers/peer-signer';
+import type { PeerDeps } from '../features/moves/peers/send-to-peer';
 import { createMoveTickets } from '../features/moves/tickets/create-move-tickets';
 import type { MoveTickets, MoveTicketsDeps } from '../features/moves/tickets/create-move-tickets';
+import { createPeerHandler } from '../features/moves/tickets/create-peer-handler';
+import type { PeerHandler, PeerHandlerDeps } from '../features/moves/tickets/create-peer-handler';
+import { createTicketQueries } from '../features/moves/tickets/create-ticket-queries';
 import { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
+import type { ImpDatabase } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { createLateParts } from './create-late-parts';
+import { createMoveCallers } from './create-move-callers';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import type { MovesAssembly } from './types';
-
-export type { PeerDeps } from '../features/moves/peers/send-to-peer';
 
 export type {
   ArrivalHost,
   ArrivedImp,
   ArrivedMemory,
+  DepartedMemory,
+  DepartingImp,
+  DepartureHost,
   MemoryPaths,
   WantedName,
 } from '../features/moves/tickets/types';
 
 type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
 
-interface MovesCore extends Pick<Tables, 'openTables' | 'transact'> {
+interface MovesCore extends Pick<Tables, 'openTables' | 'readLegacyQueries' | 'transact'> {
+  readonly db: ImpDatabase;
   readonly moves: MovesAssembly;
+  readonly stopping: AbortSignal;
 }
 
-export type TicketHost = Omit<
-  MoveTicketsDeps,
-  'log' | 'readTrustEnd' | 'readTrusted' | 'tables' | 'transact'
->;
+export interface TicketHost
+  extends
+    Omit<
+      MoveTicketsDeps,
+      'log' | 'peer' | 'readTrustEnd' | 'readTrusted' | 'stopping' | 'tables' | 'transact'
+    >,
+    Pick<PeerHandlerDeps, 'readPeerUrl' | 'recordCall'> {
+  readonly peer: Omit<PeerDeps, 'signer'> & Pick<PeerSigner, 'sign'>;
+}
 
-const TICKETS_EVERY_MS = 5000;
+export interface OpenedMoves {
+  readonly tickets: MoveTickets;
 
-// The trust list is made apart, because the peer reads need it before any part starts. The tickets
-// open once the imps exist, which is before any loop starts.
+  // answers a request of another host from the address that sent it
+  readonly respond: PeerHandler;
+}
+
+// The tickets open once the imps exist, which is before any call, hook or loop of the part runs.
 export function assembleMoves(core: MovesCore) {
   const tables = core.openTables<Rows>(GENERATED_TABLES);
-  const opened = createLateParts<MoveTickets>('the tickets of moves open before their loop starts');
+  const opened = createLateParts<OpenedMoves>('the tickets of moves open before their part runs');
+  const assembly = core.moves;
 
   const trust = createTrustBundle({
     tables,
     transact: core.transact,
-    readSelf: core.moves.readSelf,
+    readSelf: assembly.readSelf,
     logUnreadable: (issuer) => {
       getImpdLogger('api').error(
         'trusted issuer {issuer} is not a host with keys, so it is left out',
@@ -52,30 +72,53 @@ export function assembleMoves(core: MovesCore) {
   });
 
   return {
-    trust,
-    openTickets: (host: TicketHost): MoveTickets => {
+    openTickets: (host: TicketHost): OpenedMoves => {
+      const { sign, ...peer } = host.peer;
+      const log = buildMoveLog();
+      const self = assembly.readSelf();
+
+      const signer: PeerSigner = {
+        issuer: self.issuer,
+        sign,
+        readIssuer: trust.readTrusted,
+        now: host.nowMs,
+      };
+
       const tickets = createMoveTickets({
         ...host,
+        peer: { ...peer, signer },
         tables,
         transact: core.transact,
         readTrusted: trust.readTrusted,
         readTrustEnd: trust.readTrustEnd,
-        log: buildMoveLog(),
+        stopping: core.stopping,
+        log,
       });
 
-      opened.attach(tickets);
+      const respond = createPeerHandler({
+        tickets,
+        signer,
+        readPeerUrl: host.readPeerUrl,
+        isPeerAddress: assembly.isPeerAddress,
+        readTrustEnd: trust.readTrustEnd,
+        recordCall: host.recordCall,
+        nowMs: host.nowMs,
+        log,
+      });
 
-      return tickets;
-    },
-    part: {
-      ...createMoves({ ...core.moves, trust }),
+      opened.attach({ tickets, respond });
 
-      // a loop first runs one interval after the start
-      open: async (): Promise<undefined> => {
-        await opened.read().run();
-      },
-      loops: [{ name: 'moves', everyMs: TICKETS_EVERY_MS, run: () => opened.read().run() }],
+      return { tickets, respond };
     },
+    part: createMoves({
+      ...assembly,
+      ...createMoveCallers(core),
+      trust,
+      queries: createTicketQueries({ tables }),
+      readTickets: () => opened.read().tickets,
+      answerPeer: (request, address) => opened.read().respond(request, address),
+      stopping: core.stopping,
+    }),
   };
 }
 

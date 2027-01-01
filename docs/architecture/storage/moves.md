@@ -1,146 +1,125 @@
 # Moves between hosts
 
-A move transfers the right to run an imp between hosts. The source claims its imp before sending
-data. The destination claims its copy when it creates it and makes it runnable only after the source
-gives up that right. The source waits for the destination to confirm the commit before removing its
-copy, so a lost reply can delay cleanup without letting both hosts run the imp.
+A move gives an imp from one host, the source, to another, the target. Either host can stop at any
+moment, and any message between them can be lost, so one commit on the source decides who has the
+imp. Before that commit the imp belongs to the source, and after it to the target. Each host stores
+what it is about to do before the other host can hear of it, so after a restart it goes on from its
+own record. A lost answer can delay the end of a move, and can't leave two usable imps or none.
 
 ```mermaid
 sequenceDiagram
     participant S as Source
-    participant D as Destination
-    S->>D: Open a ticket
-    D->>S: Fetch and verify the set
-    D->>D: Stage the imp
-    D->>S: Accept
-    S->>S: Record moved
-    S-->>D: Report the outcome
-    D->>D: Commit the staged imp
-    D->>S: Done
-    S->>S: Remove the source copy
+    participant T as Target
+    S->>T: check
+    S->>S: claim and stop the imp, capture its disk
+    S->>T: open the ticket
+    T->>S: read the index and the files
+    T->>T: create the imp under a claim
+    T->>S: accept
+    S->>S: commit: the imp is given away
+    S-->>T: moved, with the grants that are left
+    T->>T: commit: the imp is here
+    T->>S: done
+    S->>S: remove its copy
 ```
 
-While the source's claim holds an imp, impd returns `MOVING` for ordinary operations that wait for
-the imp's lock. A ticket binds a transfer to the trusted peer and the expected imp name and project.
-An artifact set is an index with the move header and the list of artifacts the destination can
-fetch.
+A ticket is the row that each host keeps about one move, under an ID that both share. Its phase says
+how far that host has come. A claim marks an imp as belonging to one piece of work. impd then
+refuses everybody else who wants to change the imp, except to take a grant away from it.
 
-See [Saved artifacts](./artifacts.md) for artifact holds and
-[Durable operations](../state/operations.md) for how impd records work it can resume or undo.
+[Saved disks and memory](./artifacts.md) covers how impd stores the files that a move sends, and
+[Guest networking](../network/guest-networking.md) the link that a guest's memory expects.
 
-## Tickets and staging
+## Tickets
 
-The user authorizes the move through the control API. In production, the hosts use a separate peer
-protocol over the tailnet. The receiving host verifies the peer's signature and rejects stale or
-replayed requests. For a ticketed call, the peer must also present the ticket secret and sign as the
-host named on the ticket. After authentication, the receiving host signs each reply, including
-refusals, so its peer can verify which host replied and which request it answered.
+A phase changes in the same transaction as the claim, the imp and the holds that the phase is about,
+so a restart never finds a phase that its records contradict. One loop on each host takes a ticket
+one step on from its phase, and tries a failed step again, so each step has to be safe to repeat. A
+call between the hosts gets the same answer the second time while the two still trust each other,
+because the host that asks may have lost the first one.
 
-Every move goes over an artifact set, for a running, stopped or sleeping imp. `IMP_MOVE_SETS` is on
-by default, and a host with it set to `false` refuses to start or open a move, as the source and as
-the destination. A move whose ticket was open before the change still finishes. With
-`impz move --stop`, the CLI stops the imp first, so it moves without its memory. That stop can end
-the imp's leases. Without `--stop`, the source stops a running imp only if its leases allow it. A
-move refuses an imp with public exposure.
+A move is no durable operation: the work belongs to two hosts, and outlives the imp on one of them.
+A ticket stays when its imp goes, so a late question still gets its answer, and a host that goes
+back to an older copy of its database can find out which imps it gave away.
 
-`POST /move/open` checks the destination name and host label, the offered disk format and available
-space. The destination also limits how many live tickets each peer can hold and how many the host
-can hold in total. Keep the disk's logical length separate from its storage budget so a sparse disk
-can fit even when its length exceeds free space. The destination takes a bounded ZFS stream when
-both hosts support it and the source offers it, or takes a disk file when offered. If the
-destination stays up, reserve space for the disk from fetch through imp creation. Hold space for the
-fetched deltas and their replay through checkpoint creation. At creation, the destination clones the
-staged disk, and the clone shares the staged disk's blocks.
+## What the source sends
 
-Keep the source's start operation responsible for the claim and artifact holds until it records the
-send ticket. If the start fails before recording the ticket, the source undoes the start and can
-leave a previously running imp stopped. Once the source records the ticket, the move proceeds under
-that ticket and the peer can fetch the set. The destination can resume using its ticket after a
-restart. It drops an unclaimed ticket when the first-read deadline passes.
+The source asks the target whether it would take the imp before it touches the imp, so a target that
+is full, or has an imp of that name, leaves a running imp running and a sleeping imp its memory. An
+imp whose move fails after the stop stays stopped on the source.
 
-## Verifying the copy
+The source claims the imp before it stops it, and exports it in the same commit, so nothing can be
+added to the imp after its copy is written. A grant can still be taken away, which
+[the hand-over](#the-sources-outcome) accounts for. The ticket holds every file of the copy until it
+ends, so a file stays readable after somebody removes the checkpoint that it belongs to.
 
-The source serves blobs within the ticket's set. Check the index's checkpoint count and disk lengths
-against the ticket before fetching blobs listed in the index. Keep the fetched checkpoint history
-within the ticket's space limit. The destination verifies the signed index and checks the fetched
-bytes against their declared sizes and digests. The destination can reuse an artifact if it holds
-one with the same ID and digest. Keep the move header checks separate from those byte checks. Before
-staging the imp, the destination checks the imp name and project, and checks for a conflict with a
-local imp. The destination checks that the disk length matches the header and that the rounded
-length fits the ticket's limit. The destination records the ticket when it creates the imp, so a
-retry can find that ticket's copy and leave other tickets' copies alone.
-
-The source sends the image's identity. Either host can lack the image. The source carries the imp's
-credential grants in the header and leaves its leases behind. Seal the checkpoint deltas before
-opening the ticket. Replay the deltas oldest first on one working disk so checkpoints share
-unchanged blocks. Before retrying an interrupted replay, remove the ticket's partial checkpoints and
-working disk. Release the checkpoint history only after replay finishes so you can skip replay on a
-retry if you no longer hold the history.
-
-The destination restores the grants only when it trusts the source with `--grants` (`is_grants_kept`
-on the trusted issuer, which migration 077 adds). The call that starts a move goes to the source
-alone, so a destination that restored grants unasked would let a caller on the source attach the
-destination's own secrets by name. The create step reads the trusted issuer that the ticket names,
-and the settle step reads it again on each try of the commit, because the owner may turn `--grants`
-off at any time before the imp commits. When the issuer keeps no grants, or is no longer trusted,
-either step removes the staged imp's grants and logs each one as
-`grant <secret> not kept: <reason>`. Otherwise the destination restores each grant by its secret's
-name, and skips a scoped grant when the destination's secret has another binding. A grant write
-replaces the one before it, so a rerun after a restart leaves the same grants, and the grant rows go
-with the staged imp when an abort removes it.
-
-## Saved memory
-
-A warm move carries the memory of a sleeping imp. The destination checks whether the saved VM can
-load on its Firecracker version, host kernel and CPU, and whether the storage paths and network
-match what the VM will reopen. The destination refuses a snapshot with an IPv6 prefix because the
-saved address belongs to the source host. The destination reserves the source's slot, the position
-that determines the imp's host-side network identity. The source refuses a warm move from a private
-network or a memory fork awaiting its first wake. Before making the copy runnable, the destination
-checks that the received memory and guest link fit its host. Before installing a transferred system
-drive under its hash, the destination verifies the hash. A committed warm copy stays asleep with its
-memory available for the next wake. See [Guest lifecycle](../guests/lifecycle.md) for wake and
-[Guest networking](../network/guest-networking.md) for the guest link.
+The files cross oldest first, each as the blocks in which it differs from the one before, and the
+imp's own disk crosses last. Blocks mean the same on XFS and on ZFS, so neither host has to know how
+the other stores a disk. A file keeps its ID and its digest on the target, which skips one that it
+has already, such as when an imp moves back. The index that the source signs names the digest of
+everything that it sends, and the target keeps no file whose bytes don't match.
 
 ## The source's outcome
 
-The source records completed blob reads while the ticket is unexpired. On `accept`, the source can
-count an artifact that the destination reused in full, even if the destination read some of its
-parts for another artifact. The source refuses `accept` if a partial read includes parts that the
-destination read for no complete artifact. Use these records to check what the source served. The
-destination sends `accept` after it has verified and staged its own copy.
+The target creates its copy under a claim, hidden from everybody, and stores that it is about to ask
+before it sends `accept`. From then on it drops nothing by itself: the source may have given the imp
+away and only its answer may be lost. The target asks until it hears an outcome.
 
-In one transaction, record the source's `moved` outcome and change the claim on its imp so that the
-owner may only remove that copy. The source can accept, abort or expire the move while the outcome
-is undecided. If the source aborts first, it ends its claim and the destination drops its copy. If
-the source accepts first, it refuses to take the imp back. The destination commits locally on the
-`moved` outcome and sends `done` so the source can remove its imp and release the set. Keep any
-recorded outcome after the ticket expires so the destination can still learn it.
+The source answers `accept` with one commit that stores the outcome, and answers every later
+`accept` from what it stored. In that commit it exports the imp again, because a grant may have been
+taken away since the first export. The target removes each grant that the second export lacks in the
+commit that ends its claim, so nobody can use the imp there with a grant that was taken back.
 
-Before sending `accept`, record that the request may reach the source. After a lost reply or a
-restart, keep the staged copy and use `ask` to learn the recorded outcome. If the reply has no
-outcome, the destination can retry `accept`. If the source reports a missing ticket in a signed
-reply, count the reply as an abort only after the receiver can establish that the ticket has lapsed.
-On a timeout or other refusal, the destination keeps the outcome unresolved. The source records a
-request for cleanup before removing its copy, so a restart can finish an interrupted `done`.
+The target sends `done` only once that commit is stored, because `done` makes the source remove the
+only other copy. A source that gave its imp away removes nothing until it hears `done`, however long
+that takes. Such a wait shows among the host's warnings, and ends when the other host answers.
 
-If verification fails before accept, the destination asks the source to abort. If the abort reply is
-lost, the destination holds the fetched artifacts while it retries.
+Either side can give a move up before the source commits, and the source gives up an offer that
+nobody reads. The two outcomes exclude each other in the source's database, so an abort that comes
+too late is refused, and a target that asks afterwards hears which one was first.
+
+## Trust
+
+Each host signs its calls and its answers with a key of its own, and listens only to a host whose
+key an operator pinned. A host reads that trust again in the transaction that acts on a call, so
+ending the trust stops a move at its next step.
+
+The target keeps the grants of an imp only when its operator trusted the source with `--grants`. The
+call that starts a move goes to the source alone, so a target that kept grants unasked would let a
+caller on the source attach the target's own secrets by name. The target reads the setting when it
+creates the imp and again when it ends its claim, because the operator can change it in between.
+
+## Saved memory
+
+The target wakes the memory of a sleeping imp as it is, so everything that the memory names has to
+be the same there: the Firecracker version, the snapshot format, the host kernel, the CPU, the data
+folder, the storage backend and the subnet. The source compares them before it claims the imp. When
+the memory can't wake on the target, the source refuses the move, names every reason and leaves the
+imp asleep. With `--stop` it discards the memory, and moves the imp stopped.
+
+The source refuses these sleeping imps in the same way:
+
+- An imp with an IPv6 address of its host, which it can't take along.
+- An imp on a private network, because the network belongs to one host. An imp can join a network
+  while the source still compares the two hosts, so the source reads the networks again in the
+  commit that claims the imp.
+- A fork that hasn't woken yet, whose memory still names the disk of the imp that it was forked
+  from.
+
+The guest reaches its network through a namespace that looks alike on every slot, so the imp can
+take any free slot on the target.
+
+The guest has its system drive open while it sleeps, so a target that lacks that drive takes it
+along with the memory. See [Guest lifecycle](../guests/lifecycle.md) for the wake.
 
 ## Upgrades with an open move
 
-A move mark, an open ticket or an unfinished start operation can leave both hosts with a claim to
-the same imp, and impd can't tell which host owns it. When migration 090 finds any of these, it
-fails and impd doesn't start. The database stays as it was, and the error message names each imp,
-ticket and operation with the way to settle it. Run the impd release that the message names, settle
-each of them, then upgrade.
+impd can't tell which host owns an imp whose move began on a release with another form of a move, so
+an upgrade refuses while one is open. The database stays as it was, and the message names each move
+with the way to settle it. Settle each one on the release that is running, then upgrade.
 
-`deploy/upgrade.sh` runs the migration's query on the host that is still running, before it puts any
-imp to sleep, and refuses with the same lines. A release before `v9.0.0-rc.16` has no SQLite client
-in its image, so on such a host the new impd makes the first check, when it starts.
-
-Migration 078 ends a move that an impd from before set moves had under way on its direct stream. The
-source takes the mark off its imp, which stays as the move found it. When the commit had already
-gone out, the destination may hold the imp too, so the source marks its imp `moved` instead, and the
-imp refuses a start. impd logs a warning for it. Clear the mark with `impz move --abort`, then, when
-the destination holds the imp, remove this copy with `impz remove`.
+`deploy/upgrade.sh` makes the same check on the host that is still running, before it puts any imp
+to sleep. It asks impd for its open moves, which includes an imp that was given away and whose
+target hasn't said `done`. An impd that has no such call keeps its moves in older tables, and the
+script reads those. A release before `v9.0.0-rc.16` has no SQLite client in its image, so on such a
+host the new impd makes the first check, when it starts.

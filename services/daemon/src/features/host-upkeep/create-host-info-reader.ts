@@ -17,7 +17,6 @@ export function createHostInfoReader(deps: HostInfoDeps) {
 
   const readFlags = (): typeof SYSTEM_FEATURES => ({
     ...SYSTEM_FEATURES,
-    moveSets: config.moves.sets,
     ...answers.flags,
   });
 

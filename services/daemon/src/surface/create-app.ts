@@ -7,8 +7,6 @@ import { websocket } from 'elysia/websocket';
 import { buildHealth } from '../api/build-health';
 import { createOpenCallHandler } from '../api/create-open-call-handler';
 import { createPartRoutes } from '../api/create-part-routes';
-import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
-import type { MoveService } from '../imp-ops/moves/move-service';
 import type { Principal } from '../platform/caller/types';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { redeemPeerAddress } from '../services/wake-proxy/forwarded-peers';
@@ -16,7 +14,6 @@ import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
 import { createRouter } from './create-router';
 import type { RouterDeps } from './create-router';
 import { isLongRpcPath } from './is-long-rpc-path';
-import type { MovePeerHandler } from './moves/create-move-peer-handler';
 import { withInternalErrors } from './with-internal-errors';
 import { withRetryAfter } from './with-retry-after';
 
@@ -29,7 +26,6 @@ const EVENT_KEEPALIVE_MS = 5000;
 export interface AppDeps extends RouterDeps {
   readonly peers: ForwardedPeers;
   readonly isReady: () => boolean;
-  readonly moves: MoveService & MovePeerHandler & SetMoveSend;
   readonly logRpcFailure?: (failure: unknown) => void;
 }
 
@@ -162,38 +158,6 @@ export function createApp(deps: AppDeps) {
       }
 
       return handleRpc(context.request, principal);
-    })
-
-    // The peer is the connected socket's address, never one a proxy
-    // forwarded.
-    .post('/move/:step', { parse: 'none' }, (context) => {
-      context.server?.timeout(context.request, 0);
-      const peer = context.server?.requestIP(context.request)?.address ?? null;
-
-      return deps.moves.respond(context.request, peer);
-    })
-
-    // the receiver's calls on the ticket that this host holds as the sender: accept, abort, ask,
-    // done; `:step` matches one path segment, so `/move/:step` never reaches them
-    .post('/move/send/:call', { parse: 'none' }, (context) => {
-      context.server?.timeout(context.request, 0);
-      const peer = context.server?.requestIP(context.request)?.address ?? null;
-
-      return deps.moves.respond(context.request, peer);
-    })
-
-    // a peer's signed read of the set that this host sent it, answered by the same handler
-    .get('/move/set/index', { parse: 'none' }, (context) => {
-      context.server?.timeout(context.request, 0);
-      const peer = context.server?.requestIP(context.request)?.address ?? null;
-
-      return deps.moves.respond(context.request, peer);
-    })
-    .get('/move/set/blob/:hex', { parse: 'none' }, (context) => {
-      context.server?.timeout(context.request, 0);
-      const peer = context.server?.requestIP(context.request)?.address ?? null;
-
-      return deps.moves.respond(context.request, peer);
     })
 
     .use(routes.api);

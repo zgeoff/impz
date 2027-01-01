@@ -19,14 +19,12 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { createDiskBudget } from '../../core/files/disk-budget';
 import { writeApiCall } from '../../services/access/storage/list-api-calls';
-import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { buildMockNewApiCall } from '../../test-utils/platform/build-mock-new-api-call';
 import { createMigratedDatabaseFile } from '../../test-utils/platform/create-migrated-database-file';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { seedOAuthUser } from '../../test-utils/platform/seed-oauth-user';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { openDatabase } from './open-database';
-import { writeMoveTicket } from './read-move-ticket';
 import { readNames } from './read-names';
 import { MIGRATIONS } from './run-migrations';
 import {
@@ -288,49 +286,6 @@ test('#writeDatabaseCopy removes the half-written copy of a copy that fails', as
   );
 
   expect(readdirSync(join(ctx.dataDir, 'db-copies'))).toStrictEqual([]);
-});
-
-test('#writeDatabaseCopy keeps the secret of a set ticket out of the copy, and out of the live database it was taken from', async () => {
-  const ctx = await setupTest();
-
-  const budget = createDiskBudget({
-    storage: {
-      readUsage: () => Promise.resolve({ usedBytes: 1024 ** 3, availableBytes: 10 * 1024 ** 3 }),
-    },
-    reserveBytes: 1024 ** 3,
-  });
-
-  const secret = 'move-ticket-secret-for-a-copy-test';
-
-  await writeMoveTicket(ctx.db, buildMockMoveTicketRow({ kind: 'set', set_secret: secret }));
-
-  const copy = await writeDatabaseCopy(ctx.db, {
-    diskBudget: budget,
-    dataDir: ctx.dataDir,
-    name: 'nightly',
-    now: Date.now,
-  });
-
-  const opened = new Database(copy.path, { readonly: true });
-
-  onTestFinished(() => {
-    opened.close();
-  });
-
-  const inCopy = opened.query('SELECT set_secret FROM move_tickets').all();
-
-  const live = await ctx.db.selectFrom('move_tickets').select('set_secret').execute();
-  const bytes = await Bun.file(copy.path).arrayBuffer();
-
-  expect({
-    inCopy,
-    onDisk: Buffer.from(bytes).includes(secret),
-    live,
-  }).toStrictEqual({
-    inCopy: [{ set_secret: null }],
-    onDisk: false,
-    live: [{ set_secret: secret }],
-  });
 });
 
 test('#writeDatabaseCopy keeps the token of an open sign-in out of the copy, and the sign-in in the live database', async () => {

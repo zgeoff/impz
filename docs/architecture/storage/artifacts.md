@@ -75,27 +75,6 @@ removal. If retention marks the record during hashing, the sealer discards its r
 clone a migrated ZFS checkpoint as a snapshot. The file sealer cannot open that snapshot as a disk
 file.
 
-## Artifact sets
-
-Use an OCI index to group sealed artifacts into a set for a registry or peer. impd holds the
-artifacts and their parents before making the set available. For a registry, impd uploads missing
-blobs by digest and puts the index last. For a peer, impd stores the index locally and serves the
-blobs from held artifacts. On publication failure, keep the caller's holds because a repository can
-store the index before losing its reply.
-
-When fetching a set, impd takes each parent from the set or uses a ready local artifact with the
-required digest. impd reuses ready artifacts with matching IDs and digests and refuses reserved IDs
-or conflicts with IDs or retained tags. impd checks the part layout and verifies the lengths and
-digests of new bytes as it stages them within the disk budget. Keep the records, tags and holds in
-one transaction. Claim a new ID under the database writer before moving files to the storage key for
-that ID so concurrent fetches cannot overwrite the files of the fetch that claimed the ID.
-
-impd can transfer file parts between XFS and ZFS and skips all-zero blocks when writing fetched disk
-and memory parts. For a ZFS move, impd can use a separate manifest form for a full `zfs send` of the
-saved disk's base snapshot. To stage a new stream, impd needs negotiated bounds and a ZFS receiver.
-The receiver verifies the stream, limits staging with a dataset quota and checks the received
-dataset and disk before publication.
-
 ## Disk admission
 
 Any free space a preflight check finds stays available to other operations. Reserve space through

@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import * as z from 'zod';
-import { buildRefused } from '../../../core/tables/refused';
+import { buildRefused, isRefused } from '../../../core/tables/refused';
 import type { Refused } from '../../../core/tables/refused';
 import type { Stop } from '../../../core/tables/types';
 import { sendToPeer } from '../peers/send-to-peer';
@@ -44,7 +44,12 @@ export function createPeerCalls(deps: PeerDeps): PeerCalls {
       },
     });
 
-    return readAnswer(path, response, ANSWERS[call]);
+    const answer = await readAnswer(path, response, ANSWERS[call]);
+
+    // The peer checks the signature of this host. The same code from this host is about its caller.
+    return isRefused(answer) && answer.code === 'UNAUTHORIZED'
+      ? buildRefused('UNTRUSTED_HOST', `${peer.name} refused this host: ${answer.message}`)
+      : answer;
   };
 
   return {
@@ -61,7 +66,7 @@ export function createPeerCalls(deps: PeerDeps): PeerCalls {
 
         return buildRefused(
           'PEER_UNREACHABLE',
-          `${peer.name} did not answer: ${getErrorMessage(error)}. Check that it is up and runs this release.`,
+          `${peer.name} did not answer: ${getErrorMessage(error)}. Check that it is up, trusts this host and runs the same release.`,
         );
       }
     },

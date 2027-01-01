@@ -9,7 +9,7 @@ test('it takes the slot of a lease that is open', async () => {
 
   await seedSlotLease(ctx, { slot: 0, state: 'open' });
 
-  const taken = await listTakenSlots(ctx.db, 0);
+  const taken = await listTakenSlots(ctx.db);
 
   expect(taken).toStrictEqual(new Set([0]));
 });
@@ -19,7 +19,7 @@ test('it takes the slot of a lease that is retiring, so no new imp gets it', asy
 
   await seedSlotLease(ctx, { slot: 0, state: 'retiring' });
 
-  const slot = await allocateSlot(ctx.db, 4, 0);
+  const slot = await allocateSlot(ctx.db, 4);
 
   expect(slot).toBe(1);
 });

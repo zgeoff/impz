@@ -113,7 +113,9 @@ async function setupTest() {
         return tree;
       },
     }),
-    boundaries: { readDiskSpace: backend.readUsage },
+
+    // the lane runs as root, so the files that it opens are real read-only mounts
+    boundaries: { readDiskSpace: backend.readUsage, runCommand },
   });
 
   const files = host.impd.files;

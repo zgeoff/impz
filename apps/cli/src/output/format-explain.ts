@@ -1,6 +1,7 @@
 import type { Fallback } from '@impz/api';
 import { match } from 'ts-pattern';
-import type { ExplainedCheckpoint, ExplainedMove, Explanation } from './build-explanation';
+import type { ExplainedMove } from './build-explained-move';
+import type { ExplainedCheckpoint, Explanation } from './build-explanation';
 
 const LABEL_WIDTH = 12;
 
@@ -32,18 +33,14 @@ export function formatExplain(explanation: Explanation | { readonly move: Explai
 }
 
 function formatMove(move: ExplainedMove): string {
-  return match(move)
-    .with(
-      { kind: 'sending' },
-      (one) =>
-        `ticket ${one.ticketId}, phase ${one.phase}, outcome ${one.outcome}, to ${one.peer === null ? 'an unknown host' : escapeText(one.peer)}`,
-    )
-    .with(
-      { kind: 'receiving' },
-      (one) =>
-        `receiving from ${one.peer === null ? 'an unknown host' : escapeText(one.peer)} (ticket ${one.ticketId})`,
-    )
+  const direction = match(move.kind)
+    .with('sending', () => 'to')
+    .with('receiving', () => 'from')
     .exhaustive();
+
+  const why = move.why === undefined ? '' : `: ${escapeText(move.why)}`;
+
+  return `${move.kind} ${direction} ${escapeText(move.peer)}, ${move.phase}${why} (ticket ${move.ticketId})`;
 }
 
 // a free-text value stays on its own line

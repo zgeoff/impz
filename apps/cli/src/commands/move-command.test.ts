@@ -3,19 +3,19 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createImpClient } from '@impz/client';
-import { buildStubImpdReleaseFetch, createUbuntuImage } from '@impz/daemon/test-utils';
+import { createUbuntuImage } from '@impz/daemon/test-utils';
 import { network } from '@impz/shared/test-utils/network';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { toSettledResult } from '@zgeoff/std';
 import { http } from 'msw';
-import { UsageError } from '../cli/usage-error';
+import invariant from 'tiny-invariant';
 import { writeHostConfig } from '../config/read-host-config';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { runMove } from './move-command';
 
 async function setupTest(
   options: {
-    readonly sourceEnv?: Readonly<Record<string, string>>;
     readonly targetEnv?: Readonly<Record<string, string>>;
     readonly sourceBoundaries?: TestImpdOptions['boundaries'];
   } = {},
@@ -46,12 +46,11 @@ async function setupTest(
     });
 
     const impd = harness.impd;
-    const respond = (request: Request) => impd.api.app.handle(request);
 
     const sendClientRequest = (request: Request) => {
       calls.push(`${host} ${new URL(request.url).pathname.slice('/rpc/'.length)}`);
 
-      return respond(request);
+      return impd.api.app.handle(request);
     };
 
     const client = createImpClient({
@@ -60,18 +59,19 @@ async function setupTest(
       fetch: sendClientRequest,
     });
 
-    return { harness, client, moves: impd.moves, respond };
+    return { harness, client, moves: impd.moves };
   };
 
-  // a move over a set has each host reach the other at its own address
-  const source = await startImpd(
-    'a',
-    'http://100.100.0.1:7070',
-    options.sourceEnv,
-    options.sourceBoundaries,
-  );
-
+  // each host reaches the other at its own address
+  const source = await startImpd('a', 'http://100.100.0.1:7070', {}, options.sourceBoundaries);
   const target = await startImpd('b', 'http://100.100.0.2:7070', options.targetEnv);
+
+  const sourceMoves = source.moves;
+  const targetMoves = target.moves;
+
+  invariant(sourceMoves);
+  invariant(targetMoves);
+
   const configHome = await mkdtemp(join(tmpdir(), 'cli-move-config-'));
 
   stack.defer(() => rm(configHome, { recursive: true, force: true }));
@@ -101,14 +101,12 @@ async function setupTest(
     targetHost: target.harness,
     from: source.client,
     to: target.client,
-    handleOnSource: source.respond,
-    handleOnTarget: target.respond,
 
     // the source reaches the target's move routes over the tailnet
-    receiveFromSource: (request: Request) => target.moves.respond(request, '100.100.0.1'),
+    receiveFromSource: (request: Request) => targetMoves.respond(request, '100.100.0.1'),
 
-    // the target reaches the source's set repository the same way
-    receiveFromTarget: (request: Request) => source.moves.respond(request, '100.100.0.2'),
+    // the target reaches the source's move routes the same way
+    receiveFromTarget: (request: Request) => sourceMoves.respond(request, '100.100.0.2'),
   };
 }
 
@@ -193,7 +191,7 @@ test('it forces a stop before moving a running imp over a set with --stop', asyn
 
   expect(
     ctx.calls.filter((call) => call === 'a imps/stop' || call.startsWith('a moves/')),
-  ).toStrictEqual(['a imps/stop', 'a moves/send']);
+  ).toStrictEqual(['a moves/send']);
 });
 
 test('it forces a stop in a typed impz move --stop and lands the imp stopped', async () => {
@@ -251,7 +249,34 @@ test('it forces a stop in a typed impz move --stop and lands the imp stopped', a
   expect(notices).toStrictEqual(['forced', 'asked']);
 });
 
-test('it refuses a move from a source whose impd takes no moves over sets, naming the upgrade, and changes nothing', async () => {
+test('it refuses a move to a target that has IMP_MOVE_SETS off before --stop stops the imp', async () => {
+  const ctx = await setupTest({ targetEnv: { IMP_MOVE_SETS: 'false' } });
+
+  await createUbuntuImage(ctx.sourceHost);
+
+  await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
+
+  network.use(http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)));
+
+  const moving = runMove({
+    name: 'dev',
+    from: ctx.from,
+    to: ctx.to,
+    typedHost: 'a',
+    fromHost: 'a',
+    toHost: 'b',
+    mode: 'move',
+    stop: true,
+  });
+
+  await expect(moving).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+
+  const imp = await ctx.from.imps.get({ name: 'dev' });
+
+  expect(imp.state).toBe('running');
+});
+
+test('it aborts the open move of an imp by the name of the imp', async () => {
   const ctx = await setupTest();
 
   await createUbuntuImage(ctx.sourceHost);
@@ -259,147 +284,62 @@ test('it refuses a move from a source whose impd takes no moves over sets, namin
   await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
   await ctx.from.imps.stop({ name: 'dev' });
 
-  const older = buildStubImpdReleaseFetch(ctx.handleOnSource, { withoutFeatures: ['moveSets'] });
+  const asked = Promise.withResolvers<void>();
 
-  const moving = runMove({
-    name: 'dev',
-    from: createImpClient({ url: 'http://a.test', token: 'root-token', fetch: older.fetch }),
-    to: ctx.to,
-    typedHost: 'a',
-    fromHost: 'a',
-    toHost: 'b',
-    mode: 'move',
-    stop: true,
-  });
-
-  await expect(moving).rejects.toThrowWithMessage(
-    UsageError,
-    "a does not take moves over sets: upgrade its impd, and b's, to the same release before a move; nothing was changed",
-  );
-
-  const imp = await ctx.from.imps.get({ name: 'dev' });
-
-  expect({
-    calls: older.calls.filter((call) => call.startsWith('moves/') || call === 'imps/stop'),
-    state: imp.state,
-  }).toStrictEqual({ calls: [], state: 'stopped' });
-});
-
-test('it moves only the imp that --stop stopped, when another imp takes its name before the send', async () => {
-  const ctx = await setupTest();
-
-  await createUbuntuImage(ctx.sourceHost);
-  await createUbuntuImage(ctx.targetHost);
-
-  const original = await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
-
+  // the target asks for the imp, and the source never answers
   network.use(
     http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
-    http.all('http://100.100.0.1:7070/*', (info) => ctx.receiveFromTarget(info.request)),
+    http.all('http://100.100.0.1:7070/*', (info) => {
+      if (new URL(info.request.url).pathname === '/move/accept') {
+        asked.resolve();
+
+        return new Promise<Response>(() => {});
+      }
+
+      return ctx.receiveFromTarget(info.request);
+    }),
   );
 
-  // between the stop and the send, the imp goes and another takes its name
-  const from = {
-    ...ctx.from,
-    imps: {
-      ...ctx.from.imps,
-      stop: async (input: Parameters<typeof ctx.from.imps.stop>[0]) => {
-        const stopped = await ctx.from.imps.stop(input);
-
-        await ctx.from.imps.remove({ name: original.id });
-        await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
-
-        return stopped;
-      },
-    },
+  const run = {
+    name: 'dev',
+    from: ctx.from,
+    to: ctx.to,
+    typedHost: 'a',
+    fromHost: 'a',
+    toHost: 'b',
+    stop: false,
   };
 
-  const moving = runMove({
-    name: 'dev',
-    from,
-    to: ctx.to,
-    typedHost: 'a',
-    fromHost: 'a',
-    toHost: 'b',
-    mode: 'move',
-    stop: true,
-  });
+  const moving = toSettledResult(runMove({ ...run, mode: 'move' }));
 
-  await expect(moving).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await asked.promise;
 
-  const kept = await ctx.from.imps.get({ name: 'dev' });
-  const onTarget = await ctx.to.imps.list();
-
-  expect({ isNewImp: kept.id !== original.id, onTarget }).toStrictEqual({
-    isNewImp: true,
-    onTarget: [],
-  });
-});
-
-test.each([
-  {
-    row: 'whose impd takes no moves over sets, naming the upgrade',
-    env: {},
-    withoutFeatures: ['moveSets'],
-    message:
-      "b does not take moves over sets: upgrade its impd, and a's, to the same release before a move; nothing was changed",
-  },
-  {
-    row: 'that has IMP_MOVE_SETS off',
-    env: { IMP_MOVE_SETS: 'false' },
-    withoutFeatures: [],
-    message: 'b has IMP_MOVE_SETS off: turn it on there before a move; nothing was changed',
-  },
-])('it refuses a move to a target $row before --stop stops the imp', async (row) => {
-  const ctx = await setupTest({ targetEnv: row.env });
-
-  await createUbuntuImage(ctx.sourceHost);
-
-  await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
-
-  const target = buildStubImpdReleaseFetch(ctx.handleOnTarget, {
-    withoutFeatures: row.withoutFeatures,
-  });
-
-  const moving = runMove({
-    name: 'dev',
-    from: ctx.from,
-    to: createImpClient({ url: 'http://b.test', token: 'root-token', fetch: target.fetch }),
-    typedHost: 'a',
-    fromHost: 'a',
-    toHost: 'b',
-    mode: 'move',
-    stop: true,
-  });
-
-  await expect(moving).rejects.toThrowWithMessage(UsageError, row.message);
-
+  const result = await runMove({ ...run, mode: 'abort' });
+  const moved = await moving;
   const imp = await ctx.from.imps.get({ name: 'dev' });
 
-  expect({
-    calls: ctx.calls.filter((call) => call === 'a imps/stop' || call.startsWith('a moves/')),
-    state: imp.state,
-  }).toStrictEqual({ calls: [], state: 'running' });
+  expect({ result, moved: moved.status, state: imp.state }).toStrictEqual({
+    result: { name: 'dev', movedTo: null },
+    moved: 'rejected',
+    state: 'stopped',
+  });
 });
 
-test('it refuses a move from a source that has IMP_MOVE_SETS off', async () => {
-  const ctx = await setupTest({ sourceEnv: { IMP_MOVE_SETS: 'false' } });
+test('it refuses to abort the move of an imp that the host lacks', async () => {
+  const ctx = await setupTest();
 
-  const moving = runMove({
+  const aborting = runMove({
     name: 'dev',
     from: ctx.from,
     to: ctx.to,
     typedHost: 'a',
     fromHost: 'a',
     toHost: 'b',
-    mode: 'move',
+    mode: 'abort',
     stop: false,
   });
 
-  await expect(moving).rejects.toThrowWithMessage(
-    UsageError,
-    'a has IMP_MOVE_SETS off: turn it on there before a move; nothing was changed',
-  );
+  await expect(aborting).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('it reports that an abort leaves the imp here when no move is underway', async () => {

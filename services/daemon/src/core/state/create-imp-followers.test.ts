@@ -13,7 +13,6 @@ import {
 import { commitImpWrites } from '../../platform/db/observe-imp-writes';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildSeeder } from '../../test-utils/build-seeder';
-import { commitTestReceive } from '../../test-utils/imp-ops/commit-test-receive';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
@@ -97,7 +96,7 @@ test('it shows an arriving imp as new and a handed-over imp as removed', async (
   const staged = await ctx.seed.imp({ moveState: 'receiving' });
   const hidden = await ctx.read(staged.id);
 
-  await commitTestReceive(ctx.db, staged.id, 200);
+  await updateImpMove(ctx.db, staged.id, null);
 
   const arrived = await ctx.read(staged.id);
 
@@ -502,7 +501,7 @@ test('it reads no move ticket for a public snapshot of a sending imp', async () 
   await updateImpActivity(ctx.db, imp.id, new Date(200));
 
   expect(ctx.all).toHaveLength(1);
-  expect(log.statements.join(' ')).not.toContain('move_send_tickets');
+  expect(log.statements.join(' ')).not.toContain('send_tickets');
 });
 
 test('it distinguishes a held disk from a free disk when neither has a boot ID', async () => {

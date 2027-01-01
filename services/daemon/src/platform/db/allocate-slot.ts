@@ -3,12 +3,8 @@ import type { ImpQueries } from './open-database';
 
 // Run it in the same transaction as the insert that takes the slot; the
 // unique index on `slot` backs that up.
-export async function allocateSlot(
-  db: ImpQueries,
-  slotCount: number,
-  now: number,
-): Promise<number> {
-  const taken = await listTakenSlots(db, now);
+export async function allocateSlot(db: ImpQueries, slotCount: number): Promise<number> {
+  const taken = await listTakenSlots(db);
 
   let slot = 0;
 

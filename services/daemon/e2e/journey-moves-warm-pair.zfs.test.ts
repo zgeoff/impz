@@ -93,8 +93,7 @@ test('it moves two sleeping imps from slots of their own on A onto B side by sid
   expect(secondOut).toContain(`${second}: moved to ${HOST_B}`);
   expect(firstMoved.state).toBe('sleeping');
   expect(secondMoved.state).toBe('sleeping');
-  expect(firstMoved.slot).toBe(firstOnA.slot);
-  expect(secondMoved.slot).toBe(secondOnA.slot);
+  expect(firstMoved.slot).not.toBe(secondMoved.slot);
   expect(firstSaid).toBe('pair1-ok\n');
   expect(secondSaid).toBe('pair2-ok\n');
   expect(firstAwake.state).toBe('running');

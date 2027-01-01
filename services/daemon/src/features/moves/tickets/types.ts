@@ -3,6 +3,7 @@ import type { Left } from '../../../core/definition/types';
 import type { Refused } from '../../../core/tables/refused';
 import type { Tables } from '../../../core/tables/tables';
 import type { FilesID, HostFacts, ImpID, Json, Log, Stop, Trx } from '../../../core/tables/types';
+import type { Check } from '../../../core/write-imp/ask';
 import type { Claim } from '../../../core/write-imp/claim';
 import type { Imp, WritableImp } from '../../../core/write-imp/imp';
 import type { ImpWriter } from '../../../core/write-imp/imp-writer';
@@ -10,7 +11,16 @@ import type { Rows } from '../generated-tables';
 import type { PeerRead, TrustedIssuer } from '../trust/types';
 import type { MoveIndexSchema, PEER_CALLS } from './constants';
 
+export type SendTicket = Rows['own']['send_tickets'];
+
 export type ReceiveTicket = Rows['own']['receive_tickets'];
+
+export type MoveTicket =
+  | { readonly side: 'source'; readonly row: SendTicket }
+  | { readonly side: 'target'; readonly row: ReceiveTicket };
+
+// Decides whether a caller may give a move up, inside the transaction that does it
+export type CheckAbort = (trx: Trx) => Promise<Refused | null>;
 
 export type PeerCallName = keyof typeof PEER_CALLS;
 
@@ -25,6 +35,18 @@ export type MovedFiles = MoveIndex['files'][number];
 export type MovedBlob = MovedFiles['blobs'][number];
 
 export type WantedName = PeerAsk<'check'>['wanted'];
+
+// A call whose signature a trusted key made, which nothing else has checked yet
+export interface SignedCall {
+  readonly issuer: string;
+
+  // the public half of the key that signed it
+  readonly keyX: string;
+  readonly nonce: string;
+
+  // when the call says it was signed
+  readonly createdAtMs: number;
+}
 
 export interface PeerCalls {
   readonly callPeer: <Name extends PeerCallName>(
@@ -137,7 +159,89 @@ export interface ArrivalHost {
   readonly applyGrants: () => Promise<void>;
 }
 
-interface DiskWriter {
+// The memory of a sleeping imp that a move sends, as a hold of its ticket keeps it
+export interface DepartedMemory {
+  // what it was saved with, which only the core of the other host reads
+  readonly notes: Json;
+  readonly memoryBytes: number;
+  readonly paths: {
+    readonly memory: string;
+    readonly state: string;
+    readonly systemDrive: string;
+  };
+}
+
+// An imp that leaves, whose turn the move holds
+export interface DepartingImp {
+  readonly state: Imp['state'];
+
+  // why the target can't wake its memory, with every reason
+  readonly checkMemory: (target: HostFacts) => Promise<Refused | null>;
+
+  // what no move brings, such as its leases
+  readonly listLeft: () => Promise<readonly Left[]>;
+
+  // Checks the caller and takes the imp. A refusal of any part of its copy refuses the claim.
+  readonly claim: (trx: Trx, claim: Claim) => Promise<WritableImp | Refused>;
+
+  // keeps the memory under the holder until the ticket lets it go
+  readonly holdMemory: (trx: Trx, holder: Holder) => Promise<Refused | null>;
+
+  // `asked` leaves an imp running that somebody holds with a lease
+  readonly halt: (how: 'asked' | 'forced', token: Claim['token']) => Promise<Refused | null>;
+
+  // copies the disk as it is, and never wakes the imp
+  readonly captureDisk: (id: FilesID, holder: Holder) => Promise<Refused | null>;
+}
+
+export interface ExportedImp {
+  // the files of its checkpoints, oldest first
+  readonly files: readonly FilesID[];
+  readonly toJson: () => Json;
+}
+
+// What the core does for an imp that leaves
+export interface DepartureHost {
+  // what the target is asked about before anything changes here
+  readonly readDeparture: (id: ImpID) => Promise<PeerAsk<'check'> | Refused>;
+  readonly withImp: <T>(
+    id: ImpID,
+    by: Check,
+    work: (imp: DepartingImp) => Promise<T | Refused>,
+  ) => Promise<T | Refused>;
+  readonly writeImp: ImpWriter['writeImp'];
+
+  // the whole imp with what it holds now
+  readonly exportImp: (
+    trx: Trx,
+    id: ImpID,
+    left: readonly Left[],
+  ) => Promise<ExportedImp | Refused>;
+
+  // what an exported copy asks of the host that takes it
+  readonly parseWanted: (copy: Json) => WantedName | Refused;
+  readonly readMemory: (holder: Holder) => Promise<DepartedMemory | null>;
+
+  // null when the imp is gone, whoever removed it
+  readonly removeImp: (id: ImpID, token: Claim['token']) => Promise<Refused | null>;
+
+  // frees the names that the target gives the imp next
+  readonly beforeHandover: (id: ImpID) => Promise<void>;
+  readonly appendEvent: (
+    trx: Trx,
+    id: ImpID,
+    event: 'MoveStarted' | 'MoveAborted',
+  ) => Promise<void>;
+  readonly arch: string;
+}
+
+export interface DiskReader {
+  // the blocks in which a disk differs from another, or from an empty one; the same bytes each time
+  readonly readBlocks: (base: string | null, path: string) => AsyncIterable<Uint8Array>;
+  readonly readFile: (path: string) => AsyncIterable<Uint8Array>;
+}
+
+export interface DiskWriter {
   // Applies the blocks to the disk as they come, and leaves it at the length given. It refuses bytes
   // that aren't blocks.
   readonly writeBlocks: (
@@ -164,22 +268,54 @@ export interface TicketDeps {
   readonly log: Log;
 }
 
-export interface ReceiverDeps extends TicketDeps {
-  readonly imps: ArrivalHost;
-  readonly files: MoveFiles;
-  readonly disks: DiskWriter;
+// What both sides of a move use
+interface SideDeps extends TicketDeps {
   readonly peers: PeerCalls;
   readonly buildClaim: (key: string, imp: Readonly<Pick<Imp, 'name' | 'project'>>) => Claim;
   readonly buildToken: (key: string) => Claim['token'];
   readonly buildHolder: (ticket: string) => Holder;
   readonly takesMoves: boolean;
-  readonly wait: Wait;
 
   // aborts when impd stops
   readonly stopping: Stop;
 
   // goes on with the ticket now
   readonly trigger: (ticket: string) => void;
+}
+
+export interface ReceiverDeps extends SideDeps {
+  readonly imps: ArrivalHost;
+  readonly files: MoveFiles;
+  readonly disks: DiskWriter;
+  readonly wait: Wait;
+}
+
+export interface SavedFiles {
+  readonly id: FilesID;
+  readonly kind: string;
+  readonly origin: ImpID | null;
+  readonly wasPending: boolean;
+  readonly diskBytes: number;
+  readonly createdAtMs: number;
+  readonly digest: string | null;
+}
+
+interface OpenedFiles {
+  readonly paths: ReadonlyMap<FilesID, StagePaths>;
+  readonly close: () => Promise<void>;
+}
+
+interface OfferedFiles extends Pick<MoveFiles, 'dropFiles'> {
+  readonly listFiles: (filter: Readonly<{ id: FilesID }>) => Promise<readonly SavedFiles[]>;
+  readonly holdFiles: (trx: Trx, id: FilesID, hold: Hold) => Promise<Refused | null>;
+  readonly openFiles: (ids: readonly FilesID[]) => Promise<OpenedFiles>;
+  readonly sealFiles: (ids: readonly FilesID[], signal: Stop) => Promise<readonly SavedFiles[]>;
+}
+
+export interface SenderDeps extends SideDeps {
+  readonly departures: DepartureHost;
+  readonly files: OfferedFiles;
+  readonly disks: DiskReader;
 }
 
 // What one step of a ticket leaves to do: go on at once, or nothing until somebody asks

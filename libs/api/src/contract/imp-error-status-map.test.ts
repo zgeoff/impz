@@ -19,7 +19,6 @@ test('it gives each code of impz its HTTP status', () => {
     FREEZE_LOST: 409,
     CHECKPOINT_BUDGET_EXCEEDED: 409,
     AGENT_OUTDATED: 409,
-    MOVING: 409,
     PARKED: 409,
     MINT_FAILED: 502,
     FILES_MISSING: 409,

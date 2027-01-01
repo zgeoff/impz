@@ -12,7 +12,6 @@ import { parseFilter, parseScope } from '../storage/parse-secret-columns';
 import { readSecret } from '../storage/read-secret';
 import type { SecretTables } from '../storage/types';
 import { buildGrantRefusal } from './build-grant-refusal';
-import { canKeepGrants } from './can-keep-grants';
 import { checkRepoPins } from './check-repo-pins';
 import { copyGrants } from './copy-grants';
 import { dropGrants } from './drop-grants';
@@ -126,11 +125,6 @@ export function createGrants(deps: GrantDeps): Grants {
       }
 
       return answer.skipped;
-    },
-    probeCopied: async (trx, id, copied) => {
-      const live = await readCopiedGrants(storage, id, trx);
-
-      return canKeepGrants(copied, live);
     },
     checkRepoPins: (grant, seen) => checkRepoPins(deps, grant, seen),
     applyGrants,

@@ -3,6 +3,7 @@ import type { Refused } from '../../../core/tables/refused';
 import type { Tables } from '../../../core/tables/tables';
 import type { Trx } from '../../../core/tables/types';
 import type { Rows } from '../generated-tables';
+import type { SignedCall } from './types';
 
 const MAX_AGE_MS = 60_000;
 const MAX_AHEAD_MS = 5000;
@@ -13,21 +14,13 @@ const KEEP_MS = 70_000;
 // the live nonces that one host may have
 const NONCE_LIMIT = 20_000;
 
-export interface CallNonce {
-  readonly issuer: string;
-  readonly nonce: string;
-
-  // when the call says it was signed
-  readonly createdAtMs: number;
-}
-
 // Stores the nonce of a signed call in the transaction of the write that it asks for, so a call that
 // changed nothing can come again, and one that did can't.
 export async function claimNonce(
   tables: Tables<Rows>,
   trx: Trx,
   atMs: number,
-  call: CallNonce,
+  call: Omit<SignedCall, 'keyX'>,
 ): Promise<Refused | null> {
   if (atMs - call.createdAtMs > MAX_AGE_MS) {
     return buildRefused('UNAUTHORIZED', 'the request is too old; check the clocks of both hosts');

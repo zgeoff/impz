@@ -281,13 +281,13 @@ test('#releaseSlot keeps a lease retiring and its slot taken when a part fails, 
 
   await failed.catch(() => {});
 
-  const takenAfterFailure = await listTakenSlots(ctx.db, 0);
+  const takenAfterFailure = await listTakenSlots(ctx.db);
 
   isBroken = false;
 
   await ctx.network.releaseSlot(lease);
 
-  const takenAfterRetry = await listTakenSlots(ctx.db, 0);
+  const takenAfterRetry = await listTakenSlots(ctx.db);
 
   await expect(failed).rejects.toThrow('slot 1 stays taken: no answer from broker');
 
@@ -320,7 +320,7 @@ test('#releaseSlot fails and keeps the lease retiring when a part runs over its 
   await releasing.catch(() => {});
 
   const rows = await listSlotLeases(ctx.db);
-  const taken = await listTakenSlots(ctx.db, 0);
+  const taken = await listTakenSlots(ctx.db);
 
   await expect(releasing).rejects.toThrow('slot 1 stays taken: no answer from network-policy');
 
@@ -390,7 +390,7 @@ test('#releaseSlot joins the attempt in flight when a retry comes, and frees the
 
   const retry = ctx.network.releaseSlot(lease);
 
-  const takenWhileHeld = await listTakenSlots(ctx.db, 0);
+  const takenWhileHeld = await listTakenSlots(ctx.db);
 
   held.resolve();
 
@@ -437,7 +437,7 @@ test('#releaseSlot makes a retry wait for a part that ran over its limit, so the
     expect(ctx.timers).toHaveLength(2);
   });
 
-  const takenWhileSlow = await listTakenSlots(ctx.db, 0);
+  const takenWhileSlow = await listTakenSlots(ctx.db);
 
   slow.resolve();
 
@@ -459,7 +459,7 @@ test('#leaveSlot returns once the device is gone, and frees the slot when its pa
 
   await ctx.network.leaveSlot('imp-a');
 
-  const takenAfterLeave = await listTakenSlots(ctx.db, 0);
+  const takenAfterLeave = await listTakenSlots(ctx.db);
 
   slow.resolve();
 
@@ -538,7 +538,7 @@ test('#waitForReleases returns when a part gives no answer', async () => {
   await ctx.network.leaveSlot('imp-a');
   await ctx.network.waitForReleases();
 
-  const taken = await listTakenSlots(ctx.db, 0);
+  const taken = await listTakenSlots(ctx.db);
 
   expect(taken).toStrictEqual(new Set([1]));
 });

@@ -58,9 +58,6 @@ interface NewImpInput {
   readonly labels?: Readonly<Record<string, string>> | undefined;
   readonly servicePorts?: ServicePorts | undefined;
 
-  readonly slot?: number | undefined;
-  readonly slotReservationId?: string | undefined;
-
   // The principal behind the create. The transaction that writes the row checks its credential
   // first and decides the create again on the principal as its token's row holds it.
   readonly caller?: Readonly<Principal> | undefined;
@@ -147,9 +144,6 @@ export async function createImpRecord(
       {
         count: countSlots(context.config.subnet),
         findIp: (slot) => context.findAddress(slot).guestIp,
-        slot: input.slot,
-        ownTicketId: input.slotReservationId,
-        now: context.now,
         check: async (trx) => {
           await input.checkCopySource?.(trx);
 

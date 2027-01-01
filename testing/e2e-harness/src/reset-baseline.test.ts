@@ -5,13 +5,14 @@ import { createImpClient } from '@impz/client';
 import {
   buildImagePaths,
   buildMockNewImage,
+  createHeldMove,
   createImage,
   readCheckpointById,
-  updateImpMove,
 } from '@impz/daemon/test-utils';
 import { runArtifactRetention } from '@impz/daemon/test-utils/vm/run-artifact-retention';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { TEST_TOKEN } from '@impz/testing/test-token';
 import invariant from 'tiny-invariant';
 import {
   removeImageIfPresent,
@@ -40,6 +41,7 @@ async function setupTest() {
   });
 
   return {
+    stack,
     client,
     db: harness.db,
     storage: harness.storage,
@@ -311,25 +313,27 @@ test('#resetBaseline fails when impd refuses to remove what the prefix names', a
   ).rejects.toMatchObject({ code: 'CONFLICT' });
 });
 
-test('#resetBaseline ends the move of an imp a failed move left marked, then removes it', async () => {
+test('#resetBaseline ends the open move of an imp, then removes the imp', async () => {
   const ctx = await setupTest();
+  const held = await createHeldMove(ctx.stack, 'e2e-x-dev');
 
-  await ctx.createTestImage('ubuntu');
+  const source = held.source;
+  const sendSourceRequest = (request: Request) => source.impd.api.app.handle(request);
 
-  const created = await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
+  const client = createImpClient({
+    url: 'http://impd.test',
+    token: TEST_TOKEN,
+    fetch: sendSourceRequest,
+  });
 
-  await ctx.client.imps.stop({ name: 'e2e-x-dev' });
+  const before = await client.moves.list();
 
-  await updateImpMove(ctx.db, created.id, 'sending');
+  await resetBaseline({ client, prefixes: ['e2e-x-'], dataDir: source.dataDir });
 
-  const before = await ctx.client.imps.list();
+  const after = await client.moves.list();
+  const imps = await client.imps.list();
 
-  await resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir });
-
-  const after = await ctx.client.imps.list();
-
-  expect(before.map((imp) => [imp.name, imp.move])).toStrictEqual([['e2e-x-dev', 'sending']]);
-  expect(after).toBeEmpty();
+  expect({ before: before.length, after, imps }).toStrictEqual({ before: 1, after: [], imps: [] });
 });
 
 test('#resetBaseline removes an imp that a failed boot left in error', async () => {
@@ -372,19 +376,22 @@ test('#removeImpIfPresent passes over an imp that is already gone', async () => 
   await expect(removeImpIfPresent(ctx.client, 'e2e-x-dev')).toResolve();
 });
 
-test('#removeImpIfPresent ends the move of an imp a stopped move left marked, then removes it', async () => {
+test('#removeImpIfPresent ends the open move of an imp, then removes the imp', async () => {
   const ctx = await setupTest();
+  const held = await createHeldMove(ctx.stack, 'e2e-x-dev');
 
-  await ctx.createTestImage('ubuntu');
+  const source = held.source;
+  const sendSourceRequest = (request: Request) => source.impd.api.app.handle(request);
 
-  const created = await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
+  const client = createImpClient({
+    url: 'http://impd.test',
+    token: TEST_TOKEN,
+    fetch: sendSourceRequest,
+  });
 
-  await ctx.client.imps.stop({ name: 'e2e-x-dev' });
+  await removeImpIfPresent(client, 'e2e-x-dev');
 
-  await updateImpMove(ctx.db, created.id, 'sending');
-  await removeImpIfPresent(ctx.client, 'e2e-x-dev');
-
-  const imps = await ctx.client.imps.list();
+  const imps = await client.imps.list();
 
   expect(imps).toBeEmpty();
 });

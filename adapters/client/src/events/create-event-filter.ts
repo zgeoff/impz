@@ -75,7 +75,14 @@ export function createEventFilter(reference: string | undefined): EventFilter {
         })
         .with(
           {
-            ev: P.union('CheckpointAdded', 'CheckpointRemoved', 'GovernorDecision', 'AgentExec'),
+            ev: P.union(
+              'CheckpointAdded',
+              'CheckpointRemoved',
+              'GovernorDecision',
+              'AgentExec',
+              'MoveStarted',
+              'MoveAborted',
+            ),
           },
           (named) => reference === undefined || isOfFollowed(followed, named),
         )

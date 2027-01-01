@@ -6,7 +6,6 @@ import {
   ImpKindSchema,
   ImpStateSchema,
   LabelsSchema,
-  MoveStateSchema,
   PrincipalIdSchema,
 } from '@impz/api';
 import * as z from 'zod';
@@ -57,7 +56,7 @@ const StoredImpSchema = z.object({
   isIdentityResetPending: z.boolean(),
   isBackedUp: z.boolean(),
   isTrustPending: z.boolean(),
-  moveState: MoveStateSchema.nullable(),
+  moveState: z.enum(['sending', 'receiving', 'moved']).nullable(),
   moveTicketId: z.string().nullable().default(null),
   claim: ClaimViewSchema.optional(),
   owner: PrincipalIdSchema.nullable().default(null),
@@ -120,6 +119,12 @@ export const ImpLogEntrySchema = z.discriminatedUnion('ev', [
     ...AGENT_EXEC_FIELDS,
     name: z.string(),
     impId: StoredImpIdSchema,
+    ...NAMED_IMP_FIELDS,
+  }),
+  z.object({
+    ev: z.enum(['MoveStarted', 'MoveAborted']),
+    name: z.string(),
+    impId: z.string(),
     ...NAMED_IMP_FIELDS,
   }),
 ]);

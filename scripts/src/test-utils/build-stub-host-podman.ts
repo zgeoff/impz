@@ -18,6 +18,10 @@ interface StubHostPodman {
   // the work that the pulled image dropped
   readonly droppedWork?: string;
 
+  // The answer of the running impd to a call for its open moves. Left unset, that impd has no such
+  // call.
+  readonly moveTickets?: { readonly status: number; readonly body: string };
+
   // The query for open moves in the pulled image, and the database of the running host that it reads.
   // Left unset, the host has no open move; null is a host image without sqlite3.
   readonly openMoves?: { readonly queryPath: string; readonly databasePath: string } | null;
@@ -69,6 +73,8 @@ export function buildStubHostPodman(stub: StubHostPodman): string {
       ? noSuchObject
       : `echo ${stub.pulledIsRunning === true ? 'old' : 'new'}`;
 
+  const tickets = stub.moveTickets ?? { status: 404, body: 'not found' };
+  const moveTickets = `printf '%s\\n%s' ${formatShellWord(tickets.body)} ${String(tickets.status)}`;
   const moves = stub.openMoves ?? null;
   const foundClient = stub.openMoves === null ? '' : 'echo /usr/bin/sqlite3';
   const clientPath = stub.failsShell === true ? 'exit 126' : foundClient;
@@ -97,6 +103,7 @@ case "$*" in
   "exec imp-host ${cli} ls --help") ${oldNameHelp} ;;
   "exec imp-host ${cli} ${list}") echo ${formatShellWord(imps)} ;;
   "exec imp-host impz operations list") echo ${formatShellWord(stub.operationList ?? '[]')} ;;
+  "exec imp-host sh -c "*/rpc/moves/list) ${moveTickets} ;;
   "exec imp-host sh -c command -v sqlite3 || true") ${clientPath} ;;
   "exec -i imp-host sqlite3 "*" /var/lib/imp/db/imp.sqlite") ${openMoves} ;;
   "exec imp-host ${cli} sleep "${formatShellWord(stub.sleeplessImp ?? '')}) exit 1 ;;

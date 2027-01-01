@@ -148,6 +148,7 @@ export async function createImpdTables(
       moves: options?.moves ?? {
         readSelf: requireGuestRuntime,
         isPeerAddress: requireGuestRuntime,
+        clock: { now: db.log.now, sleep: requireGuestRuntime },
       },
       uploadFolder: options?.uploadFolder,
       dataDir: options?.dataDir,
@@ -172,7 +173,6 @@ export async function createImpdTables(
     },
     exposures,
     access: registered.access,
-    trust: registered.moves?.trust ?? null,
     openMoveTickets: registered.moves?.openTickets ?? null,
     activity: registered.activity,
     idleSleep: registered.idleSleep,
@@ -193,8 +193,8 @@ export async function createImpdTables(
       },
       encodeClaim: tableCore.encodeClaim,
       readClaimToken: tableCore.readClaimToken,
-      moveClaims: createMoveClaims({ ...tableCore, mayMove: exposures.mayMove }),
-      moveFileHolds: createMoveFileHolds(db, tableCore),
+      moveClaims: createMoveClaims(tableCore),
+      moveFileHolds: createMoveFileHolds(tableCore),
       impParts: {
         stop: [...registered.earlyParts, ...(options?.stopParts ?? [])],
         fieldPresenters: collectImpFieldPresenters(publicParts, registered.earlyParts),

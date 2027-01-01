@@ -26,7 +26,6 @@ export interface ImpdAppParts {
   readonly peers: AppDeps['peers'];
   readonly tailnet: CallerSources['tailnet'];
   readonly governed: Pick<AppDeps, 'creates' | 'operations'>;
-  readonly moves: AppDeps['moves'];
   readonly isReady: () => boolean;
   readonly hostId: string;
 }
@@ -85,6 +84,5 @@ export function createImpdApp(deps: Readonly<ImpdDeps>, parts: Readonly<ImpdAppP
     hostId: parts.hostId,
     now,
     ...(deps.logRpcFailure !== undefined && { logRpcFailure: deps.logRpcFailure }),
-    moves: parts.moves,
   });
 }

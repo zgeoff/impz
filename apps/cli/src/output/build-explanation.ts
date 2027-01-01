@@ -1,4 +1,6 @@
-import type { CheckpointDetail, Fallback, Imp, MoveStatus, PrincipalId } from '@impz/api';
+import type { CheckpointDetail, Fallback, Imp, PrincipalId } from '@impz/api';
+import { buildExplainedMove } from './build-explained-move';
+import type { ExplainedMove } from './build-explained-move';
 import type { LastBoot } from './pick-last-boot';
 
 export interface ExplainedCheckpoint {
@@ -9,17 +11,6 @@ export interface ExplainedCheckpoint {
   // null while the checkpoint seals
   readonly digest: string | null;
 }
-
-// The move that holds the imp, from the sender's ticket or the receiver's
-export type ExplainedMove =
-  | Readonly<{
-      kind: 'sending';
-      ticketId: string;
-      phase: string;
-      outcome: 'moved' | 'aborted' | 'pending';
-      peer: string | null;
-    }>
-  | Readonly<{ kind: 'receiving'; ticketId: string; peer: string | null }>;
 
 export interface Explanation {
   readonly name: string;
@@ -42,7 +33,7 @@ export interface Explanation {
   // newest first; left out when the imp has none
   readonly checkpoints?: readonly ExplainedCheckpoint[];
 
-  // left out for an imp that no move over a set holds
+  // left out unless a move holds the imp, or its newest move was given up
   readonly move?: ExplainedMove;
 }
 
@@ -50,9 +41,11 @@ export function buildExplanation(
   imp: Imp,
   lastBoot: LastBoot,
   checkpoints: readonly CheckpointDetail[] = [],
-  moveStatus?: Readonly<MoveStatus>,
+  ticket: Parameters<typeof buildExplainedMove>[0] | null = null,
 ): Explanation {
-  const move = pickMove(moveStatus);
+  // The other ended phases are of a move that this host has finished, and the imp here came back
+  // later.
+  const isShown = ticket !== null && (ticket.isOpen || ticket.phase === 'aborted');
   const { fallback, ...boot } = lastBoot;
 
   return {
@@ -75,33 +68,6 @@ export function buildExplanation(
         digest: checkpoint.digest,
       })),
     }),
-    ...(move !== undefined && { move }),
+    ...(isShown && { move: buildExplainedMove(ticket) }),
   };
-}
-
-// A receiver's ticket shows while the imp is staged. A sender's shows while the move holds the imp,
-// and after it aborts. A `moved` ticket on an imp with no mark belongs to a move that this host has
-// finished, and the imp here came back later.
-function pickMove(status: Readonly<MoveStatus> | undefined): ExplainedMove | undefined {
-  if (status?.state === 'receiving' && status.receive !== undefined && status.receive !== null) {
-    return { kind: 'receiving', ticketId: status.receive.ticketId, peer: status.receive.peer };
-  }
-
-  const set = status?.set;
-
-  if (
-    set !== undefined &&
-    set !== null &&
-    (status?.state === 'sending' || status?.state === 'moved' || set.outcome === 'aborted')
-  ) {
-    return {
-      kind: 'sending',
-      ticketId: set.ticketId,
-      phase: set.phase,
-      outcome: set.outcome ?? 'pending',
-      peer: set.peer ?? null,
-    };
-  }
-
-  return undefined;
 }

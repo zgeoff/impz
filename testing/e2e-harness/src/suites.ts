@@ -217,7 +217,7 @@ export const SUITES: readonly Suite[] = [
     seconds: 197,
   },
 
-  // A move over a set: both hosts take the setting, and each trusts the other with its address.
+  // Both hosts take moves, and each trusts the other with its address.
   {
     name: 'moves-sets',
     prefix: 'e2e-mvs-',

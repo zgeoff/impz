@@ -14,7 +14,6 @@ import { importSleepSnapshots } from '../imps/imps/import-sleep-snapshots';
 import { removeUnusedDrives } from '../imps/imps/remove-unused-drives';
 import { warnSharedLabels } from '../imps/imps/warn-shared-labels';
 import { removePartialDatabaseCopies } from '../platform/db/write-database-copy';
-import { createStoppableWait } from '../platform/process/create-stoppable-wait';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { wireBuilders } from '../services/images/builders/create-builders';
@@ -39,7 +38,6 @@ import type { LeaseView } from './create-impd-firewall';
 import { createImpdHost } from './create-impd-host';
 import { createImpdImps } from './create-impd-imps';
 import { createImpdLifecycle } from './create-impd-lifecycle';
-import { attachPeerReads, createImpdMoves } from './create-impd-moves';
 import {
   appendCapturedCheckpoint,
   createImpdAudit,
@@ -256,8 +254,6 @@ async function startImpdParts(
 
   impRows.follow = governed.governor.follow;
 
-  // before the recovery, which can resume a fetch from a peer
-  const peer = attachPeerReads(config, deps, { self, trust: parts.trust }, governed);
   const imps = governed.imps;
   const retention = createArtifactRetention({ db, storage });
 
@@ -292,15 +288,9 @@ async function startImpdParts(
     secrets,
   });
 
-  // the waits of the move operations and the send poll, which stop with the writes so no loop
-  // wakes on a closed database
-  const moveWaits = createStoppableWait();
-
   plan.dbWrites = {
     stop: (timeoutMs) => {
       unsubscribeWrites();
-
-      moveWaits.stop();
 
       return writeWork.stop(timeoutMs);
     },
@@ -400,49 +390,25 @@ async function startImpdParts(
 
   const state = { ready: false };
 
-  const tickets = parts.openMoveTickets?.(
+  const moves = parts.openMoveTickets?.(
     wireTicketHost(config, deps, {
       core,
+      self,
       imps,
       checkpoints: services.backupWork.checkpoints,
+      captureDisk: services.backupWork.captureDisk,
       governed,
       files: savedFiles.files,
       grants: secrets,
       grantCopies,
-      storage: stored,
-      movePorts: parts.forImps,
-      peer,
-      stopping: lifecycle.stopping,
-    }),
-  );
-
-  const moves = createImpdMoves(
-    config,
-    deps,
-    {
-      storage: stored,
-      imps,
-      grants: grantCopies,
       policies: firewall.policies,
-      audit: services.audit,
-      readIdentity: () => governed.identity,
-      peer,
-      tickets: tickets ?? null,
-      governed,
+      storage: stored,
       movePorts: parts.forImps,
-      wait: moveWaits.wait,
-    },
-    {
-      readTailnetIp: async () => {
-        const status = await readTailscale();
-
-        return status.ip;
-      },
+      mayMove: parts.exposures.mayMove,
       releaseName: parts.tailnetNames?.releaseName ?? (() => Promise.resolve()),
-      onCommitted: () => {
-        stored.diskUsage.requestRefresh();
-      },
-    },
+      audit: services.audit,
+      readTailscale,
+    }),
   );
 
   const networks = firewall.networks;
@@ -487,7 +453,7 @@ async function startImpdParts(
   const runtime = parts.createRuntimeParts(config, deps, wiring, firewall);
 
   await lifecycle.runPhase('afterImps', runtime.parts);
-  await moves.recover();
+  await governed.operations.runDeferred();
 
   begin('open');
 
@@ -503,7 +469,6 @@ async function startImpdParts(
     networks,
     peers,
     tailnet: createTailnetAccess(config, deps, readTailscale, self.id),
-    moves,
     isReady: () => lifecycle.isReady(state.ready),
     hostId: self.id,
   });
@@ -546,7 +511,6 @@ async function startImpdParts(
     operations: governed.operations,
     retention,
     artifactSealer: governed.artifactSealer,
-    moveExpirers: [moves.sendExpirer, moves.ticketExpirer, governed.moveReceive.reconciler],
     network: imps.guestNetwork,
     startTimer: deps.reconcilerTimer ?? startRealTimer,
   });
@@ -591,7 +555,7 @@ async function startImpdParts(
     builders,
     authorizedKeys: access.authorizedKeys,
     peers,
-    moves,
+    moves: moves ?? null,
     api,
     idle,
     readTailscale,

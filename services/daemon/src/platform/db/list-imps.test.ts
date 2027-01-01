@@ -7,14 +7,11 @@ import { writeTokenRecord } from '../../services/access/storage/list-token-recor
 import { createImage } from '../../services/images/storage/create-image';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
-import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
-import { commitTestReceive } from '../../test-utils/imp-ops/commit-test-receive';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
-import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { seedRunningImp } from '../../test-utils/platform/seed-running-imp';
 import { listColdBoots, readNextBootCause, writeNextBootCause } from './list-cold-boots';
 import {
@@ -31,8 +28,6 @@ import {
   updateImpAddress,
   updateImpRequest,
 } from './list-imps';
-import { writeMoveTicket } from './read-move-ticket';
-import { SlotTakenError } from './slot-taken-error';
 
 async function setupTest() {
   const clock = createFakeClock();
@@ -563,150 +558,6 @@ test('#createImpInFreeSlot emits one ImpAdded, once it commits', async () => {
   expect(logged).toStrictEqual([{ ev: 'ImpAdded', imp, seq: head + 1, at: expect.any(Date) }]);
 });
 
-test('#createImpInFreeSlot leaves a slot a live ticket keeps to a new imp', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  await ctx.db
-    .insertInto('move_tickets')
-    .values(buildMockMoveTicketRow({ slot: 0, stream_by: 1_800_000_060_000 }))
-    .execute();
-
-  const imp = await createImpInFreeSlot(
-    ctx.db,
-    {
-      name: 'new',
-      imageName: image.name,
-      imageArtifactId: image.id,
-      imageDigest: image.digest,
-      vcpus: 2,
-      memoryMib: 2048,
-    },
-    {
-      count: 4,
-      findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`,
-      now: () => 1_800_000_000_000,
-    },
-  );
-
-  expect(imp.slot).toBe(1);
-});
-
-test('#createImpInFreeSlot gives a warm move the slot its own ticket keeps', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  await ctx.db
-    .insertInto('move_tickets')
-    .values(
-      buildMockMoveTicketRow({
-        id: 'mine',
-        name: 'moved',
-        slot: 0,
-        stream_by: Date.now() + 60_000,
-      }),
-    )
-    .execute();
-
-  const imp = await createImpInFreeSlot(
-    ctx.db,
-    {
-      name: 'moved',
-      imageName: image.name,
-      imageArtifactId: image.id,
-      imageDigest: image.digest,
-      vcpus: 2,
-      memoryMib: 2048,
-    },
-    {
-      count: 4,
-      findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`,
-      slot: 0,
-      ownTicketId: 'mine',
-    },
-  );
-
-  expect(imp.slot).toBe(0);
-});
-
-test('#createImpInFreeSlot refuses a warm move a slot an imp holds', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 1, ip: '10.66.0.3' }),
-  );
-
-  await expect(
-    createImpInFreeSlot(
-      ctx.db,
-      {
-        name: 'moved',
-        imageName: image.name,
-        imageArtifactId: image.id,
-        imageDigest: image.digest,
-        vcpus: 2,
-        memoryMib: 2048,
-      },
-      { count: 4, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`, slot: 1 },
-    ),
-  ).rejects.toThrowWithMessage(SlotTakenError, 'slot 1 is taken on this host');
-});
-
-test('#createImpInFreeSlot refuses a warm move a slot past this host’s slots', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  await expect(
-    createImpInFreeSlot(
-      ctx.db,
-      {
-        name: 'moved',
-        imageName: image.name,
-        imageArtifactId: image.id,
-        imageDigest: image.digest,
-        vcpus: 2,
-        memoryMib: 2048,
-      },
-      { count: 4, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`, slot: 4 },
-    ),
-  ).rejects.toThrowWithMessage(SlotTakenError, 'slot 4 is taken on this host');
-});
-
-test('#createImpInFreeSlot refuses a named slot that another ticket reserves', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const nowMs = 1_800_000_000_000;
-
-  await writeMoveTicket(
-    ctx.db,
-    buildMockMoveTicketRow({ id: 'other', slot: 1, issued_at: nowMs, stream_by: nowMs + 60_000 }),
-  );
-
-  await expect(
-    createImpInFreeSlot(
-      ctx.db,
-      {
-        name: 'moved',
-        imageName: image.name,
-        imageArtifactId: image.id,
-        imageDigest: image.digest,
-        vcpus: 2,
-        memoryMib: 2048,
-      },
-      {
-        count: 4,
-        findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`,
-        slot: 1,
-        ownTicketId: 'mine',
-        now: () => nowMs,
-      },
-    ),
-  ).rejects.toThrowWithMessage(SlotTakenError, 'slot 1 is taken on this host');
-});
-
 test('#updateImpAddress records the address the imp answers on', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
@@ -770,127 +621,6 @@ test('#updateImpActivity ignores a stale sample that lands after more recent act
   expect(active?.lastActiveAt).toStrictEqual(latest);
 });
 
-test('#updateImpCommitted takes the move mark off and commits the imp’s tickets', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'receiving' }),
-  );
-
-  await ctx.db
-    .insertInto('move_tickets')
-    .values(buildMockMoveTicketRow({ id: 'ticket', imp_id: imp.id }))
-    .execute();
-
-  const committed = await commitTestReceive(ctx.db, imp.id, 1_800_000_000_000);
-
-  const ticket = await ctx.db
-    .selectFrom('move_tickets')
-    .select('committed_at')
-    .where('id', '=', 'ticket')
-    .executeTakeFirstOrThrow();
-
-  expect(committed.moveState).toBeNull();
-  expect(ticket.committed_at).toBe(1_800_000_000_000);
-});
-
-test('#updateImpCommitted logs only the commit for an imp with no lease', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'receiving' }),
-  );
-
-  const head = await ctx.db.log.readHead();
-  const committed = await commitTestReceive(ctx.db, imp.id, 1_800_000_000_000);
-  const logged = await readLoggedEvents(ctx.db, head);
-
-  expect(logged).toStrictEqual([
-    {
-      ev: 'ImpChanged',
-      imp: committed,
-      reason: 'updated',
-      seq: head + 1,
-      at: expect.any(Date),
-      was: expect.objectContaining({ id: imp.id, moveState: 'receiving' }),
-    },
-  ]);
-});
-
-test('#updateImpCommitted leaves a warm move’s imp asleep on its memory, trust pending', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'receiving' }),
-  );
-
-  await seedImpFact(ctx.db, imp.id, { kind: 'stopped' });
-
-  const committed = await commitTestReceive(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true });
-
-  expect(committed).toMatchObject({
-    state: 'sleeping',
-    sleptAt: new Date(1_800_000_000_000),
-    isTrustPending: true,
-    moveState: null,
-  });
-});
-
-test('#updateImpCommitted refuses a warm commit the lifecycle table does not list', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'receiving' }),
-  );
-
-  await seedImpFact(ctx.db, imp.id, { kind: 'failed', error: 'boot failed' });
-
-  await expect(
-    commitTestReceive(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true }),
-  ).rejects.toMatchObject({
-    code: 'INVALID_STATE',
-  });
-});
-
-test('#updateImpCommitted leaves the move mark on a warm commit it refuses', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'receiving' }),
-  );
-
-  await seedImpFact(ctx.db, imp.id, { kind: 'failed', error: 'boot failed' });
-  await commitTestReceive(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true }).catch(() => {});
-
-  const after = await readImpById(ctx.db, imp.id);
-
-  expect(after?.moveState).toBe('receiving');
-});
-
-test('#updateImpCommitted leaves a cold move’s imp in its state', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'receiving' }),
-  );
-
-  const committed = await commitTestReceive(ctx.db, imp.id, 1_800_000_000_000);
-
-  expect(committed).toMatchObject({ state: 'creating', isTrustPending: false });
-});
-
 test('#removeTrustPending clears a pending trust install', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
@@ -900,8 +630,7 @@ test('#removeTrustPending clears a pending trust install', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  await seedImpFact(ctx.db, imp.id, { kind: 'stopped' });
-  await commitTestReceive(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true });
+  await ctx.db.updateTable('imps').set({ trust_pending: 1 }).where('id', '=', imp.id).execute();
 
   const removed = await removeTrustPending(ctx.db, imp.id);
 
@@ -1027,62 +756,6 @@ test('#createImpInFreeSlot stamps the time of the database clock when slots give
   );
 
   expect(imp.createdAt).toStrictEqual(new Date(1_700_000_000_000));
-});
-
-test('#createImpInFreeSlot leaves a slot to a ticket that is live on the database clock', async () => {
-  const ctx = await setupTest();
-
-  ctx.clock.advance(1_700_000_000_000);
-
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  await writeMoveTicket(
-    ctx.db,
-    buildMockMoveTicketRow({ slot: 0, issued_at: 1_700_000_000_000, stream_by: 1_700_000_060_000 }),
-  );
-
-  const imp = await createImpInFreeSlot(
-    ctx.db,
-    {
-      name: 'dev',
-      imageName: image.name,
-      imageArtifactId: image.id,
-      imageDigest: image.digest,
-      vcpus: 2,
-      memoryMib: 2048,
-    },
-    { count: 4, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}` },
-  );
-
-  expect(imp.slot).toBe(1);
-});
-
-test('#createImpInFreeSlot refuses a named slot that a ticket live on the database clock keeps', async () => {
-  const ctx = await setupTest();
-
-  ctx.clock.advance(1_700_000_000_000);
-
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  await writeMoveTicket(
-    ctx.db,
-    buildMockMoveTicketRow({ slot: 1, issued_at: 1_700_000_000_000, stream_by: 1_700_000_060_000 }),
-  );
-
-  await expect(
-    createImpInFreeSlot(
-      ctx.db,
-      {
-        name: 'dev',
-        imageName: image.name,
-        imageArtifactId: image.id,
-        imageDigest: image.digest,
-        vcpus: 2,
-        memoryMib: 2048,
-      },
-      { count: 4, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`, slot: 1 },
-    ),
-  ).rejects.toThrowWithMessage(SlotTakenError, 'slot 1 is taken on this host');
 });
 
 test('#commitImpFact leaves the imp as it was when its event fails to write', async () => {
