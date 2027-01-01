@@ -885,7 +885,7 @@
             "services/daemon/src/platform/process/{build-exit-error,counted-limit,get-impd-logger,start-real-timer,start-timer,tap-stream,ticker}.ts",
             "services/daemon/src/vm/agent-client/exec-stream.ts",
             "services/daemon/src/vm/guest-channels/broker-exec-env.ts",
-            "services/daemon/src/vm/imps-contract/agent-dial.ts"
+            "services/daemon/src/core/drivers/vm/types.ts"
           ],
           "daemon-broker-config": [
             "services/daemon/src/features/credential-broker/broker-config.ts"
