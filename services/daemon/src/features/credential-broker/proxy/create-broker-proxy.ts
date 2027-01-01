@@ -3,8 +3,10 @@ import { join } from 'node:path';
 import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { EgressMode, EgressPolicy } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import { ignoreRejection } from '@zgeoff/std';
+import { ignoreRejection, toTagged } from '@zgeoff/std';
 import type { Refused } from '../../../core/tables/refused';
+import type { ImpID } from '../../../core/tables/types';
+import type { Imp } from '../../../core/write-imp/imp';
 import type { GuestAttribution } from '../../../host-net/attribution/types';
 import type { GuestNetwork } from '../../../host-net/leases/types';
 import type { ReachPolicy } from '../../../host-net/net/reach-policy';
@@ -12,7 +14,6 @@ import {
   requireUplinkRoute,
   resolveTunnelTarget,
 } from '../../../host-net/net/resolve-tunnel-target';
-import type { ImpDatabase } from '../../../platform/db/open-database';
 import { openUpstreamSocket } from '../../../platform/http/open-upstream-socket';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type {
@@ -33,7 +34,6 @@ import { createTerminators } from '../tls/terminators';
 import type { TerminatorKey } from '../tls/terminators';
 import { startBrokerFront } from './broker-front';
 import type { AuditedLease, BrokerFront } from './broker-front';
-import { readBrokerPeer } from './read-broker-peer';
 import { createRefusalBudget } from './refusal-budget';
 
 interface BrokerProxy {
@@ -57,7 +57,7 @@ interface BrokerProxy {
 
 interface BrokerProxyDeps {
   readonly config: BrokerConfig;
-  readonly db: ImpDatabase;
+  readonly readImp: (id: ImpID) => Promise<Imp | null>;
   readonly storage: BrokerTables;
   readonly secrets: Pick<SecretsAndGrants, 'isGranted' | 'readCredential' | 'rejectCredential'>;
   readonly readPolicy: (impID: string) => Promise<EgressPolicy>;
@@ -80,7 +80,6 @@ const REFUSED_AUDITS_PER_SECOND = 20;
 
 export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
   const config = deps.config;
-  const db = deps.db;
   const now = deps.now;
   const ca = deps.ca;
   const reach = deps.reach;
@@ -159,10 +158,10 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
       return async (request, server) => {
         // read for each request, because the imp can change name, project or labels while its server
         // stays open
-        const peer = await readBrokerPeer(db, key.impId);
+        const peer = await deps.readImp(toTagged<ImpID>(key.impId));
 
         // an imp that is gone holds no grant, and nobody could read a row for it
-        if (peer === undefined) {
+        if (peer === null) {
           return new Response(`no credential is granted for ${key.host}\n`, { status: 403 });
         }
 
@@ -236,9 +235,9 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
         attribution: deps.attribution,
         findLease: deps.findLease,
         readPeer: async (impId) => {
-          const peer = await readBrokerPeer(db, impId);
+          const peer = await deps.readImp(toTagged<ImpID>(impId));
 
-          return peer === undefined ? undefined : { ...peer, egress: await deps.readPolicy(impId) };
+          return peer === null ? undefined : { ...peer, egress: await deps.readPolicy(impId) };
         },
         isGranted: probeLeaseGranted,
         openTerminator: terminators.open,

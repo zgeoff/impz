@@ -19,7 +19,6 @@ export interface DiskUsageCache {
   readonly runPass: () => Promise<void>;
   readonly requestRefresh: () => void;
   readonly read: (impId: string) => CachedDiskUsage | undefined;
-  readonly readExclusiveTotal: () => number;
   readonly stop: () => void;
 }
 
@@ -138,8 +137,6 @@ export function createDiskUsageCache(deps: DiskUsageCacheDeps): DiskUsageCache {
       }
     },
     read: (impId) => state.usage.get(impId),
-    readExclusiveTotal: () =>
-      [...state.usage.values()].reduce((total, usage) => total + usage.exclusiveBytes, 0),
     stop: () => {
       state.isStopped = true;
 

@@ -126,7 +126,7 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
       listImps: (which: 'shown' | 'all') =>
         listCoreImps(transactions.read(), which, options.activity),
       followImps: createImpFollowers(db, options.activity, options.followImpRows),
-      readImp: async (id: ImpID, trx: Trx) => {
+      readImp: async (id: ImpID, trx?: Trx) => {
         const current = await readCoreImp(transactions.read(trx), id, options.activity);
 
         return current?.imp ?? null;

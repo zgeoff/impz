@@ -11,7 +11,7 @@ import {
 } from '../drivers/enforcement/run-forward-rules-list';
 import type { BrokerTables } from '../features/credential-broker/audit/types';
 import { createBroker } from '../features/credential-broker/broker-service';
-import type { BrokerService } from '../features/credential-broker/broker-service';
+import type { BrokerDeps, BrokerService } from '../features/credential-broker/broker-service';
 import { createUpstreamResolver } from '../features/credential-broker/create-upstream-resolver';
 import { resolvePublicUpstream } from '../features/credential-broker/tls/resolve-public-upstream';
 import { createGuestAttribution } from '../host-net/attribution/create-guest-attribution';
@@ -84,7 +84,7 @@ export async function createImpdFirewall(
       LeaseReads & {
         readonly policyTables: PolicyTables;
         readonly brokerTables: BrokerTables;
-        readonly imps: PolicyImps;
+        readonly imps: PolicyImps & BrokerDeps['imps'];
       }
   >,
 ): Promise<ImpdFirewall> {

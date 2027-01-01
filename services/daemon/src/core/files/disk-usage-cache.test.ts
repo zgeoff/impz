@@ -179,62 +179,6 @@ test('it reads no count for an imp before the first pass', async () => {
   expect(cache.read('dev')).toBeUndefined();
 });
 
-test('it totals what every imp takes on its own', async () => {
-  const ctx = await setupTest();
-
-  const image = await createImage(ctx.db, {
-    name: 'base',
-    ref: 'imp/base:latest',
-    digest: 'sha256:0000',
-    sizeBytes: 1024,
-  });
-
-  const dev = await createImp(ctx.db, {
-    name: 'dev',
-    imageName: image.name,
-    imageArtifactId: image.id,
-    imageDigest: image.digest,
-    vcpus: 1,
-    memoryMib: 512,
-    slot: 0,
-    ip: '10.66.0.2',
-  });
-
-  const ci = await createImp(ctx.db, {
-    name: 'ci',
-    imageName: image.name,
-    imageArtifactId: image.id,
-    imageDigest: image.digest,
-    vcpus: 1,
-    memoryMib: 512,
-    slot: 1,
-    ip: '10.66.0.3',
-  });
-
-  const cache = createDiskUsageCache({
-    ...ctx,
-    storage: {
-      measureUsage: () =>
-        Promise.resolve({
-          imps: new Map([
-            [dev.id, buildMockImpDiskUsage({ exclusiveBytes: 10 })],
-            [ci.id, buildMockImpDiskUsage({ exclusiveBytes: 32 })],
-          ]),
-          isPartial: false,
-        }),
-    },
-    now: Date.now,
-  });
-
-  onTestFinished(() => {
-    cache.stop();
-  });
-
-  await cache.runPass();
-
-  expect(cache.readExclusiveTotal()).toBe(42);
-});
-
 test('it shares a pass under way with a second caller', async () => {
   const ctx = await setupTest();
 
