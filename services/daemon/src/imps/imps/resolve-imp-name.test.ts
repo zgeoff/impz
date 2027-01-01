@@ -1,26 +1,12 @@
-import { expect, onTestFinished, test } from 'bun:test';
-import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { createImp } from '../../platform/db/list-imps';
-import { createImage } from '../../services/images/storage/create-image';
-import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
-import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { expect, test } from 'bun:test';
+import { buildSeeder } from '../../test-utils/build-seeder';
+import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { resolveImpName } from './resolve-imp-name';
 
-function setupTest() {
-  const stack = new AsyncDisposableStack();
+async function setupTest() {
+  const deps = await createTestDatabase();
 
-  onTestFinished(() => stack.disposeAsync());
-
-  return startTestImpd(stack).then((ctx) =>
-    Object.assign(ctx, {
-      https: {
-        domain: 'imp.example.com',
-        apiHost: 'imp-aaaa.imp.example.com',
-        httpsPort: 443,
-        public: null,
-      },
-    }),
-  );
+  return { ...deps, seed: buildSeeder(deps) };
 }
 
 test('it keeps a requested name as it is', async () => {
@@ -30,16 +16,17 @@ test('it keeps a requested name as it is', async () => {
     project: null,
   });
 
-  expect(name).toBe('dev');
+  expect(name).toStrictEqual('dev');
 });
 
 test('it skips a generated name that is the label of the API host', async () => {
   const ctx = await setupTest();
 
   const draws = [0, 0, 0, 0, 0.5, 0.5, 0.5, 0.5];
+  const https = { domain: 'imp.example.com', apiHost: 'imp-aaaa.imp.example.com', httpsPort: 443 };
 
   const name = await resolveImpName(
-    { db: ctx.db, config: { https: ctx.https } },
+    { db: ctx.db, config: { https } },
     undefined,
     { project: null },
     () => draws.shift() ?? 0.5,
@@ -58,22 +45,13 @@ test('it generates the name that the draw gives when no API host is set', async 
     () => 0,
   );
 
-  expect(name).toBe('imp-aaaa');
+  expect(name).toStrictEqual('imp-aaaa');
 });
 
 test('it skips a generated name that another imp in the project holds', async () => {
   const ctx = await setupTest();
-  const image = await createImage(ctx.db, buildMockNewImage());
 
-  await createImp(
-    ctx.db,
-    buildMockNewImp({
-      name: 'imp-aaaa',
-      project: 'shop',
-      imageName: image.name,
-      imageArtifactId: image.id,
-    }),
-  );
+  await ctx.seed.imp({ name: 'imp-aaaa', project: 'shop' });
 
   const draws = [0, 0, 0, 0, 0.5, 0.5, 0.5, 0.5];
 
@@ -84,22 +62,13 @@ test('it skips a generated name that another imp in the project holds', async ()
     () => draws.shift() ?? 0.5,
   );
 
-  expect(name).toBe('imp-ssss');
+  expect(name).toStrictEqual('imp-ssss');
 });
 
 test('it keeps a generated name that only an imp in another project holds', async () => {
   const ctx = await setupTest();
-  const image = await createImage(ctx.db, buildMockNewImage());
 
-  await createImp(
-    ctx.db,
-    buildMockNewImp({
-      name: 'imp-aaaa',
-      project: 'blog',
-      imageName: image.name,
-      imageArtifactId: image.id,
-    }),
-  );
+  await ctx.seed.imp({ name: 'imp-aaaa', project: 'blog' });
 
   const name = await resolveImpName(
     { db: ctx.db, config: { https: null } },
@@ -108,7 +77,7 @@ test('it keeps a generated name that only an imp in another project holds', asyn
     () => 0,
   );
 
-  expect(name).toBe('imp-aaaa');
+  expect(name).toStrictEqual('imp-aaaa');
 });
 
 test('it skips a generated name that would serve a service at the label of the API host', async () => {
@@ -116,15 +85,18 @@ test('it skips a generated name that would serve a service at the label of the A
 
   const draws = [0, 0, 0, 0, 0.5, 0.5, 0.5, 0.5];
 
+  const https = {
+    domain: 'imp.example.com',
+    apiHost: 'web--imp-aaaa.imp.example.com',
+    httpsPort: 443,
+  };
+
   const name = await resolveImpName(
-    {
-      db: ctx.db,
-      config: { https: { ...ctx.https, apiHost: 'web--imp-aaaa.imp.example.com' } },
-    },
+    { db: ctx.db, config: { https } },
     undefined,
     { project: null, servicePorts: { web: 3000 } },
     () => draws.shift() ?? 0.5,
   );
 
-  expect(name).toBe('imp-ssss');
+  expect(name).toStrictEqual('imp-ssss');
 });
