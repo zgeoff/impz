@@ -1,4 +1,6 @@
-import { sql } from 'kysely';
+import { Database } from 'bun:sqlite';
+import { buildSQLiteDialect } from '@zgeoff/kysely-bun-sqlite';
+import { Kysely, sql } from 'kysely';
 import {
   DatabaseMetadata,
   GenericExpressionNode,
@@ -10,8 +12,9 @@ import {
 } from 'kysely-codegen';
 import type { PostprocessFunction } from 'kysely-codegen';
 import type { Migration } from 'kysely/migration';
-import { openDatabase } from './open-database';
+import type { DB } from './db';
 import { readNames } from './read-names';
+import { runMigrations } from './run-migrations';
 
 const CUSTOM_IMPORTS = {
   ApiActor: '@impz/api',
@@ -82,10 +85,12 @@ const HEADER = `// Written by kysely-codegen from the migrated database: run
 `;
 
 export async function dumpSchema(migrations: Readonly<Record<string, Migration>>): Promise<string> {
-  // the dump writes no time, so a fixed clock does
-  const db = await openDatabase(':memory:', () => 0, undefined, migrations);
+  const sqlite = new Database(':memory:');
+  const db = new Kysely<DB>({ dialect: buildSQLiteDialect(sqlite) });
 
   try {
+    await runMigrations(db, migrations);
+
     const body = await generate({
       db,
       dialect: getDialect('sqlite'),
@@ -100,6 +105,8 @@ export async function dumpSchema(migrations: Readonly<Record<string, Migration>>
     return `${HEADER}\n${body}`;
   } finally {
     await db.destroy();
+
+    sqlite.close();
   }
 }
 

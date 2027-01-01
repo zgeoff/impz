@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readRequestFacts } from '../../../api/read-request-facts';
+import { openStandaloneAccessTables } from '../../../impd/open-standalone-access-tables';
 import { createRevocations } from '../../../services/access/auth/revocations';
 import { loadTokenStore } from '../../../services/access/auth/token-store';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
@@ -13,7 +14,7 @@ async function setupTest() {
   const tokens = await loadTokenStore({
     hostId: 'test',
     removeGrants: () => Promise.resolve(),
-    db: database.db,
+    storage: await openStandaloneAccessTables(database.db),
     rootToken: 'root-secret',
     now: Date.now,
     onRemove: () => {},

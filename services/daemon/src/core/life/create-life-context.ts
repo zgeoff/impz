@@ -1,7 +1,6 @@
 import type { Clock } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpDatabase } from '../../platform/db/open-database';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import type { SeenSession } from '../../vm/agent-client/seen-session';
 import type { KernelOopsWatch } from '../../vm/host/create-kernel-oops-watch';
@@ -21,6 +20,7 @@ import type { SlotAddress, SlotPlan } from '../drivers/network/derive-slot-addre
 import type { GuestNetBytes } from '../drivers/network/types';
 import type { VmDriver } from '../drivers/vm/types';
 import type { VmHandle } from '../drivers/vm/vm-handle';
+import type { LoggedDatabase } from '../events/open-imp-database';
 import type { ArtifactService } from '../files/artifacts/types';
 import type { DiskBudget } from '../files/disk-budget';
 import type { PluggedSizes } from '../host-memory/elastic/plugged-sizes';
@@ -72,7 +72,7 @@ export interface LifeDrivers {
 
 export interface LifeContextDeps extends LifeDrivers {
   readonly config: LifeSettings;
-  readonly db: ImpDatabase;
+  readonly db: LoggedDatabase;
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
   readonly sleep: (durationMs: number) => Promise<void>;
   readonly sleepTiming: {

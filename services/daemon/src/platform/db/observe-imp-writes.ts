@@ -1,3 +1,4 @@
+import type { ImpEventLog } from './create-imp-event-log';
 import type { ImpLogEntry } from './imp-log-entry';
 import type { ImpDatabase, ImpQueries } from './open-database';
 import type { ImpTransaction } from './with-imp-transaction';
@@ -46,16 +47,23 @@ export function publishAfterCommit(trx: ImpTransaction, publish: Publish) {
 export function readCorePart(db: ImpQueries, entry: Readonly<ImpLogEntry>): Promise<object | null> {
   const changes = pending.get(db);
 
-  return changes === undefined
-    ? Promise.resolve(null)
-    : changes.log.readCorePart(changes.trx, entry);
+  return changes !== undefined && isImpEventLog(changes.log)
+    ? changes.log.readCorePart(changes.trx, entry)
+    : Promise.resolve(null);
 }
 
 // The core's followers hear of a row after its commit.
 export function publishCoreEvent(db: ImpQueries) {
   const changes = pending.get(db);
 
-  changes?.afterCommit.add(changes.log.coreEvents.publish);
+  if (changes !== undefined && isImpEventLog(changes.log)) {
+    changes.afterCommit.add(changes.log.coreEvents.publish);
+  }
+}
+
+// `platform` knows of a log only what every database needs of one.
+function isImpEventLog(log: ImpDatabase['log']): log is ImpEventLog {
+  return 'readCorePart' in log && 'coreEvents' in log;
 }
 
 export function requireSameDatabase(trx: ImpTransaction, db: ImpDatabase) {

@@ -18,11 +18,9 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { formatOperationPrincipal } from '../../core/events/format-operation-principal';
 import { readImpByName } from '../../platform/db/list-imps';
-import {
-  listTokenRecords,
-  removeTokenRecord,
-  writeTokenRecord,
-} from '../../services/access/storage/list-token-records';
+import { listTokenRecords } from '../../test-utils/identity/list-token-records';
+import { removeTokenRecord } from '../../test-utils/identity/remove-token-record';
+import { writeTokenRecord } from '../../test-utils/identity/write-token-record';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { runSql } from '../../test-utils/platform/run-sql';

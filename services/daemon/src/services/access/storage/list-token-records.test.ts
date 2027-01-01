@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { openStandaloneAccessTables } from '../../../impd/open-standalone-access-tables';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
 import { buildMockTokenSshKeyRecord } from '../../../test-utils/identity/build-mock-token-ssh-key-record';
@@ -19,7 +20,7 @@ import {
 async function setupTest() {
   const database = await createTestDatabase();
 
-  return { db: database.db };
+  return { db: database.db, storage: await openStandaloneAccessTables(database.db) };
 }
 
 test('#removeTokenRecord removes the token and its SSH keys', async () => {
@@ -27,12 +28,12 @@ test('#removeTokenRecord removes the token and its SSH keys', async () => {
 
   const token = buildMockTokenRecord();
 
-  await writeTokenRecord(ctx.db, token, [buildMockTokenSshKeyRecord({ tokenId: token.id })]);
-  await removeTokenRecord(ctx.db, token.id);
+  await writeTokenRecord(ctx.storage, token, [buildMockTokenSshKeyRecord({ tokenId: token.id })]);
+  await removeTokenRecord(ctx.storage, token.id);
 
   expect({
-    tokens: await listTokenRecords(ctx.db),
-    keys: await listTokenSshKeyRecords(ctx.db),
+    tokens: await listTokenRecords(ctx.storage),
+    keys: await listTokenSshKeyRecords(ctx.storage),
   }).toStrictEqual({ tokens: [], keys: [] });
 });
 
@@ -42,11 +43,11 @@ test('#removeTokenRecord never removes another token', async () => {
   const gone = buildMockTokenRecord();
   const kept = buildMockTokenRecord();
 
-  await writeTokenRecord(ctx.db, gone, []);
-  await writeTokenRecord(ctx.db, kept, []);
-  await removeTokenRecord(ctx.db, gone.id);
+  await writeTokenRecord(ctx.storage, gone, []);
+  await writeTokenRecord(ctx.storage, kept, []);
+  await removeTokenRecord(ctx.storage, gone.id);
 
-  const tokens = await listTokenRecords(ctx.db);
+  const tokens = await listTokenRecords(ctx.storage);
 
   expect(tokens.map((token) => token.id)).toStrictEqual([kept.id]);
 });
@@ -56,9 +57,9 @@ test('#listTokenRecords reads back the grants a token was written with', async (
 
   const token = buildMockTokenRecord({ grants: [{ scope: 'exec', on: { projects: ['shop'] } }] });
 
-  await writeTokenRecord(ctx.db, token, []);
+  await writeTokenRecord(ctx.storage, token, []);
 
-  const tokens = await listTokenRecords(ctx.db);
+  const tokens = await listTokenRecords(ctx.storage);
 
   expect(tokens.map((each) => each.grants)).toStrictEqual([
     [{ scope: 'exec', on: { projects: ['shop'] } }],
@@ -75,11 +76,11 @@ test.each([
   const bad = buildMockTokenRecord({ name: 'bad' });
   const good = buildMockTokenRecord({ name: 'good' });
 
-  await writeTokenRecord(ctx.db, bad, []);
-  await writeTokenRecord(ctx.db, good, []);
+  await writeTokenRecord(ctx.storage, bad, []);
+  await writeTokenRecord(ctx.storage, good, []);
   await runSql(ctx.db, 'UPDATE tokens SET grants = ? WHERE id = ?', [stored, bad.id]);
 
-  const tokens = await listTokenRecords(ctx.db);
+  const tokens = await listTokenRecords(ctx.storage);
 
   expect(tokens.map((each) => each.name)).toStrictEqual(['good']);
 });
@@ -89,18 +90,18 @@ test('#updateTokenRecord refuses a caller whose token row is gone, and changes n
 
   const token = buildMockTokenRecord({ imageRefPrefix: null });
 
-  await writeTokenRecord(ctx.db, token, []);
+  await writeTokenRecord(ctx.storage, token, []);
 
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
 
-  const updating = updateTokenRecord(ctx.db, token.id, {
+  const updating = updateTokenRecord(ctx.storage, token.id, {
     imageRefPrefix: 'registry.example.test/team',
     guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   });
 
   await expect(updating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  const tokens = await listTokenRecords(ctx.db);
+  const tokens = await listTokenRecords(ctx.storage);
 
   expect(tokens.map((each) => each.imageRefPrefix)).toStrictEqual([null]);
 });
@@ -110,12 +111,12 @@ test('#updateTokenRecord reads the caller first in the transaction that writes t
 
   const token = buildMockTokenRecord();
 
-  await writeTokenRecord(ctx.db, token, []);
+  await writeTokenRecord(ctx.storage, token, []);
 
   const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
   const log = buildStatementLog(ctx.db);
 
-  await updateTokenRecord(ctx.db, token.id, {
+  await updateTokenRecord(ctx.storage, token.id, {
     imageRefPrefix: 'registry.example.test/team',
     guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   });
@@ -131,17 +132,17 @@ test('#removeTokenRecord refuses a caller whose token row is gone, and removes n
 
   const token = buildMockTokenRecord();
 
-  await writeTokenRecord(ctx.db, token, []);
+  await writeTokenRecord(ctx.storage, token, []);
 
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
 
-  const removing = removeTokenRecord(ctx.db, token.id, (queries = ctx.db) =>
+  const removing = removeTokenRecord(ctx.storage, token.id, (queries = ctx.db) =>
     requireLiveCredential(queries, caller, Date.now()),
   );
 
   await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  const tokens = await listTokenRecords(ctx.db);
+  const tokens = await listTokenRecords(ctx.storage);
 
   expect(tokens.map((each) => each.id)).toStrictEqual([token.id]);
 });
@@ -152,13 +153,13 @@ test('#removeTokenRecord reads the caller first in the transaction that removes 
   const caller = buildMockTokenRecord();
   const victim = buildMockTokenRecord();
 
-  await writeTokenRecord(ctx.db, caller, []);
-  await writeTokenRecord(ctx.db, victim, []);
+  await writeTokenRecord(ctx.storage, caller, []);
+  await writeTokenRecord(ctx.storage, victim, []);
 
   const principal = buildMockPrincipal({ credentialId: caller.id, revokedBy: [caller.id] });
   const log = buildStatementLog(ctx.db);
 
-  await removeTokenRecord(ctx.db, victim.id, (queries = ctx.db) =>
+  await removeTokenRecord(ctx.storage, victim.id, (queries = ctx.db) =>
     requireLiveCredential(queries, principal, Date.now()),
   );
 
@@ -173,15 +174,15 @@ test('#removeTokenRecord lets a caller remove its own token', async () => {
 
   const token = buildMockTokenRecord();
 
-  await writeTokenRecord(ctx.db, token, []);
+  await writeTokenRecord(ctx.storage, token, []);
 
   const principal = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
 
-  await removeTokenRecord(ctx.db, token.id, (queries = ctx.db) =>
+  await removeTokenRecord(ctx.storage, token.id, (queries = ctx.db) =>
     requireLiveCredential(queries, principal, Date.now()),
   );
 
-  const tokens = await listTokenRecords(ctx.db);
+  const tokens = await listTokenRecords(ctx.storage);
 
   expect(tokens).toStrictEqual([]);
 });
@@ -191,19 +192,19 @@ test('#writeTokenSshKeyRecord refuses a caller whose token row is gone, and writ
 
   const token = buildMockTokenRecord();
 
-  await writeTokenRecord(ctx.db, token, []);
+  await writeTokenRecord(ctx.storage, token, []);
 
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
 
   const writing = writeTokenSshKeyRecord(
-    ctx.db,
+    ctx.storage,
     buildMockTokenSshKeyRecord({ tokenId: token.id }),
     (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   );
 
   await expect(writing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  const keys = await listTokenSshKeyRecords(ctx.db);
+  const keys = await listTokenSshKeyRecords(ctx.storage);
 
   expect(keys).toStrictEqual([]);
 });
@@ -213,13 +214,13 @@ test('#writeTokenSshKeyRecord reads the caller first in the transaction that wri
 
   const token = buildMockTokenRecord();
 
-  await writeTokenRecord(ctx.db, token, []);
+  await writeTokenRecord(ctx.storage, token, []);
 
   const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
   const log = buildStatementLog(ctx.db);
 
   await writeTokenSshKeyRecord(
-    ctx.db,
+    ctx.storage,
     buildMockTokenSshKeyRecord({ tokenId: token.id }),
     (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   );
@@ -236,17 +237,17 @@ test('#removeTokenSshKeyRecord refuses a caller whose token row is gone, and rem
   const token = buildMockTokenRecord();
   const key = buildMockTokenSshKeyRecord({ tokenId: token.id });
 
-  await writeTokenRecord(ctx.db, token, [key]);
+  await writeTokenRecord(ctx.storage, token, [key]);
 
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
 
-  const removing = removeTokenSshKeyRecord(ctx.db, key.id, (queries = ctx.db) =>
+  const removing = removeTokenSshKeyRecord(ctx.storage, key.id, (queries = ctx.db) =>
     requireLiveCredential(queries, caller, Date.now()),
   );
 
   await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  const keys = await listTokenSshKeyRecords(ctx.db);
+  const keys = await listTokenSshKeyRecords(ctx.storage);
 
   expect(keys.map((each) => each.id)).toStrictEqual([key.id]);
 });
@@ -257,12 +258,12 @@ test('#removeTokenSshKeyRecord reads the caller first in the transaction that re
   const token = buildMockTokenRecord();
   const key = buildMockTokenSshKeyRecord({ tokenId: token.id });
 
-  await writeTokenRecord(ctx.db, token, [key]);
+  await writeTokenRecord(ctx.storage, token, [key]);
 
   const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
   const log = buildStatementLog(ctx.db);
 
-  await removeTokenSshKeyRecord(ctx.db, key.id, (queries = ctx.db) =>
+  await removeTokenSshKeyRecord(ctx.storage, key.id, (queries = ctx.db) =>
     requireLiveCredential(queries, caller, Date.now()),
   );
 

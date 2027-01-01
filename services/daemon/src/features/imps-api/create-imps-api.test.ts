@@ -12,12 +12,10 @@ import invariant from 'tiny-invariant';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { updateImpSettings } from '../../platform/db/update-imp-settings';
 import { readCallAudit } from '../../services/access/audit/read-call-audit';
-import {
-  removeTokenRecord,
-  writeTokenRecord,
-} from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
+import { removeTokenRecord } from '../../test-utils/identity/remove-token-record';
+import { writeTokenRecord } from '../../test-utils/identity/write-token-record';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';

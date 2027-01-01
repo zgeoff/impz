@@ -35,6 +35,7 @@ import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../config';
 import { pickGuestNic } from '../core/drivers/network/pick-guest-nic';
+import type { DirectImpDatabase, LoggedDatabase } from '../core/events/open-imp-database';
 import { readTaggedArtifact } from '../core/files/artifacts/read-tagged-artifact';
 import { buildSleepTag } from '../core/files/build-sleep-tag';
 import { WAKE_KIND, WakeParamsSchema } from '../core/life/load/wake-params';
@@ -44,11 +45,10 @@ import { readServiceToken } from '../features/sign-in/test-utils/read-service-to
 import { seedServiceFiles } from '../features/sign-in/test-utils/seed-service-files';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import { listImps, readImpByName } from '../platform/db/list-imps';
-import type { DirectImpDatabase, ImpDatabase } from '../platform/db/open-database';
 import { CORE_MIGRATIONS, runMigrations } from '../platform/db/run-migrations';
 import { ImpdError } from '../platform/errors/impd-error';
-import { listApiCalls } from '../services/access/storage/list-api-calls';
 import { createImage } from '../services/images/storage/create-image';
+import { listApiCalls } from '../test-utils/identity/list-api-calls';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createFilesTar } from '../test-utils/imps/create-files-tar';
@@ -120,7 +120,7 @@ interface SetupOptions {
     | 'images'
     | 'moves'
   >;
-  readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
+  readonly wrapDatabase?: (db: LoggedDatabase) => LoggedDatabase;
   readonly createStorage?: (dataDir: string) => StorageBackend;
   readonly frozenClockMs?: number;
 }

@@ -1,10 +1,10 @@
 import type { ImpRef } from '@impz/api';
 import type { Caller, PartAccess } from '../api/types';
+import type { LoggedDatabase } from '../core/events/open-imp-database';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused } from '../core/tables/refused';
 import type { ImpID } from '../core/tables/types';
 import type { Check } from '../core/write-imp/ask';
-import type { ImpDatabase } from '../platform/db/open-database';
 import { toMoveClaim } from '../platform/db/to-move-claim';
 import { ImpdError } from '../platform/errors/impd-error';
 import { toAuditedImp } from '../services/access/audit/api-audit';
@@ -16,7 +16,7 @@ export interface ClientCore extends Pick<
   Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>,
   'imps' | 'transact'
 > {
-  readonly db: ImpDatabase;
+  readonly db: LoggedDatabase;
   readonly readCredential: PartAccess['readCredential'];
 }
 

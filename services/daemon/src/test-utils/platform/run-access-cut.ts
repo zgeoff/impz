@@ -1,5 +1,6 @@
 import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
 import invariant from 'tiny-invariant';
+import { openStandaloneAccessTables } from '../../impd/open-standalone-access-tables';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { loadTokenStore } from '../../services/access/auth/token-store';
 import { writeApiCall } from '../../services/access/storage/list-api-calls';
@@ -14,6 +15,7 @@ invariant(
 invariant(moment === 'before' || moment === 'after', 'Expected a commit cut point.');
 
 const db = await openSharedDatabase(path);
+const storage = await openStandaloneAccessTables(db);
 
 const createTransaction = db.transaction.bind(db);
 
@@ -40,7 +42,7 @@ db.transaction = function transaction() {
 
 if (action === 'token') {
   const tokens = await loadTokenStore({
-    db,
+    storage,
     hostId: 'crash-fixture',
     rootToken: 'fixture-root-token',
     now: Date.now,
@@ -51,7 +53,7 @@ if (action === 'token') {
 
   await tokens.update('runner', { grantable: [] });
 } else {
-  await writeApiCall(db, {
+  await writeApiCall(storage, {
     at: new Date(0),
     procedure: 'tokens.update',
     actor: 'token',

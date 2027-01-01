@@ -1,5 +1,5 @@
 import type { EgressPolicy } from '@impz/api';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { LoggedDatabase } from '../../core/events/open-imp-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { createTestPolicyCore } from './create-test-policy-core';
 
@@ -13,7 +13,7 @@ interface PolicySeed {
 
 // Gives an imp that a test wrote as a bare row the network policy that a create writes beside it.
 export async function seedNetworkPolicy(
-  db: ImpDatabase,
+  db: LoggedDatabase,
   impID: string,
   seed: Readonly<PolicySeed> = {},
 ): Promise<void> {

@@ -11,7 +11,7 @@ import invariant from 'tiny-invariant';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import { readImpByName } from '../../platform/db/list-imps';
 import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
-import { listApiCalls } from '../../services/access/storage/list-api-calls';
+import { listApiCalls } from '../../test-utils/identity/list-api-calls';
 import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../../test-utils/surface/open-ssh-client';
 

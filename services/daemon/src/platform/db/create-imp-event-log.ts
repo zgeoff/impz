@@ -9,7 +9,7 @@ import type { EventBus } from './event-bus';
 import type { ImpLogEntry, LoggedImpEvent } from './imp-log-entry';
 import { readImpById } from './list-imps';
 import { commitImpWrites } from './observe-imp-writes';
-import type { ImpQueries } from './open-database';
+import type { DatabaseLog, ImpQueries } from './open-database';
 import { readImpEventsAfter } from './read-imp-events-after';
 import type { ImpEventsAfter } from './read-imp-events-after';
 import type { ImpTransaction } from './with-imp-transaction';
@@ -17,9 +17,7 @@ import type { ImpTransaction } from './with-imp-transaction';
 // It answers null for an entry that is no fact of the core's.
 type ReadCorePart = (trx: ImpTransaction, entry: Readonly<ImpLogEntry>) => Promise<object | null>;
 
-export interface ImpEventLog {
-  // a writer notifies after each commit; a reader of the table waits on it, and reads again
-  readonly changes: ChangeSignal;
+export interface ImpEventLog extends DatabaseLog {
   readonly coreEvents: EventBus<void>;
 
   // The core hands over its reader when it opens, and the newest core on a database takes over.
@@ -30,9 +28,6 @@ export interface ImpEventLog {
   // committed before it subscribed
   readonly subscribe: EventBus<LoggedImpEvent>['subscribe'];
 
-  // impd's clock, which stamps each event a transaction appends
-  readonly now: () => number;
-
   // for an event no row of impd's describes, such as a decision of the RAM governor; it logs a
   // failure and never rejects
   readonly write: (entry: Readonly<ImpLogEntry>, at: number) => Promise<void>;
@@ -40,10 +35,6 @@ export interface ImpEventLog {
   readonly readHead: () => Promise<number>;
   readonly readLogID: () => Promise<string>;
   readonly readAfter: (after: number, limit: number) => Promise<ImpEventsAfter>;
-
-  // resolves once the follower holds its cursor, so it misses no write that comes after
-  readonly start: () => Promise<void>;
-  readonly stop: () => Promise<void>;
 }
 
 export function createImpEventLog(db: ImpQueries, now: () => number): ImpEventLog {

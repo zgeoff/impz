@@ -3,17 +3,18 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
-import { readImpByName } from '../../../platform/db/list-imps';
-import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
-import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
-import { createImp } from '../../../test-utils/platform/create-imp';
-import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';
-import { seedSecret } from '../../../test-utils/platform/seed-secret';
-import { listGrants } from '../../../test-utils/secrets/list-grants';
-import { seedGrant } from '../../../test-utils/secrets/seed-grant';
-import { loadTokenStore } from '../auth/token-store';
-import { listApiCalls } from './list-api-calls';
-import { writeTokenRecord } from './list-token-records';
+import { readImpByName } from '../platform/db/list-imps';
+import { loadTokenStore } from '../services/access/auth/token-store';
+import { listApiCalls } from '../services/access/storage/list-api-calls';
+import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
+import { writeTokenRecord } from '../test-utils/identity/write-token-record';
+import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
+import { createImp } from '../test-utils/platform/create-imp';
+import { updateImpMove } from '../test-utils/platform/seed-move-claim';
+import { seedSecret } from '../test-utils/platform/seed-secret';
+import { listGrants } from '../test-utils/secrets/list-grants';
+import { seedGrant } from '../test-utils/secrets/seed-grant';
+import { openStandaloneAccessTables } from './open-standalone-access-tables';
 
 test.each([
   { action: 'token', moment: 'before', hasGrant: true, audits: 0 },
@@ -59,7 +60,7 @@ test.each([
   const child = Bun.spawn(
     [
       process.execPath,
-      join(import.meta.dir, '../../../test-utils/platform/run-access-cut.ts'),
+      join(import.meta.dir, '../test-utils/platform/run-access-cut.ts'),
       path,
       row.action,
       row.moment,
@@ -78,8 +79,10 @@ test.each([
   const recovered = await openSharedDatabase(path);
 
   try {
+    const storage = await openStandaloneAccessTables(recovered);
+
     const tokens = await loadTokenStore({
-      db: recovered,
+      storage,
       hostId: 'crash-fixture',
       rootToken: 'fixture-root-token',
       now: Date.now,
@@ -91,7 +94,7 @@ test.each([
     const token = tokens.findById('runner');
 
     const grants = await listGrants({ db: recovered }, 'dev-one');
-    const audits = await listApiCalls(recovered, null, 10, null);
+    const audits = await listApiCalls(storage, null, 10, null);
     const imp = await readImpByName(recovered, 'dev-one');
 
     const names = row.hasGrant ? ['registry'] : [];

@@ -11,8 +11,7 @@ import { toLegacyGrants } from '../principal/to-legacy-grants';
 import { ImpsSchema } from './imps-schema';
 import { pickReachedImpIds } from './pick-reached-imp-ids';
 import { requireTokenWrite } from './require-token-write';
-import { resolveAccessTables } from './resolve-access-tables';
-import type { AccessTableSource, TokenWriteCheck } from './types';
+import type { AccessTables, TokenWriteCheck } from './types';
 import { withAccessWrite } from './with-access-write';
 
 export interface TokenRecord {
@@ -51,11 +50,7 @@ export interface TokenSshKeyRecord {
   readonly createdAt: Date;
 }
 
-export async function listTokenRecords(
-  source: AccessTableSource,
-  trx?: Trx,
-): Promise<TokenRecord[]> {
-  const storage = await resolveAccessTables(source);
+export async function listTokenRecords(storage: AccessTables, trx?: Trx): Promise<TokenRecord[]> {
   const rows = await storage.tables.select(trx).from('tokens').orderBy('name', 'asc').list();
 
   return rows.flatMap((row) => {
@@ -66,11 +61,9 @@ export async function listTokenRecords(
 }
 
 export async function listTokenSshKeyRecords(
-  source: AccessTableSource,
+  storage: AccessTables,
   trx?: Trx,
 ): Promise<TokenSshKeyRecord[]> {
-  const storage = await resolveAccessTables(source);
-
   const rows = await storage.tables
     .select(trx)
     .from('token_ssh_keys')
@@ -81,12 +74,12 @@ export async function listTokenSshKeyRecords(
 }
 
 export async function writeTokenRecord(
-  source: AccessTableSource,
+  storage: AccessTables,
   token: Readonly<TokenRecord>,
   keys: readonly TokenSshKeyRecord[],
   check?: TokenWriteCheck,
 ): Promise<void> {
-  await withAccessWrite(source, async (storage, trx) => {
+  await withAccessWrite(storage, async (trx) => {
     await requireTokenWrite(storage, trx, check);
 
     await storage.tables.insert(trx, 'tokens', {
@@ -108,7 +101,7 @@ export async function writeTokenRecord(
 }
 
 export function updateTokenRecord(
-  source: AccessTableSource,
+  storage: AccessTables,
   id: string,
   change: Readonly<TokenChange>,
 ): Promise<{
@@ -117,7 +110,7 @@ export function updateTokenRecord(
   dropped: number;
   reduced: boolean;
 } | null> {
-  return withAccessWrite(source, async (storage, trx) => {
+  return withAccessWrite(storage, async (trx) => {
     await requireTokenWrite(storage, trx, change.guard);
 
     const [row] = await storage.tables.select(trx).from('tokens').where('id', '=', id).list();
@@ -178,11 +171,11 @@ export function updateTokenRecord(
 }
 
 export async function removeTokenRecord(
-  source: AccessTableSource,
+  storage: AccessTables,
   id: string,
   guard?: TokenWriteCheck,
 ): Promise<void> {
-  await withAccessWrite(source, async (storage, trx) => {
+  await withAccessWrite(storage, async (trx) => {
     await requireTokenWrite(storage, trx, guard);
 
     await storage.tables.remove(trx, 'token_ssh_keys', { token_id: id });
@@ -191,11 +184,11 @@ export async function removeTokenRecord(
 }
 
 export async function writeTokenSshKeyRecord(
-  source: AccessTableSource,
+  storage: AccessTables,
   key: Readonly<TokenSshKeyRecord>,
   guard?: TokenWriteCheck,
 ): Promise<void> {
-  await withAccessWrite(source, async (storage, trx) => {
+  await withAccessWrite(storage, async (trx) => {
     await requireTokenWrite(storage, trx, guard);
 
     await storage.tables.insert(trx, 'token_ssh_keys', toSshKeyRow(key));
@@ -203,11 +196,11 @@ export async function writeTokenSshKeyRecord(
 }
 
 export async function removeTokenSshKeyRecord(
-  source: AccessTableSource,
+  storage: AccessTables,
   id: string,
   guard?: TokenWriteCheck,
 ): Promise<void> {
-  await withAccessWrite(source, async (storage, trx) => {
+  await withAccessWrite(storage, async (trx) => {
     await requireTokenWrite(storage, trx, guard);
 
     await storage.tables.remove(trx, 'token_ssh_keys', { id });

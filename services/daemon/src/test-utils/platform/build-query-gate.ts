@@ -1,6 +1,6 @@
 import { onTestFinished } from 'bun:test';
 import type { KyselyPlugin } from 'kysely';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { LoggedDatabase } from '../../core/events/open-imp-database';
 
 export function buildQueryGate(name: string) {
   const state = { armed: false, name, held: new Set<unknown>() };
@@ -39,7 +39,7 @@ export function buildQueryGate(name: string) {
   return {
     plugin,
 
-    wrap: (db: ImpDatabase): ImpDatabase =>
+    wrap: (db: LoggedDatabase): LoggedDatabase =>
       Object.assign(db.withPlugin(plugin), {
         log: db.log,
         ...('sqlite' in db ? { sqlite: db.sqlite } : {}),

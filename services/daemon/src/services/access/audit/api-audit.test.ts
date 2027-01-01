@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
+import { openStandaloneAccessTables } from '../../../impd/open-standalone-access-tables';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
@@ -9,23 +10,23 @@ import { createTestBackground } from '../../../test-utils/platform/create-test-b
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { createImage } from '../../images/storage/create-image';
 import { listApiCalls } from '../storage/list-api-calls';
-import { resolveAccessTables } from '../storage/resolve-access-tables';
 import { createApiAudit, findImpName, toAuditedImp } from './api-audit';
 
 async function setupTest() {
   const database = await createTestDatabase();
+  const storage = await openStandaloneAccessTables(database.db);
 
   const clock = { at: 0 };
 
   const audit = createApiAudit({
     background: createTestBackground(),
-    db: database.db,
+    storage,
     now: () => clock.at,
     readErrorCode: (error) =>
       error instanceof ImpdError ? String(error.code) : 'INTERNAL_SERVER_ERROR',
   });
 
-  return { db: database.db, clock, audit };
+  return { db: database.db, storage, clock, audit };
 }
 
 test.each([
@@ -102,7 +103,12 @@ test('#record writes a call with no failure as ok, with its duration', async () 
   );
 
   const calls = await waitFor(async () => {
-    const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
+    const rows = await listApiCalls(
+      ctx.storage,
+      { kind: 'name', project: null, name: 'dev' },
+      10,
+      null,
+    );
 
     expect(rows).toHaveLength(1);
 
@@ -137,7 +143,12 @@ test('#record writes the code of a refused call', async () => {
   );
 
   const calls = await waitFor(async () => {
-    const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
+    const rows = await listApiCalls(
+      ctx.storage,
+      { kind: 'name', project: null, name: 'dev' },
+      10,
+      null,
+    );
 
     expect(rows).toHaveLength(1);
 
@@ -161,7 +172,12 @@ test('#record writes a call that failed with a plain error as INTERNAL_SERVER_ER
   );
 
   const calls = await waitFor(async () => {
-    const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
+    const rows = await listApiCalls(
+      ctx.storage,
+      { kind: 'name', project: null, name: 'dev' },
+      10,
+      null,
+    );
 
     expect(rows).toHaveLength(1);
 
@@ -187,7 +203,12 @@ test('#createApiAudit records a call that started after the clock reads as takin
   );
 
   const calls = await waitFor(async () => {
-    const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
+    const rows = await listApiCalls(
+      ctx.storage,
+      { kind: 'name', project: null, name: 'dev' },
+      10,
+      null,
+    );
 
     expect(rows).toHaveLength(1);
 
@@ -199,8 +220,6 @@ test('#createApiAudit records a call that started after the clock reads as takin
 
 test('#createApiAudit logs a row it could not write', async () => {
   const ctx = await setupTest();
-
-  await resolveAccessTables(ctx.db);
 
   await ctx.db.schema.dropTable('api_audit').execute();
 

@@ -6,8 +6,7 @@ import { match } from 'ts-pattern';
 import type { ImpID } from '../../../core/tables/types';
 import type { AuditedImpRef } from '../audit/types';
 import type { Rows } from '../generated-tables';
-import { resolveAccessTables } from './resolve-access-tables';
-import type { AccessTableSource } from './types';
+import type { AccessTables } from './types';
 import { withAccessWrite } from './with-access-write';
 
 /* @internal */
@@ -28,8 +27,8 @@ export interface NewApiCall {
 
 type AuditRow = Rows['own']['api_audit'];
 
-export function writeApiCall(source: AccessTableSource, call: NewApiCall): Promise<void> {
-  return withAccessWrite(source, (storage, trx) =>
+export function writeApiCall(storage: AccessTables, call: NewApiCall): Promise<void> {
+  return withAccessWrite(storage, (trx) =>
     storage.tables.append(
       trx,
       'api_audit',
@@ -51,13 +50,11 @@ export function writeApiCall(source: AccessTableSource, call: NewApiCall): Promi
 }
 
 export async function listApiCalls(
-  source: AccessTableSource,
+  storage: AccessTables,
   imp: Readonly<ImpRef> | null,
   limit: number,
   isVisible: ((imp: AuditedImpRef) => boolean) | null,
 ): Promise<ApiCall[]> {
-  const storage = await resolveAccessTables(source);
-
   const isRowVisible =
     isVisible === null
       ? null

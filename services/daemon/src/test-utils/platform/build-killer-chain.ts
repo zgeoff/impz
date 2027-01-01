@@ -1,5 +1,5 @@
 import { ignoreRejection } from '@zgeoff/std';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { LoggedDatabase } from '../../core/events/open-imp-database';
 import type { buildOperationKiller } from './build-operation-killer';
 
 type OperationKiller = ReturnType<typeof buildOperationKiller>;
@@ -20,6 +20,6 @@ export function buildKillerChain(killers: readonly OperationKiller[]) {
   });
 
   return {
-    wrap: (db: ImpDatabase): ImpDatabase => killers[state.index]?.wrap(db) ?? db,
+    wrap: (db: LoggedDatabase): LoggedDatabase => killers[state.index]?.wrap(db) ?? db,
   };
 }

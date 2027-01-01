@@ -1,12 +1,12 @@
 import { deriveSlotAddress } from '../core/drivers/network/derive-slot-address';
 import type { SlotPlan } from '../core/drivers/network/derive-slot-address';
+import type { LoggedDatabase } from '../core/events/open-imp-database';
 import type { GuestNetwork } from '../core/life/leases/types';
 import type { BrokerConfig } from '../features/credential-broker/broker-config';
 import { createBroker } from '../features/credential-broker/broker-service';
 import type { BrokerDeps, BrokerService } from '../features/credential-broker/broker-service';
 import { runBundleInstall } from '../features/credential-broker/guest/guest-trust';
 import type { TunnelRules } from '../features/credential-broker/types';
-import type { ImpDatabase } from '../platform/db/open-database';
 import { openUpstreamSocket } from '../platform/http/open-upstream-socket';
 import type { SendWithCA } from '../platform/http/send-with-ca';
 import { startRealTimer } from '../platform/process/start-real-timer';
@@ -31,7 +31,7 @@ export interface ImpdBrokerDeps
     Partial<Pick<TunnelRules, 'resolveTunnelTarget'>>,
     Readonly<Parameters<typeof createTunnelRules>[0]> {
   readonly config: BrokerConfig & Pick<SlotPlan, 'subnet' | 'portBase'>;
-  readonly db: Pick<ImpDatabase, 'log'>;
+  readonly db: Pick<LoggedDatabase, 'log'>;
   readonly sendWithCA: SendWithCA;
   readonly findLease: GuestNetwork['findLease'];
 }

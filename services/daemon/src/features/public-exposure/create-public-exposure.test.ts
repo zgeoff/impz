@@ -11,10 +11,10 @@ import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
+import type { LoggedDatabase } from '../../core/events/open-imp-database';
 import type { ImpID } from '../../core/tables/types';
 import { buildHttpsTools } from '../../impd/build-https-tools';
 import { openHostDatabase } from '../../impd/open-host-database';
-import type { ImpDatabase } from '../../platform/db/open-database';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
 import { createMockCertificate } from '../../test-utils/network/create-mock-certificate';
@@ -898,7 +898,7 @@ test('it refuses to expose an imp that a move claims after the call read it', as
 });
 
 test('it keeps an imp from moving that was made public while the move checked the other host', async () => {
-  const source: { db: ImpDatabase | null; id: string } = { db: null, id: '' };
+  const source: { db: LoggedDatabase | null; id: string } = { db: null, id: '' };
 
   const hosts = await setupMoveHosts({
     hook: async (request, forward) => {

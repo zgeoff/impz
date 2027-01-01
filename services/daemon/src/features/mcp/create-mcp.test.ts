@@ -19,7 +19,7 @@ import { readRequestFacts } from '../../api/read-request-facts';
 import { wireMcpDeps } from '../../impd/wire-mcp-deps';
 import { readImpByName } from '../../platform/db/list-imps';
 import { runWhois } from '../../services/access/auth/create-tailnet-identities';
-import { listApiCalls } from '../../services/access/storage/list-api-calls';
+import { listApiCalls } from '../../test-utils/identity/list-api-calls';
 import { buildStubTailscale } from '../../test-utils/network/build-stub-tailscale';
 import { startTestWakeProxy } from '../../test-utils/network/start-test-wake-proxy';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';

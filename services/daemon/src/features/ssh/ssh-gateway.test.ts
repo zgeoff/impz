@@ -16,6 +16,7 @@ import { createTransactions } from '../../core/tables/create-transactions';
 import { buildRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import { createSshDeps } from '../../impd/create-ssh-deps';
+import { openStandaloneAccessTables } from '../../impd/open-standalone-access-tables';
 import { createAuthorizedKeys } from '../../platform/ssh/authorized-keys';
 import type { AuthorizedKeys } from '../../platform/ssh/authorized-keys';
 import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
@@ -58,7 +59,7 @@ async function setupTest() {
   const tokens = await loadTokenStore({
     hostId: 'test',
     removeGrants: () => Promise.resolve(),
-    db,
+    storage: await openStandaloneAccessTables(db),
     rootToken: 'root-secret',
     now: Date.now,
     onRemove: revocations.revoke,

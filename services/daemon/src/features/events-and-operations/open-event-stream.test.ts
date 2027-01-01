@@ -10,11 +10,11 @@ import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
 import { ignoreRejection } from '@zgeoff/std';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { openImpDatabase } from '../../core/events/open-imp-database';
 import { toLoggedEvent } from '../../impd/to-logged-event';
 import { appendImpEvent } from '../../platform/db/append-imp-event';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import { updateImpActivity } from '../../platform/db/list-imps';
-import { openDatabase } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { startTimerAt } from '../../platform/process/start-timer-at';
 import { createImage } from '../../services/images/storage/create-image';
@@ -473,7 +473,7 @@ test('it sends a reset to a cursor from before an impd that logs no events chang
 
   const path = join(ctx.directory, 'imp.sqlite');
 
-  const upgraded = await openDatabase(path, () => Date.UTC(2026, 8, 30));
+  const upgraded = await openImpDatabase(path, () => Date.UTC(2026, 8, 30));
 
   ctx.stack.defer(() => upgraded.destroy());
 
@@ -496,7 +496,7 @@ test('it sends a reset to a cursor from before an impd that logs no events chang
 
   await older.destroy();
 
-  const reupgraded = await openDatabase(path, Date.now);
+  const reupgraded = await openImpDatabase(path, Date.now);
 
   ctx.stack.defer(() => reupgraded.destroy());
 

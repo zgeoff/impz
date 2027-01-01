@@ -11,12 +11,13 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { readImpWorkIds } from '../../impd/read-imp-work-ids';
-import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
+import type { ImpQueries } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { seedImp } from '../../test-utils/platform/seed-imp';
 import { seedImpClaim } from '../../test-utils/platform/seed-imp-claim';
 import { createImpdOperations } from '../events/create-impd-operations';
+import type { LoggedDatabase } from '../events/open-imp-database';
 import { writeImpFact } from '../state/write-imp-fact';
 import { openTableCore } from '../tables/open-table-core';
 import { buildRefused, isRefused } from '../tables/refused';
@@ -67,7 +68,7 @@ async function setupTest() {
     activity: { isBusy: () => false, uses: () => ({}) },
   };
 
-  const openTestCore = (connection: ImpDatabase) => openTableCore(connection, tableOptions);
+  const openTestCore = (connection: LoggedDatabase) => openTableCore(connection, tableOptions);
 
   const core = await openTestCore(db);
 
@@ -117,7 +118,7 @@ async function setupTest() {
 
   const ids = buildTimeSortedIds();
 
-  const createRunner = (connection: ImpDatabase) => {
+  const createRunner = (connection: LoggedDatabase) => {
     const runner = createImpdOperations({
       db: connection,
       definitions: [definition],
@@ -131,7 +132,7 @@ async function setupTest() {
     return runner;
   };
 
-  const queueWork = (id: string, connection: ImpDatabase = db) =>
+  const queueWork = (id: string, connection: LoggedDatabase = db) =>
     withImpTransaction(connection, (trx, at) =>
       queueOperation(
         trx,

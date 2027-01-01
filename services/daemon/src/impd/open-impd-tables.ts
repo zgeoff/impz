@@ -1,4 +1,5 @@
 import type { PartAccess } from '../api/types';
+import type { LoggedDatabase } from '../core/events/open-imp-database';
 import { openTableCore } from '../core/tables/open-table-core';
 import type { ExtraTablePart } from '../core/tables/open-table-core';
 import type { Trx } from '../core/tables/types';
@@ -7,7 +8,6 @@ import { makeRequireCheck } from '../core/write-imp/make-require-check';
 import type { Activity } from '../core/write-imp/read-core-imp';
 import { openBrokerTables } from '../features/credential-broker/audit/open-broker-tables';
 import { createExposureStore } from '../features/public-exposure/create-exposure-store';
-import type { ImpDatabase } from '../platform/db/open-database';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { openAccessTables } from '../services/access/open-access-tables';
 import { GENERATED_TABLES as IMAGE_TABLES } from '../services/images/generated-tables';
@@ -31,7 +31,7 @@ interface ImpdTableOptions {
 }
 
 // Opens the tables that the core and the rights of a caller stand on, before either is made
-export async function openImpdTables(db: ImpDatabase, options: Readonly<ImpdTableOptions>) {
+export async function openImpdTables(db: LoggedDatabase, options: Readonly<ImpdTableOptions>) {
   const core = await openTableCore(db, {
     columns: PART_COLUMNS,
     declaredOwners: TABLE_OWNERS,

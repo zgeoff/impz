@@ -17,14 +17,14 @@ import { formatRunPrefix } from '@impz/testing/stand-in/platform/format-run-pref
 import { readRunOwner } from '@impz/testing/stand-in/platform/read-run-owner';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { openImpDatabase } from '../../core/events/open-imp-database';
 import { createDiskBudget } from '../../core/files/disk-budget';
-import { writeApiCall } from '../../services/access/storage/list-api-calls';
+import { writeApiCall } from '../../test-utils/identity/write-api-call';
 import { buildMockNewApiCall } from '../../test-utils/platform/build-mock-new-api-call';
 import { createMigratedDatabaseFile } from '../../test-utils/platform/create-migrated-database-file';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { seedOAuthUser } from '../../test-utils/platform/seed-oauth-user';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
-import { openDatabase } from './open-database';
 import { readNames } from './read-names';
 import { MIGRATIONS } from './run-migrations';
 import {
@@ -53,7 +53,7 @@ async function setupTest() {
 
   await createMigratedDatabaseFile(join(dataDir, 'imp.sqlite'), lastMigration);
 
-  const db = await openDatabase(join(dataDir, 'imp.sqlite'), Date.now);
+  const db = await openImpDatabase(join(dataDir, 'imp.sqlite'), Date.now);
 
   stack.defer(() => db.destroy());
 
@@ -403,7 +403,7 @@ test('#writeConsistentCopy writes a copy of an older schema that migrates forwar
 
   await writeConsistentCopy(older, restored);
 
-  const db = await openDatabase(restored, Date.now);
+  const db = await openImpDatabase(restored, Date.now);
 
   onTestFinished(() => db.destroy());
 
@@ -427,7 +427,7 @@ test('#writeConsistentCopy gives the copy a log ID of its own', async () => {
 
   await writeConsistentCopy(ctx.db, path);
 
-  const copy = await openDatabase(path, Date.now);
+  const copy = await openImpDatabase(path, Date.now);
 
   onTestFinished(() => copy.destroy());
 
@@ -479,11 +479,11 @@ test('#writeConsistentCopy gives each restore of one copy a log ID of its own', 
 
   copyFileSync(path, again);
 
-  const first = await openDatabase(path, Date.now);
+  const first = await openImpDatabase(path, Date.now);
 
   onTestFinished(() => first.destroy());
 
-  const second = await openDatabase(again, Date.now);
+  const second = await openImpDatabase(again, Date.now);
 
   onTestFinished(() => second.destroy());
 

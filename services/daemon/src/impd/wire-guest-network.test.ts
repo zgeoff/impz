@@ -5,14 +5,14 @@ import { parsePrefix64 } from '../core/drivers/network/derive-guest-ip6';
 import { deriveSlotAddress, parseSubnet } from '../core/drivers/network/derive-slot-address';
 import type { SlotLease } from '../core/drivers/network/slot-lease';
 import type { NetnsDevices, TapDevices } from '../core/drivers/network/types';
+import type { LoggedDatabase } from '../core/events/open-imp-database';
 import { listSlotLeases } from '../core/life/leases/list-slot-leases';
-import type { ImpDatabase } from '../platform/db/open-database';
 import { buildCommitGate } from '../test-utils/platform/build-commit-gate';
 import { createTestBackground } from '../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
 import { wireGuestNetwork } from './wire-guest-network';
 
-async function setupTest(wrapDatabase: (db: ImpDatabase) => ImpDatabase = (db) => db) {
+async function setupTest(wrapDatabase: (db: LoggedDatabase) => LoggedDatabase = (db) => db) {
   const database = await createTestDatabase();
 
   const plan = {

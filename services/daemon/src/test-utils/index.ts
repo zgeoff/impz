@@ -44,7 +44,7 @@ export { dialStubAgent } from './vm/dial-stub-agent';
 export { createImage, readImageByName } from '../services/images/storage/create-image';
 export { updateImagePin } from '../services/images/update-image-pin';
 export { buildImageStorage } from '../impd/build-image-storage';
-export { writeApiCall } from '../services/access/storage/list-api-calls';
+export { writeApiCall } from './identity/write-api-call';
 export { readImpByName } from '../platform/db/list-imps';
 export { createImp } from './platform/create-imp';
 export { updateImpMove } from './platform/seed-move-claim';

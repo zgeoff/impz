@@ -1,10 +1,10 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { join } from 'node:path';
 import { createTempDir } from '@zgeoff/testing/fs';
+import { openImpDatabase } from '../../../core/events/open-imp-database';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { readHostGuestArch } from '../../arch/read-host-guest-arch';
-import { openDatabase } from '../open-database';
 import type { ImpQueries } from '../open-database';
 import { CORE_MIGRATIONS, runMigrationsTo } from '../run-migrations';
 
@@ -272,11 +272,11 @@ test.each([
     Object.entries(CORE_MIGRATIONS).filter(([name]) => name <= '091_give_images_rows'),
   );
 
-  const direct = await openDatabase(directPath, Date.now, undefined, migrations);
+  const direct = await openImpDatabase(directPath, Date.now, undefined, migrations);
 
   onTestFinished(() => direct.destroy());
 
-  const retried = await openDatabase(path, Date.now, undefined, migrations);
+  const retried = await openImpDatabase(path, Date.now, undefined, migrations);
 
   onTestFinished(() => retried.destroy());
 

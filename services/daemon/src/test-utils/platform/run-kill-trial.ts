@@ -1,10 +1,10 @@
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpd, TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { LoggedDatabase } from '../../core/events/open-imp-database';
 import { buildKillPoints } from './build-kill-points';
 import { runWithStack } from './run-with-stack';
 
-export type TrialImpd = Omit<TestImpd, 'db'> & { readonly db: ImpDatabase };
+export type TrialImpd = Omit<TestImpd, 'db'> & { readonly db: LoggedDatabase };
 
 export type WrapCall = ReturnType<typeof buildKillPoints>['wrapCall'];
 
@@ -19,7 +19,7 @@ interface KillTrial<T> {
     wrapCall: WrapCall,
   ) => Promise<{
     readonly run: () => Promise<unknown>;
-    readonly beforeRestart?: (db: ImpDatabase) => Promise<void>;
+    readonly beforeRestart?: (db: LoggedDatabase) => Promise<void>;
     readonly read: () => Promise<T>;
   }>;
 }

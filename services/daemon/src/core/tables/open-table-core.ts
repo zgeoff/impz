@@ -1,6 +1,5 @@
 import type { ImpRef } from '@impz/api';
 import invariant from 'tiny-invariant';
-import type { ImpDatabase } from '../../platform/db/open-database';
 import { ClaimViewSchema, toClaimKey } from '../../platform/db/to-imp-claim';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import type { ClaimToken } from '../../platform/db/types';
@@ -8,6 +7,7 @@ import { buildClaimToken } from '../claims/build-claim-token';
 import { createClaims } from '../claims/create-claims';
 import { recoverClaims } from '../claims/recover-claims';
 import { createEvents } from '../events/create-events';
+import type { LoggedDatabase } from '../events/open-imp-database';
 import { readCorePart } from '../events/read-core-part';
 import { createFiles } from '../files/create-files';
 import { createOpenHolds } from '../files/create-open-holds';
@@ -52,7 +52,7 @@ interface TableCoreOptions<Columns extends ColumnMaps> {
 }
 
 export async function openTableCore<const Columns extends ColumnMaps & TableMaps<Columns>>(
-  db: ImpDatabase,
+  db: LoggedDatabase,
   options: TableCoreOptions<Columns>,
 ) {
   const extra = options.extraTablePart;

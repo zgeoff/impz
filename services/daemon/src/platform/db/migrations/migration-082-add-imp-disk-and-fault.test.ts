@@ -3,9 +3,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createOutsideWriteTriggers } from '@impz/durable';
+import { openImpDatabase } from '../../../core/events/open-imp-database';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
-import { openDatabase } from '../open-database';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
 
 async function setupTest() {
@@ -143,7 +143,7 @@ test('it rolls back a worker upgrade before a retry on the same file', async () 
     WHEN NEW.name='082_add_imp_disk_and_fault' BEGIN SELECT RAISE(ABORT,'blocked worker'); END`,
   );
 
-  await expect(openDatabase(ctx.path, Date.now)).rejects.toThrow('blocked worker');
+  await expect(openImpDatabase(ctx.path, Date.now)).rejects.toThrow('blocked worker');
 
   const unchanged = await ctx.readRows();
 
@@ -151,7 +151,7 @@ test('it rolls back a worker upgrade before a retry on the same file', async () 
 
   await runSql(ctx.db, 'DROP TRIGGER blocked');
 
-  const reopened = await openDatabase(ctx.path, Date.now);
+  const reopened = await openImpDatabase(ctx.path, Date.now);
 
   onTestFinished(() => reopened.destroy());
 

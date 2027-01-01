@@ -10,7 +10,6 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { seedImpExposure } from '../../features/public-exposure/test-utils/seed-imp-exposure';
 import { readImpByName } from '../../platform/db/list-imps';
-import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { waitForFreeSlots } from '../../test-utils/network/wait-for-free-slots';
@@ -25,6 +24,7 @@ import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import type { PoolCap } from '../../vm/host/host-resources';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { GUEST_LINK } from '../drivers/network/guest-link';
+import type { LoggedDatabase } from '../events/open-imp-database';
 import { listSleepKeys } from '../files/artifacts/list-sleep-keys';
 import { CAPTURE_KIND } from './read-open-captures';
 
@@ -32,7 +32,7 @@ interface TestOptions extends Pick<TestImpdOptions, 'openDatabase' | 'boundaries
   readonly guest?: TestImpdOptions['guest'];
   readonly env?: Readonly<Record<string, string>>;
   readonly agentVersion?: string;
-  readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
+  readonly wrapDatabase?: (db: LoggedDatabase) => LoggedDatabase;
   readonly cloneDisk?: (source: string, target: string) => Promise<void>;
   readonly readHugePagePool?: () => { totalMib: number; freeMib: number };
   readonly poolCap?: PoolCap;

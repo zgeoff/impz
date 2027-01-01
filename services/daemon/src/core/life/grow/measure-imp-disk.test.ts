@@ -5,18 +5,18 @@ import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { readImpById } from '../../../platform/db/list-imps';
-import type { ImpDatabase } from '../../../platform/db/open-database';
 import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
 import { seedOperation } from '../../../test-utils/platform/seed-operation';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
+import type { LoggedDatabase } from '../../events/open-imp-database';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const copy: { db?: ImpDatabase } = {};
+  const copy: { db?: LoggedDatabase } = {};
 
   const harness = await startTestImpd(stack, { wrapDatabase: (db) => copy.db ?? db });
 

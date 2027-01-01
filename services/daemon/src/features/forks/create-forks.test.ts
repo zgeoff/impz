@@ -21,12 +21,10 @@ import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { updateImpSettings } from '../../platform/db/update-imp-settings';
 import { readCallAudit } from '../../services/access/audit/read-call-audit';
-import {
-  removeTokenRecord,
-  writeTokenRecord,
-} from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
+import { removeTokenRecord } from '../../test-utils/identity/remove-token-record';
+import { writeTokenRecord } from '../../test-utils/identity/write-token-record';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { runForkKillTrial } from '../../test-utils/imp-ops/run-fork-kill-trial';
 import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-checkpoint';

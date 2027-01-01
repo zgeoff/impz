@@ -2,8 +2,8 @@ import { Worker } from 'node:worker_threads';
 import { createBackgroundWork } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { openImpDatabase } from '../../core/events/open-imp-database';
 import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
-import { openDatabase } from '../../platform/db/open-database';
 import { CORE_MIGRATIONS } from '../../platform/db/run-migrations';
 
 const [path, cut, migration, parts] = Bun.argv.slice(2);
@@ -74,6 +74,6 @@ const migrations = Object.fromEntries(
   Object.entries(registry).filter(([name]) => name <= migration),
 );
 
-const db = await openDatabase(path, Date.now, () => process.exit(1), migrations);
+const db = await openImpDatabase(path, Date.now, () => process.exit(1), migrations);
 
 await db.destroy();

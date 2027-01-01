@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import { MAX_SSH_KEYS, isScopedManager } from '@impz/api';
 import type { AccessGrant, SshKey, Token } from '@impz/api';
 import type { GrantableSecret, Principal } from '../../../api/types';
-import type { ImpDatabase } from '../../../platform/db/open-database';
 import {
   buildConflictError,
   buildNotFoundError,
@@ -26,7 +25,6 @@ import {
   writeTokenSshKeyRecord,
 } from '../storage/list-token-records';
 import type { TokenRecord, TokenSshKeyRecord } from '../storage/list-token-records';
-import { resolveAccessTables } from '../storage/resolve-access-tables';
 import type { AccessTables, TokenGuard, TokenWriteCheck } from '../storage/types';
 import { buildTokenPrincipal } from './build-token-principal';
 import { requireCoveredGrants, resolveNewTokenAccess } from './resolve-new-token-access';
@@ -110,8 +108,7 @@ export interface TokenStore {
 }
 
 interface TokenStoreDeps {
-  readonly db: ImpDatabase;
-  readonly accessTables?: AccessTables;
+  readonly storage: AccessTables;
   readonly rootToken: string;
   readonly now: () => number;
   readonly hostId: string;
@@ -126,7 +123,7 @@ interface TokenStoreDeps {
 }
 
 export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<TokenStore> {
-  const storage = await resolveAccessTables(deps.accessTables ?? deps.db);
+  const storage = deps.storage;
 
   const byId = new Map<string, TokenRecord>();
   const keysByFingerprint = new Map<string, KeyEntry>();

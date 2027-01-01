@@ -3,9 +3,9 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { readImpByName } from '../../../platform/db/list-imps';
-import type { ImpDatabase } from '../../../platform/db/open-database';
 import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
+import type { LoggedDatabase } from '../../events/open-imp-database';
 import { buildRefused } from '../../tables/refused';
 import type { StartHooks, StartPart } from '../hooks/types';
 import { readSlotLease } from '../leases/read-slot-lease';
@@ -13,7 +13,7 @@ import { writeLeaseState } from '../leases/write-lease-state';
 
 // an impd that boots from the kernel alone, with one stopped imp
 async function setupTest(
-  wrapDatabase: (db: ImpDatabase) => ImpDatabase,
+  wrapDatabase: (db: LoggedDatabase) => LoggedDatabase,
   startParts: readonly StartPart[] = [],
 ) {
   const stack = new AsyncDisposableStack();

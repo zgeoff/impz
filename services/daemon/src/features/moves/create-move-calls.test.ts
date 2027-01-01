@@ -7,6 +7,7 @@ import { isRecord, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { listColdBoots } from '../../core/state/list-cold-boots';
+import { openStandaloneAccessTables } from '../../impd/open-standalone-access-tables';
 import { removeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildRemovedAfterAccessPrincipal } from '../../test-utils/identity/build-removed-after-access-principal';
@@ -502,9 +503,11 @@ test('it refuses to give a move up for a credential that was removed after the a
     .where('name', '=', 'manager')
     .executeTakeFirstOrThrow();
 
+  const storage = await openStandaloneAccessTables(ctx.source.db);
+
   const removed = buildRemovedAfterAccessPrincipal(
     buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] }),
-    () => removeTokenRecord(ctx.source.db, token.id),
+    () => removeTokenRecord(storage, token.id),
     { afterReads: 1 },
   );
 

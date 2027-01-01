@@ -12,11 +12,11 @@ import { readImpByName } from '../../../platform/db/list-imps';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
+import { writeTokenRecord } from '../../../test-utils/identity/write-token-record';
 import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
 import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';
 import { listGrants } from '../../../test-utils/secrets/list-grants';
 import { makeCredentialCheck } from '../../access/make-credential-check';
-import { writeTokenRecord } from '../../access/storage/list-token-records';
 import { listGrantedRules } from '../storage/list-granted-rules';
 import type { NewGrant } from './types';
 

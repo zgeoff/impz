@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import type { ImpDatabase } from '../../../platform/db/open-database';
+import type { LoggedDatabase } from '../../../core/events/open-imp-database';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 
 const [dataDir, clockMs, cookie, moment] = process.argv.slice(2);
@@ -30,7 +30,7 @@ await harness.impd.api.app.handle(
 
 throw new Error('The logout did not reach the cut.');
 
-function withCut(db: ImpDatabase, at: 'before' | 'after'): ImpDatabase {
+function withCut(db: LoggedDatabase, at: 'before' | 'after'): LoggedDatabase {
   const createTransaction = db.transaction.bind(db);
 
   db.transaction = function transaction() {

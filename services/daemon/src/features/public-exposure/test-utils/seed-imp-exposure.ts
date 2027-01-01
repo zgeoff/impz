@@ -1,16 +1,16 @@
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createClaims } from '../../../core/claims/create-claims';
+import type { LoggedDatabase } from '../../../core/events/open-imp-database';
 import { isRefused } from '../../../core/tables/refused';
 import type { ImpID } from '../../../core/tables/types';
 import { createImpWriter } from '../../../core/write-imp/create-imp-writer';
-import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { Exposure } from '../types';
 import { createTestExposureStore } from './create-test-exposure-store';
 
 // Writes the exposure that an expose stores, or takes it away, with no DNS record and no listener.
 export async function seedImpExposure(
-  db: ImpDatabase,
+  db: LoggedDatabase,
   id: string,
   exposure: Exposure | null,
 ): Promise<void> {

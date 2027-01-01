@@ -9,7 +9,6 @@ import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../../platform/db/list-imps';
-import type { ImpDatabase } from '../../../platform/db/open-database';
 import { readImpEventsAfter } from '../../../platform/db/read-imp-events-after';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
@@ -34,6 +33,7 @@ import { buildSleepStageKey } from '../../../vm/storage/build-sleep-stage-key';
 import { CAPTURE_KIND } from '../../capture/read-open-captures';
 import { pickGuestNic } from '../../drivers/network/pick-guest-nic';
 import type { VmHandle } from '../../drivers/vm/vm-handle';
+import type { LoggedDatabase } from '../../events/open-imp-database';
 import { buildSleepTag } from '../../files/build-sleep-tag';
 import { WAKE_KIND } from '../load/wake-params';
 import { createSleepMemory } from '../saved-memory/create-sleep-memory';
@@ -45,7 +45,7 @@ async function setupTest(options: TestImpdOptions = {}) {
   // An arrow here shares the other callbacks' scope and keeps the daemon alive until the file ends.
   onTestFinished(stack.disposeAsync.bind(stack));
 
-  const next = { wrap: (db: ImpDatabase) => db };
+  const next = { wrap: (db: LoggedDatabase) => db };
 
   const ctx = await startTestImpd(stack, { wrapDatabase: (db) => next.wrap(db), ...options });
 

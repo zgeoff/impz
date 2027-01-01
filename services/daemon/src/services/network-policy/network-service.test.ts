@@ -3,16 +3,16 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import type { LoggedDatabase } from '../../core/events/open-imp-database';
 import type { ImpID } from '../../core/tables/types';
 import { listImps, readImpByName } from '../../platform/db/list-imps';
-import type { ImpDatabase } from '../../platform/db/open-database';
 import { buildStubNft } from '../../test-utils/network/build-stub-nft';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 
-async function setupTest(wrapDatabase: (db: ImpDatabase) => ImpDatabase = (db) => db) {
+async function setupTest(wrapDatabase: (db: LoggedDatabase) => LoggedDatabase = (db) => db) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());

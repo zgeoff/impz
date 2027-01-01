@@ -34,8 +34,7 @@ export async function loadImpdAccess(
   const grants: GrantRemoval = { remove: () => Promise.resolve() };
 
   const tokens = await loadTokenStore({
-    db: deps.db,
-    accessTables: parts.accessTables,
+    storage: parts.accessTables,
     rootToken: deps.rootToken,
     now,
     hostId: parts.hostId,
@@ -69,7 +68,7 @@ export async function loadImpdAccess(
     }),
     authorizedKeys,
     audit: createApiAudit({
-      db: parts.accessTables,
+      storage: parts.accessTables,
       background: deps.background,
       now,
       readErrorCode,

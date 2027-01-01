@@ -10,12 +10,10 @@ import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { readImpById, readImpByName } from '../../../platform/db/list-imps';
 import { buildTargetCaller } from '../../../services/access/build-target-caller';
-import {
-  removeTokenRecord,
-  writeTokenRecord,
-} from '../../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
+import { removeTokenRecord } from '../../../test-utils/identity/remove-token-record';
+import { writeTokenRecord } from '../../../test-utils/identity/write-token-record';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { buildStubDiskTools } from '../../../test-utils/imps/build-stub-disk-tools';
 import { getStubPid } from '../../../test-utils/imps/get-stub-pid';

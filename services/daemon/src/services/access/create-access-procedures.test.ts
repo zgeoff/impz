@@ -9,11 +9,12 @@ import type { RouterContractClient } from '@orpc/contract';
 import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
+import { listTokenRecords } from '../../test-utils/identity/list-token-records';
+import { removeTokenRecord } from '../../test-utils/identity/remove-token-record';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { readStoredSecret } from '../../test-utils/secrets/read-stored-secret';
-import { listTokenRecords, removeTokenRecord } from './storage/list-token-records';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

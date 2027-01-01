@@ -28,8 +28,8 @@ import { signPeerRequest } from '../features/moves/peers/sign-peer-request';
 import type { ImpdDeps } from '../impd/impd-deps';
 import { readImpByName } from '../platform/db/list-imps';
 import { ImpdError } from '../platform/errors/impd-error';
-import { listApiCalls } from '../services/access/storage/list-api-calls';
 import { createImage } from '../services/images/storage/create-image';
+import { listApiCalls } from '../test-utils/identity/list-api-calls';
 import {
   buildTrustedRecord,
   createStubPeerHost,

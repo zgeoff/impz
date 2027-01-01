@@ -1,12 +1,13 @@
 import type { GuestArch } from '@impz/api';
 import invariant from 'tiny-invariant';
 import type { HostPart } from '../core/definition/host-part';
+import type { LoggedDatabase, OpenLoggedDatabase } from '../core/events/open-imp-database';
 import type { Files } from '../core/files/types';
 import type { Transactions } from '../core/tables/create-transactions';
 import { isRefused } from '../core/tables/refused';
 import type { Json } from '../core/tables/types';
 import { listImps } from '../platform/db/list-imps';
-import type { ImpDatabase, OpenImpDatabase } from '../platform/db/open-database';
+import type { ImpDatabase } from '../platform/db/open-database';
 import {
   readDatabaseBytes,
   removePartialCopy,
@@ -14,7 +15,6 @@ import {
 } from '../platform/db/write-database-copy';
 import type { TokenStore } from '../services/access/auth/token-store';
 import { createAccessHostPart } from '../services/access/create-access-host-part';
-import { resolveAccessTables } from '../services/access/storage/resolve-access-tables';
 import type { AccessTables } from '../services/access/storage/types';
 import { createImagesHostPart } from '../services/images/create-images-host-part';
 import { createSecretsHostPart } from '../services/secrets-and-grants/create-secrets-host-part';
@@ -25,6 +25,7 @@ import { buildImageStorage } from './build-image-storage';
 import { buildImageStore } from './build-image-store';
 import { buildImpdLog } from './build-impd-log';
 import type { DatabaseCopy } from './create-parts';
+import { openStandaloneAccessTables } from './open-standalone-access-tables';
 import { openStandaloneSecretTables } from './open-standalone-secret-tables';
 import { readRestoredImage } from './read-restored-image';
 import { toBackupHostImp } from './to-backup-host-imp';
@@ -34,7 +35,7 @@ type RestoredImage = Parameters<typeof readRestoredImage>[1];
 
 interface BackupPartsDeps {
   readonly db: ImpDatabase;
-  readonly openDatabase: OpenImpDatabase;
+  readonly openDatabase: OpenLoggedDatabase;
   readonly now: () => number;
   readonly guestArch: GuestArch;
   readonly transactions: Pick<Transactions, 'read' | 'write'>;
@@ -94,11 +95,11 @@ export function createBackupParts(deps: Readonly<BackupPartsDeps>) {
 }
 
 async function readCopiedParts(
-  copy: ImpDatabase,
+  copy: LoggedDatabase,
   tokens: BackupPartsDeps['tokens'],
 ): Promise<Readonly<Record<string, Json>>> {
   const secretTables = await openStandaloneSecretTables(copy);
-  const accessTables = await resolveAccessTables(copy);
+  const accessTables = await openStandaloneAccessTables(copy);
 
   const secrets = createSecretsHostPart(secretTables);
   const access = createAccessHostPart(accessTables, tokens);

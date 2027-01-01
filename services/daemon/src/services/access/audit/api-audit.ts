@@ -7,7 +7,7 @@ import type { Principal } from '../../../api/types';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { toApiActor } from '../principal/to-api-actor';
 import { listApiCalls, writeApiCall } from '../storage/list-api-calls';
-import type { AccessTableSource } from '../storage/types';
+import type { AccessTables } from '../storage/types';
 import type { AuditedImpRef } from './types';
 
 const AUDIT_TARGETS = new Map(
@@ -58,7 +58,7 @@ export interface ApiAudit {
 
 interface ApiAuditDeps {
   readonly background: Pick<BackgroundWork, 'run'>;
-  readonly db: AccessTableSource;
+  readonly storage: AccessTables;
   readonly now: () => number;
   readonly readErrorCode: (failure: unknown) => string;
 }
@@ -68,7 +68,7 @@ export function createApiAudit(deps: ApiAuditDeps): ApiAudit {
     record: (call, failure) => {
       deps.background.run('record an API call', () => writeCall(deps, call, failure));
     },
-    listCalls: (imp, limit, isVisible) => listApiCalls(deps.db, imp, limit, isVisible),
+    listCalls: (imp, limit, isVisible) => listApiCalls(deps.storage, imp, limit, isVisible),
   };
 }
 
@@ -125,7 +125,7 @@ async function writeCall(deps: ApiAuditDeps, call: AuditedCall, failure: unknown
   const now = deps.now();
 
   try {
-    await writeApiCall(deps.db, {
+    await writeApiCall(deps.storage, {
       at: new Date(now),
       procedure: call.procedure,
       actor: toApiActor(call.actor.kind),

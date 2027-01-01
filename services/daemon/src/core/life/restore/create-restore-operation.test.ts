@@ -14,7 +14,6 @@ import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpById } from '../../../platform/db/list-imps';
-import type { ImpDatabase } from '../../../platform/db/open-database';
 import { joinImpTransaction, withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { readCheckpointById } from '../../../test-utils/imp-ops/read-checkpoint-by-id';
 import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
@@ -29,6 +28,7 @@ import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
 import { readGroupRecord } from '../../../vm/backends/firecracker/group-record';
 import { usedMemoryFile } from '../../../vm/sleep/used-memory-file';
 import { createXfsBackend } from '../../../vm/storage/create-xfs-backend';
+import type { LoggedDatabase } from '../../events/open-imp-database';
 import { readHeldArtifacts } from '../../files/artifacts/read-held-artifacts';
 import { buildSleepTag } from '../../files/build-sleep-tag';
 import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../load/wake-params';
@@ -1406,7 +1406,7 @@ test('it lets go of the template when its completed guest is gone before the par
 });
 
 test('it never wakes old memory over the replacement disk after restoring a pre-queue database', async () => {
-  const prior: { db?: ImpDatabase } = {};
+  const prior: { db?: LoggedDatabase } = {};
 
   const setup = await setupTest({ wrapDatabase: (db) => prior.db ?? db });
 

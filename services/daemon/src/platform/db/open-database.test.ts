@@ -9,6 +9,8 @@ import { buildSQLiteDialect } from '@zgeoff/kysely-bun-sqlite';
 import { waitFor } from '@zgeoff/testing';
 import { Kysely, sql } from 'kysely';
 import invariant from 'tiny-invariant';
+import { openImpDatabase } from '../../core/events/open-imp-database';
+import type { LoggedDatabase } from '../../core/events/open-imp-database';
 import { createImage } from '../../services/images/storage/create-image';
 import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-checkpoint';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
@@ -24,8 +26,6 @@ import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { appendImpEvent } from './append-imp-event';
 import type { LoggedImpEvent } from './imp-log-entry';
 import { updateImpActivity } from './list-imps';
-import { openDatabase } from './open-database';
-import type { ImpDatabase } from './open-database';
 import { MIGRATIONS } from './run-migrations';
 import { withImpTransaction } from './with-imp-transaction';
 
@@ -53,7 +53,7 @@ test('it closes the database file when the database is destroyed', async () => {
 
   await createMigratedDatabaseFile(path, ctx.lastMigration);
 
-  const db = await openDatabase(path, Date.now);
+  const db = await openImpDatabase(path, Date.now);
 
   ctx.stack.defer(() => db.destroy());
 
@@ -81,7 +81,7 @@ test("it leaves the handle open when the shared dialect's driver is destroyed", 
 });
 
 test("it tells impd's own followers each imp write once it commits", async () => {
-  const db = await openDatabase(':memory:', Date.now);
+  const db = await openImpDatabase(':memory:', Date.now);
 
   onTestFinished(() => db.destroy());
 
@@ -108,7 +108,7 @@ test("it tells impd's own followers each imp write once it commits", async () =>
 });
 
 test('it tells the other followers when one of them throws', async () => {
-  const db = await openDatabase(':memory:', Date.now);
+  const db = await openImpDatabase(':memory:', Date.now);
 
   onTestFinished(() => db.destroy());
 
@@ -146,11 +146,11 @@ test('it tells the other followers when one of them throws', async () => {
 });
 
 test('it gives each database a log of its own', async () => {
-  const first = await openDatabase(':memory:', Date.now);
+  const first = await openImpDatabase(':memory:', Date.now);
 
   onTestFinished(() => first.destroy());
 
-  const second = await openDatabase(':memory:', Date.now);
+  const second = await openImpDatabase(':memory:', Date.now);
 
   onTestFinished(() => second.destroy());
 
@@ -196,7 +196,7 @@ test('it keeps the event of a committed write when impd stops right after the co
 
   await createMigratedDatabaseFile(path, ctx.lastMigration);
 
-  const before = await openDatabase(path, Date.now);
+  const before = await openImpDatabase(path, Date.now);
   const image = await createImage(before, buildMockNewImage());
 
   const imp = await createImp(
@@ -206,7 +206,7 @@ test('it keeps the event of a committed write when impd stops right after the co
 
   await before.destroy();
 
-  const after = await openDatabase(path, Date.now);
+  const after = await openImpDatabase(path, Date.now);
 
   ctx.stack.defer(() => after.destroy());
 
@@ -226,7 +226,7 @@ test('it gives the log one new ID after another impd wrote, and keeps it after i
 
   await createMigratedDatabaseFile(path, ctx.lastMigration);
 
-  const first = await openDatabase(path, () => Date.UTC(2026, 8, 30));
+  const first = await openImpDatabase(path, () => Date.UTC(2026, 8, 30));
 
   ctx.stack.defer(() => first.destroy());
 
@@ -249,7 +249,7 @@ test('it gives the log one new ID after another impd wrote, and keeps it after i
 
   await older.destroy();
 
-  const second = await openDatabase(path, Date.now);
+  const second = await openImpDatabase(path, Date.now);
 
   ctx.stack.defer(() => second.destroy());
 
@@ -259,7 +259,7 @@ test('it gives the log one new ID after another impd wrote, and keeps it after i
 
   await second.destroy();
 
-  const third = await openDatabase(path, Date.now);
+  const third = await openImpDatabase(path, Date.now);
 
   ctx.stack.defer(() => third.destroy());
 
@@ -274,14 +274,14 @@ test('it gives the log one new ID after another impd wrote, and keeps it after i
 test.each([
   [
     'changed an imp',
-    (older: ImpDatabase, impID: string) =>
+    (older: LoggedDatabase, impID: string) =>
       updateImpActivity(older, impID, new Date(Date.UTC(2026, 9, 1))),
   ],
-  ['removed an imp', (older: ImpDatabase, impID: string) => removeImp(older, impID)],
-  ['removed an image name', (older: ImpDatabase) => seedImageTagsGone({ db: older })],
+  ['removed an imp', (older: LoggedDatabase, impID: string) => removeImp(older, impID)],
+  ['removed an image name', (older: LoggedDatabase) => seedImageTagsGone({ db: older })],
   [
     'removed a checkpoint',
-    (older: ImpDatabase) => seedArtifactGone({ db: older }, { artifactId: 'cp-calm' }),
+    (older: LoggedDatabase) => seedArtifactGone({ db: older }, { artifactId: 'cp-calm' }),
   ],
 ])(
   'it gives the log a new ID when another impd %s between two opens',
@@ -291,7 +291,7 @@ test.each([
 
     await createMigratedDatabaseFile(path, ctx.lastMigration);
 
-    const before = await openDatabase(path, () => Date.UTC(2026, 8, 30));
+    const before = await openImpDatabase(path, () => Date.UTC(2026, 8, 30));
 
     ctx.stack.defer(() => before.destroy());
 
@@ -321,7 +321,7 @@ test.each([
 
     await older.destroy();
 
-    const after = await openDatabase(path, Date.now);
+    const after = await openImpDatabase(path, Date.now);
 
     ctx.stack.defer(() => after.destroy());
 
@@ -337,7 +337,7 @@ test('it keeps the log ID that an impd which logs events but makes no triggers r
 
   await createMigratedDatabaseFile(path, ctx.lastMigration);
 
-  const upgraded = await openDatabase(path, Date.now);
+  const upgraded = await openImpDatabase(path, Date.now);
 
   ctx.stack.defer(() => upgraded.destroy());
 
@@ -364,7 +364,7 @@ test('it keeps the log ID that an impd which logs events but makes no triggers r
 });
 
 test('it stamps each event with the clock it was opened with', async () => {
-  const db = await openDatabase(':memory:', () => 1_800_000_000_000);
+  const db = await openImpDatabase(':memory:', () => 1_800_000_000_000);
 
   onTestFinished(() => db.destroy());
 
@@ -383,7 +383,7 @@ test('it stamps each event with the clock it was opened with', async () => {
 });
 
 test("it tells impd's own followers every event of a burst longer than one read", async () => {
-  const db = await openDatabase(':memory:', Date.now);
+  const db = await openImpDatabase(':memory:', Date.now);
 
   onTestFinished(() => db.destroy());
 
@@ -423,7 +423,7 @@ test("it tells impd's own followers every event of a burst longer than one read"
 });
 
 test("it moves impd's own followers past events a prune removed before they read them", async () => {
-  const db = await openDatabase(':memory:', () => Date.UTC(2026, 9, 2));
+  const db = await openImpDatabase(':memory:', () => Date.UTC(2026, 9, 2));
 
   onTestFinished(() => db.destroy());
 
@@ -479,7 +479,7 @@ test("it moves impd's own followers past events a prune removed before they read
 });
 
 test("it keeps impd's own followers going after a read of the log fails", async () => {
-  const db = await openDatabase(':memory:', Date.now);
+  const db = await openImpDatabase(':memory:', Date.now);
 
   onTestFinished(() => db.destroy());
 
@@ -528,7 +528,7 @@ test("it waits for another process's write lock instead of failing at once", asy
 
   await createMigratedDatabaseFile(path, ctx.lastMigration);
 
-  const db = await openDatabase(path, Date.now);
+  const db = await openImpDatabase(path, Date.now);
 
   ctx.stack.defer(() => db.destroy());
 
@@ -541,7 +541,7 @@ test('it lets the main thread release a write lock while the database waits for 
   const ctx = setupTest();
   const path = join(ctx.directory, 'imp.sqlite');
 
-  const db = await openDatabase(path, Date.now);
+  const db = await openImpDatabase(path, Date.now);
 
   ctx.stack.defer(() => db.destroy());
 

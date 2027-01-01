@@ -30,11 +30,6 @@ import { writeConsistentCopy } from '../platform/db/write-database-copy';
 import { ImpdError } from '../platform/errors/impd-error';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
-import {
-  listTokenRecords,
-  removeTokenRecord,
-  writeTokenRecord,
-} from '../services/access/storage/list-token-records';
 import { BUILDER_IMAGE } from '../services/images/constants';
 import { createTarStarter } from '../services/images/rootfs/create-tar-starter';
 import {
@@ -45,6 +40,9 @@ import {
 } from '../services/images/storage/create-image';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
+import { listTokenRecords } from '../test-utils/identity/list-token-records';
+import { removeTokenRecord } from '../test-utils/identity/remove-token-record';
+import { writeTokenRecord } from '../test-utils/identity/write-token-record';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createFilesTar } from '../test-utils/imps/create-files-tar';

@@ -3,9 +3,9 @@ import type { AccessGrant } from '@impz/api';
 import { createImpClient } from '@impz/client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
+import { writeApiCall } from '../../../test-utils/identity/write-api-call';
 import { buildMockNewApiCall } from '../../../test-utils/platform/build-mock-new-api-call';
 import { seedProjectImp } from '../../../test-utils/platform/seed-project-imp';
-import { writeApiCall } from '../storage/list-api-calls';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

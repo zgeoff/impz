@@ -216,7 +216,10 @@
           ],
           // the daemon's own test helpers build queries against real databases
           // the one production opener of the impd database, which only the composition root calls
-          "store-opener": ["services/daemon/src/platform/db/open-database.ts"],
+          "store-opener": [
+            "services/daemon/src/platform/db/open-database.ts",
+            "services/daemon/src/core/events/open-imp-database.ts"
+          ],
           // the test store, which wraps the one production opener for tests
           "test-store": ["testing/testing/src/stand-in/platform/open-*.ts"],
           "db": [
@@ -599,11 +602,6 @@
           "daemon-secret-storage": [
             "services/daemon/src/services/secrets-and-grants/storage/{read-secret,list-secrets,upsert-secret}.ts"
           ],
-          "daemon-secret-table-opener": [
-            "services/daemon/src/services/secrets-and-grants/create-token-secrets.ts",
-            "services/daemon/src/services/secrets-and-grants/storage/open-secret-tables.ts",
-            "services/daemon/src/services/secrets-and-grants/tables.json"
-          ],
           "daemon-network-policy-entries": [
             "services/daemon/src/services/network-policy/{egress-service,network-service,resolve-imported-policy,types}.ts"
           ],
@@ -673,9 +671,6 @@
             "services/daemon/src/features/watchdog/read-watchdog-config.ts"
           ],
           "daemon-access": ["services/daemon/src/services/access/**"],
-          "daemon-access-storage-opener": [
-            "services/daemon/src/services/access/storage/resolve-access-tables.ts"
-          ],
           "daemon-access-decision": [
             "services/daemon/src/services/access/principal/decide.ts",
             "services/daemon/src/services/access/{build-imps-target,find-field,make-credential-check,read-placement}.ts"
@@ -701,10 +696,6 @@
             "services/daemon/src/platform/{errors,http,secrets,ssh}/**",
             "services/daemon/src/platform/db/{db,open-database,read-imp-by-target,to-imp-claim,to-move-claim,types}.ts",
             "services/daemon/src/platform/process/{command-runner,get-impd-logger}.ts"
-          ],
-          "daemon-standalone-access-tables": [
-            "services/daemon/src/core/tables/{create-open-tables,create-transactions,open-table-catalog,types}.ts",
-            "services/daemon/src/core/write-imp/read-core-imp.ts"
           ],
           "daemon-part-contracts": [
             "services/daemon/src/api/types.ts",
@@ -817,13 +808,13 @@
             "ignore": [
               "services/daemon/src/{main,start-impd}.ts",
               "services/daemon/src/impd/**",
-              "services/daemon/src/platform/db/dump-schema.ts",
+              "services/daemon/src/core/events/open-imp-database.ts",
               "services/daemon/src/platform/db/**/*.test.ts",
               "services/daemon/src/test-utils/platform/run-arrival-migration-cut.ts",
               "services/daemon/src/features/events-and-operations/open-event-stream.test.ts",
               "testing/testing/src/stand-in/platform/open-*.ts"
             ],
-            "reason": "open the database only in the composition root: take OpenImpDatabase as a dependency, and in a test take the test store from @impz/testing/stand-in/platform/open-migrated-copy"
+            "reason": "open the database only in the composition root: take OpenLoggedDatabase as a dependency, and in a test take the test store from @impz/testing/stand-in/platform/open-migrated-copy"
           },
           {
             "name": "daemon-layer-platform",
@@ -1618,10 +1609,7 @@
           {
             "name": "daemon-access-dependencies",
             "from": ["daemon-access"],
-            "ignore": [
-              "**/*.test.ts",
-              "services/daemon/src/services/access/storage/resolve-access-tables.ts"
-            ],
+            "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-imp-change",
               "daemon-access",
@@ -1630,17 +1618,6 @@
               "daemon-exec-budget-refusal"
             ],
             "reason": "Access owns caller and token policy. It uses the existing platform adapters while callers move to checks."
-          },
-          {
-            "name": "daemon-standalone-access-dependencies",
-            "from": ["daemon-access-storage-opener"],
-            "allow": [
-              "daemon-access",
-              "daemon-access-platform",
-              "daemon-standalone-access-tables",
-              "daemon-secret-table-opener"
-            ],
-            "reason": "Only the standalone adapter opens the table catalog of a database copy."
           },
           {
             "name": "daemon-access-decision-owner",
@@ -1721,7 +1698,7 @@
               "services/daemon/src/test-utils/network/{run-cut-broker-stream,send-stub-broker-raw-request.test,start-stub-broker-socket-upstream,start-stub-broker-tls-upstream}.ts",
               "services/daemon/src/test-utils/network/{create-test-broker-core,start-stub-broker-tls-upstream.test}.ts",
               "services/daemon/src/test-utils/platform/build-mock-new-audit-entry.ts",
-              "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,build-image-store,build-image-writes,create-backup-parts,create-guest-parts,create-impd-images,create-parts,open-impd-tables,open-standalone-secret-tables,resolve-impd-ipv6,wire-imp-views}.ts",
+              "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,build-image-store,build-image-writes,create-backup-parts,create-guest-parts,create-impd-images,create-parts,open-impd-tables,open-standalone-access-tables,open-standalone-secret-tables,resolve-impd-ipv6,wire-imp-views}.ts",
               "services/daemon/src/impd/create-program-access.ts",
               "services/daemon/src/impd/programs/{add-broker-set-up,types,with-program-overrides}.ts",
               "services/daemon/src/drivers/session-logs/**",
@@ -1752,7 +1729,7 @@
               "services/daemon/src/features/credential-broker/identity/load-or-create-identity.test.ts",
               "services/daemon/src/features/credential-broker/broker-service.test.ts",
               "services/daemon/src/features/credential-broker/proxy/create-broker-proxy.test.ts",
-              "services/daemon/src/services/access/{auth/token-store.test,create-access-procedures.test,storage/resolve-access-tables}.ts",
+              "services/daemon/src/services/access/{auth/token-store.test,create-access-procedures.test}.ts",
               "services/daemon/src/services/secrets-and-grants/grants/create-grants.test.ts",
               "services/daemon/src/core/definition/define-copy-part.test.ts",
               "services/daemon/src/test-utils/platform/{seed-secret,seed-secret.test,seed-secret-env.test,seed-file-removal.test,seed-unparsable-secret-rules.test}.ts",
@@ -2243,7 +2220,7 @@
             "from": ["packages", "repo-scripts", "repo-root", "repo-root-js"],
             "allow": ["test-store"],
             "allowTypeOnly": true,
-            "reason": "open the database only in the composition root: take OpenImpDatabase as a dependency, and in a test take the test store from @impz/testing/stand-in/platform/open-migrated-copy"
+            "reason": "open the database only in the composition root: take OpenLoggedDatabase as a dependency, and in a test take the test store from @impz/testing/stand-in/platform/open-migrated-copy"
           },
           {
             "name": "kysely",

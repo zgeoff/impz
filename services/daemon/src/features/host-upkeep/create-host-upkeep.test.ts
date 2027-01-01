@@ -14,16 +14,15 @@ import { RPCHandler } from '@orpc/server/fetch';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import packageJson from '../../../package.json' with { type: 'json' };
+import { openStandaloneAccessTables } from '../../impd/open-standalone-access-tables';
 import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
-import { listApiCalls } from '../../services/access/storage/list-api-calls';
-import {
-  removeTokenRecord,
-  writeTokenRecord,
-} from '../../services/access/storage/list-token-records';
+import { removeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildRemovedAfterAccessPrincipal } from '../../test-utils/identity/build-removed-after-access-principal';
+import { listApiCalls } from '../../test-utils/identity/list-api-calls';
+import { writeTokenRecord } from '../../test-utils/identity/write-token-record';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
@@ -677,11 +676,13 @@ test('it stores no clean-up for a caller whose right has gone', async () => {
 
   await writeTokenRecord(ctx.db, token, []);
 
+  const storage = await openStandaloneAccessTables(ctx.db);
+
   // the token goes after the check at the start of the call, before the work is stored
   const caller = ctx.buildCaller(
     buildRemovedAfterAccessPrincipal(
       buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] }),
-      () => removeTokenRecord(ctx.db, token.id),
+      () => removeTokenRecord(storage, token.id),
       { afterReads: 1 },
     ),
   );

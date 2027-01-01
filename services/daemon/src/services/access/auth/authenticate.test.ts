@@ -2,6 +2,7 @@ import { expect, mock, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { readRequestFacts } from '../../../api/read-request-facts';
 import type { Principal } from '../../../api/types';
+import { openStandaloneAccessTables } from '../../../impd/open-standalone-access-tables';
 import { generateEd25519Key } from '../../../platform/ssh/generate-ed25519-key';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import { buildStubTailscale } from '../../../test-utils/network/build-stub-tailscale';
@@ -15,6 +16,7 @@ import type { CallerSources } from './types';
 
 async function setupTest() {
   const database = await createTestDatabase();
+  const storage = await openStandaloneAccessTables(database.db);
 
   return {
     readCaller: async (
@@ -37,7 +39,7 @@ async function setupTest() {
       loadTokenStore({
         hostId: 'test',
         removeGrants: () => Promise.resolve(),
-        db: database.db,
+        storage,
         rootToken,
         now: Date.now,
         onRemove: () => {},

@@ -1,38 +1,37 @@
 import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { isRefused } from '../../core/tables/refused';
+import { openStandaloneAccessTables } from '../../impd/open-standalone-access-tables';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockTokenSshKeyRecord } from '../../test-utils/identity/build-mock-token-ssh-key-record';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { loadTokenStore } from './auth/token-store';
 import { createAccessHostPart } from './create-access-host-part';
 import { listTokenSshKeyRecords, writeTokenRecord } from './storage/list-token-records';
-import { resolveAccessTables } from './storage/resolve-access-tables';
 
 async function setupTest() {
   const host = await createTestDatabase();
   const source = await createTestDatabase();
+  const sourceTables = await openStandaloneAccessTables(source.db);
+  const hostTables = await openStandaloneAccessTables(host.db);
 
   const tokens = await loadTokenStore({
     hostId: 'test',
     removeGrants: () => Promise.resolve(),
-    db: host.db,
+    storage: hostTables,
     rootToken: 'root-secret',
     now: Date.now,
     onRemove: () => {},
     isFileKey: () => false,
   });
 
-  const sourceTables = await resolveAccessTables(source.db);
-  const hostTables = await resolveAccessTables(host.db);
-
   const part = createAccessHostPart(hostTables, tokens);
   const sourcePart = createAccessHostPart(sourceTables, tokens);
 
   return {
-    db: host.db,
     tokens,
-    source: source.db,
+    hostTables,
+    sourceTables,
     part,
 
     // brings back what the source host has
@@ -52,7 +51,7 @@ test('it brings back a token with its grants', async () => {
   const ctx = await setupTest();
 
   await writeTokenRecord(
-    ctx.source,
+    ctx.sourceTables,
     buildMockTokenRecord({
       name: 'agent',
       scope: 'exec',
@@ -76,7 +75,7 @@ test('it gives a token from before grants the grants of its scope', async () => 
 
   const token = buildMockTokenRecord({ scope: 'exec', imps: null, grants: null });
 
-  await writeTokenRecord(ctx.source, token, []);
+  await writeTokenRecord(ctx.sourceTables, token, []);
 
   await ctx.restore();
 
@@ -89,10 +88,10 @@ test('it brings back a token with its SSH key', async () => {
   const token = buildMockTokenRecord();
   const key = buildMockTokenSshKeyRecord({ tokenId: token.id });
 
-  await writeTokenRecord(ctx.source, token, [key]);
+  await writeTokenRecord(ctx.sourceTables, token, [key]);
 
   const report = await ctx.restore();
-  const keys = await listTokenSshKeyRecords(ctx.db);
+  const keys = await listTokenSshKeyRecords(ctx.hostTables);
 
   expect(report).toStrictEqual({ restored: [token.name], left: [] });
   expect(keys).toStrictEqual([key]);
