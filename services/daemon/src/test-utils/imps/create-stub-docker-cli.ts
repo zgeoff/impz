@@ -12,7 +12,6 @@ interface StubDockerInspect {
   readonly Size?: number;
 }
 
-// a pull with stderr fails every time, or only its first `failures` times, then lands the image
 type StubDockerPull =
   | 'ok'
   | 'lost'

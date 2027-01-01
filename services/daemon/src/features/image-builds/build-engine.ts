@@ -34,7 +34,7 @@ export function createBuildEngine(exec: GuestExec, deps: Readonly<EngineDeps>): 
     return result;
   };
 
-  const pull = async (ref: string, signal: AbortSignal) => {
+  const runImagePull = async (ref: string, signal: AbortSignal) => {
     const result = await rules.runPull(exec, ['docker', 'pull', '--quiet', ref], signal);
 
     signal.throwIfAborted();
@@ -53,7 +53,7 @@ export function createBuildEngine(exec: GuestExec, deps: Readonly<EngineDeps>): 
         return local;
       }
 
-      const pulled = await pull(ref, signal);
+      const pulled = await runImagePull(ref, signal);
 
       if (pulled.exitCode !== 0) {
         return buildRefused(
@@ -80,7 +80,7 @@ export function createBuildEngine(exec: GuestExec, deps: Readonly<EngineDeps>): 
         return null;
       }
 
-      const pulled = await pull(DOCKERFILE_FRONTEND, signal);
+      const pulled = await runImagePull(DOCKERFILE_FRONTEND, signal);
 
       if (pulled.exitCode !== 0) {
         return buildRefused(

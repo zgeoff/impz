@@ -285,10 +285,10 @@ test('it fails the first pulls it was told to fail, then lands the image', async
     ],
   });
 
-  const pull = () =>
+  const runPull = () =>
     runCommand(['docker', 'pull', '--quiet', 'busybox:1.37'], { env: { PATH: docker.path } });
 
-  const results = [await pull(), await pull(), await pull()];
+  const results = [await runPull(), await runPull(), await runPull()];
 
   expect(results).toStrictEqual([
     { exitCode: 1, stdout: '', stderr: 'failed to copy: unexpected EOF\n' },

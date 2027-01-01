@@ -166,7 +166,13 @@ test('#loadImage pulls again when a pull fails to copy a blob, then reads the im
     loaded,
     calls: engine.readCalls().map((call) => call.split(' ').slice(0, 2).join(' ')),
   }).toStrictEqual({
-    loaded: expect.objectContaining({ Id: 'sha256:1' }),
+    loaded: {
+      Id: 'sha256:1',
+      RepoDigests: ['busybox@sha256:2'],
+      Os: 'linux',
+      Architecture: 'amd64',
+      OnBuild: null,
+    },
     calls: ['image inspect', 'pull --quiet', 'pull --quiet', 'pull --quiet', 'image inspect'],
   });
 });

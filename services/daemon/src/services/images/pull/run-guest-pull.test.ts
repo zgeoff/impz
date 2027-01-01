@@ -39,7 +39,14 @@ test('it pulls once when a pull fails before any copy starts', async () => {
     });
   };
 
-  await runGuestPull(run, ['docker', 'pull', 'a:1'], new AbortController().signal);
+  const pulled = await runGuestPull(run, ['docker', 'pull', 'a:1'], new AbortController().signal);
 
-  expect(runs).toStrictEqual(['docker pull a:1']);
+  expect({ pulled, runs }).toStrictEqual({
+    pulled: {
+      exitCode: 1,
+      stdout: '',
+      stderr: 'Error response from daemon: manifest unknown\n',
+    },
+    runs: ['docker pull a:1'],
+  });
 });
