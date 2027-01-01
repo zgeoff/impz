@@ -364,18 +364,6 @@ wording, and how the drivers are passed to the steps.
 - A driver that never answers holds its imp's turn. Calls on that imp wait, and the log names the
   step after a minute. A restart of impd ends the wait.
 
-## Build it
-
-1. Teach `libs/durable` the seven rules and the two new kinds of step, with no kind that uses them.
-   Every kind of today passes its tests unchanged, except the unknown kind.
-2. Store the restore as `imp.restore`, with stages named for their work in both disk drivers. Keep
-   the rule for the old stage name until the [last step of the route](../route.md#18-clear-out).
-3. Store the stop, the growth and the removal.
-4. Move the create to `imp.new`, for every way that an imp is made.
-
-The row writes of a boot, a wake and a sleep go to the one writer before step 2, in
-[step 7 of the route](../route.md#7-one-writer-of-an-imps-state).
-
 ## Done when
 
 A ticked line names the test that proves it. The others stay open. Each path starts in
