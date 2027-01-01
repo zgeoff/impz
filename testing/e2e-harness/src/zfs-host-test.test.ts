@@ -16,9 +16,12 @@ import { createStubInstanceDocker } from '@impz/scripts/test-utils/create-stub-i
 import { createStubShellScript } from '@impz/scripts/test-utils/create-stub-shell-script';
 import { createStubZfs } from '@impz/scripts/test-utils/create-stub-zfs';
 import { createStubZpool } from '@impz/scripts/test-utils/create-stub-zpool';
+import { wireZfsIO } from '@impz/scripts/zfs/wire-zfs-io';
 import { formatStubCalls } from '@impz/shared/test-utils/format-stub-calls';
 import { waitFor } from '@zgeoff/testing';
 import { createStubBin, readStubCalls } from '@zgeoff/testing/bin';
+import invariant from 'tiny-invariant';
+import { zfsHostTest } from './zfs-host-test.ts';
 
 function setupTest() {
   const directory = mkdtempSync(join(tmpdir(), 'imp-zfs-host-test-'));
@@ -47,12 +50,53 @@ function setupTest() {
   createStubShellScript(stubs, 'test-e2e', undefined, scripts);
   createStubShellScript(stubs, 'test-zfs', undefined, scripts);
 
+  const path = `${stubs}:${process.env['PATH'] ?? ''}`;
+  const moduleVersion = join(directory, 'zfs-version');
+
+  const runHost = async (work: string, settings: Readonly<Record<string, string>> = {}) => {
+    const env = {
+      ...settings,
+      PATH: path,
+      IMP_ROOT: root,
+      IMP_ZFS_TEST_DIR: work,
+      IMP_ZFS_BENCH_GIB: '1',
+      IMP_ZFS_MODULE_VERSION_FILE: moduleVersion,
+    };
+
+    invariant(
+      ['sudo', 'zpool', 'zfs', 'docker'].every(
+        (name) => Bun.which(name, { PATH: path }) === join(stubs, name),
+      ),
+    );
+
+    const io = wireZfsIO();
+    let stderr = '';
+
+    const exitCode = await zfsHostTest({
+      env,
+      root,
+      cwd: process.cwd(),
+      io: {
+        ...io,
+        shell: (strings, ...args) => io.shell(strings, ...args).env(env),
+        onSignal: () => {},
+        writeStdout: () => {},
+        writeStderr: (text) => {
+          stderr += text;
+        },
+      },
+    });
+
+    return { exitCode, stderr };
+  };
+
   return {
+    runHost,
     directoryPath: directory,
     stubs,
     scripts,
-    moduleVersion: join(directory, 'zfs-version'),
-    path: `${stubs}:${process.env['PATH'] ?? ''}`,
+    moduleVersion,
+    path,
     root,
     script: new URL('../../../scripts/zfs-host-test.sh', import.meta.url).pathname,
 
@@ -151,11 +195,7 @@ test.each([
   [{ IMP_ZFS_SHARD: '1/2' }, 'test-e2e --only moves-sets,backups-repo'],
   [{ IMP_ZFS_SHARD: '2/2' }, 'test-e2e --only moves,backups'],
   [{ IMP_ZFS_E2E_SUITES: 'lifecycle,sleep' }, 'test-e2e --only lifecycle,sleep'],
-  [
-    { IMP_ZFS_SHARD: '1/2', IMP_ZFS_E2E_SUITES: 'lifecycle,sleep' },
-    'test-e2e --only moves-sets,backups-repo,lifecycle,sleep',
-  ],
-] as const)('it runs the suites that %p picks', (settings, expected) => {
+] as const)('it runs the suites that %p picks', async (settings, expected) => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -166,17 +206,7 @@ test.each([
   mkdirSync(work);
   createStubZpool(ctx.stubs);
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-      IMP_ZFS_TEST_UNIT: '0',
-      ...settings,
-    },
-  });
+  const result = await ctx.runHost(work, { IMP_ZFS_TEST_UNIT: '0', ...settings });
 
   const calls = formatStubCalls(readStubCalls(ctx.stubs)).split('\n');
 
@@ -184,7 +214,7 @@ test.each([
   expect(calls.filter((call) => call.startsWith('test-e2e'))).toStrictEqual([expected]);
 });
 
-test('it refuses an IMP_ZFS_SHARD that names no shard, and runs no suite', () => {
+test('it runs named suites alongside the selected shard from the command line', () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -203,22 +233,41 @@ test('it refuses an IMP_ZFS_SHARD that names no shard, and runs no suite', () =>
       IMP_ZFS_BENCH_GIB: '1',
       IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
       IMP_ZFS_TEST_UNIT: '0',
-      IMP_ZFS_SHARD: '3/2',
+      IMP_ZFS_SHARD: '1/2',
+      IMP_ZFS_E2E_SUITES: 'lifecycle,sleep',
     },
   });
 
   const calls = formatStubCalls(readStubCalls(ctx.stubs)).split('\n');
 
+  expect(result.exitCode).toBe(0);
+
+  expect(calls.filter((call) => call.startsWith('test-e2e'))).toStrictEqual([
+    'test-e2e --only moves-sets,backups-repo,lifecycle,sleep',
+  ]);
+});
+
+test('it refuses an IMP_ZFS_SHARD that names no shard, and runs no suite', async () => {
+  const ctx = setupTest();
+
+  writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
+  createStubInstanceDocker(ctx.stubs, { containers: [] });
+
+  const work = join(ctx.directoryPath, 'work');
+
+  mkdirSync(work);
+  createStubZpool(ctx.stubs);
+
+  const result = await ctx.runHost(work, { IMP_ZFS_TEST_UNIT: '0', IMP_ZFS_SHARD: '3/2' });
+
+  const calls = formatStubCalls(readStubCalls(ctx.stubs)).split('\n');
+
   expect(result.exitCode).toBe(1);
-
-  expect(result.stderr.toString()).toInclude(
-    'IMP_ZFS_SHARD must be <shard>/<count>, such as 1/2, not 3/2',
-  );
-
+  expect(result.stderr).toInclude('IMP_ZFS_SHARD must be <shard>/<count>, such as 1/2, not 3/2');
   expect(calls.filter((call) => call.startsWith('test-e2e'))).toStrictEqual([]);
 });
 
-test('it refuses a bench pool name that is taken and touches nothing', () => {
+test('it refuses a bench pool name that is taken and touches nothing', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -229,15 +278,7 @@ test('it refuses a bench pool name that is taken and touches nothing', () => {
   mkdirSync(work);
   createStubBin(ctx.stubs, 'zpool');
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work);
 
   const calls = formatStubCalls(readStubCalls(ctx.stubs)).replaceAll(
     /impbench\d+/gu,
@@ -246,7 +287,7 @@ test('it refuses a bench pool name that is taken and touches nothing', () => {
 
   expect(result.exitCode).toBe(1);
 
-  expect(result.stderr.toString()).toMatch(
+  expect(result.stderr).toMatch(
     /^zfs-host-test: a pool named impbench\d+ already exists; refusing to touch it\n$/u,
   );
 
@@ -257,7 +298,7 @@ test('it refuses a bench pool name that is taken and touches nothing', () => {
   expect(existsSync(join(work, 'bench.img'))).toBeFalse();
 });
 
-test('it refuses a work dir that already holds a bench.img and leaves the file as it was', () => {
+test('it refuses a work dir that already holds a bench.img and leaves the file as it was', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -269,15 +310,7 @@ test('it refuses a work dir that already holds a bench.img and leaves the file a
   writeFileSync(join(work, 'bench.img'), 'another run');
   createStubZpool(ctx.stubs);
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work);
 
   const calls = formatStubCalls(readStubCalls(ctx.stubs)).replaceAll(
     /impbench\d+/gu,
@@ -286,7 +319,7 @@ test('it refuses a work dir that already holds a bench.img and leaves the file a
 
   expect(result.exitCode).toBe(1);
 
-  expect(result.stderr.toString()).toBe(
+  expect(result.stderr).toBe(
     `zfs-host-test: ${work}/bench.img already exists; refusing to touch it\n`,
   );
 
@@ -297,7 +330,7 @@ test('it refuses a work dir that already holds a bench.img and leaves the file a
   expect(readFileSync(join(work, 'bench.img'), 'utf8')).toBe('another run');
 });
 
-test('it refuses a bench.img that is a symlink and leaves the link and its target as they were', () => {
+test('it refuses a bench.img that is a symlink and leaves the link and its target as they were', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -311,19 +344,11 @@ test('it refuses a bench.img that is a symlink and leaves the link and its targe
   symlinkSync(target, join(work, 'bench.img'));
   createStubZpool(ctx.stubs);
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work);
 
   expect(result.exitCode).toBe(1);
 
-  expect(result.stderr.toString()).toBe(
+  expect(result.stderr).toBe(
     `zfs-host-test: ${work}/bench.img already exists; refusing to touch it\n`,
   );
 
@@ -331,7 +356,7 @@ test('it refuses a bench.img that is a symlink and leaves the link and its targe
   expect(readFileSync(target, 'utf8')).toBe('another run');
 });
 
-test('it never destroys a pool or stops an instance when its own pool create fails', () => {
+test('it never destroys a pool or stops an instance when its own pool create fails', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -342,16 +367,7 @@ test('it never destroys a pool or stops an instance when its own pool create fai
   mkdirSync(work);
   createStubZpool(ctx.stubs, { create: 'fails' });
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_TEST_UNIT: '0',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work, { IMP_ZFS_TEST_UNIT: '0' });
 
   const calls = formatStubCalls(readStubCalls(ctx.stubs)).replaceAll(
     /impbench\d+/gu,
@@ -381,7 +397,7 @@ test('it never destroys a pool or stops an instance when its own pool create fai
   expect(existsSync(join(work, 'bench.img'))).toBeFalse();
 });
 
-test('it fails and keeps the pool file, saying so, when the pool will not go', () => {
+test('it fails and keeps the pool file, saying so, when the pool will not go', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -393,27 +409,18 @@ test('it fails and keeps the pool file, saying so, when the pool will not go', (
   createStubZpool(ctx.stubs, { destroy: 'fails' });
   createStubBin(ctx.stubs, 'dmesg', { script: '#!/bin/bash\necho "[  12.000000] eth0: link up"' });
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_TEST_UNIT: '0',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work, { IMP_ZFS_TEST_UNIT: '0' });
 
   expect(result.exitCode).toBe(1);
 
-  expect(result.stderr.toString().replaceAll(/impbench\d+/gu, 'impbenchPID')).toBe(
+  expect(result.stderr.replaceAll(/impbench\d+/gu, 'impbenchPID')).toBe(
     `zfs-host-test: could not destroy impbenchPID; its file stays at ${work}/bench.img\n`,
   );
 
   expect(existsSync(join(work, 'bench.img'))).toBeTrue();
 });
 
-test('it keeps the pool file, prints the oops and passes when a kernel oops in ZFS holds the pool', () => {
+test('it keeps the pool file, prints the oops and passes when a kernel oops in ZFS holds the pool', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -441,22 +448,13 @@ test('it keeps the pool file, prints the oops and passes when a kernel oops in Z
 EOF`,
   });
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_TEST_UNIT: '0',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work, { IMP_ZFS_TEST_UNIT: '0' });
 
   const calls = formatStubCalls(readStubCalls(ctx.stubs));
 
   expect(result.exitCode).toBe(0);
 
-  expect(result.stderr.toString().replaceAll(/impbench\d+/gu, 'impbenchPID')).toBe(
+  expect(result.stderr.replaceAll(/impbench\d+/gu, 'impbenchPID')).toBe(
     `cannot destroy 'impbenchPID': pool is busy
 zfs-host-test: a kernel oops in ZFS holds impbenchPID until a reboot; its file stays at ${work}/bench.img
 [  90.200000] usercopy: Kernel memory exposure attempt detected from SLUB object 'zio_buf_comb_16384' (offset 12288, size 20480)!
@@ -472,7 +470,7 @@ zfs-host-test: a kernel oops in ZFS holds impbenchPID until a reboot; its file s
   expect(existsSync(join(work, 'bench.img'))).toBeTrue();
 });
 
-test('it fails and keeps the pool file when an oops outside ZFS sits beside a ZFS warning', () => {
+test('it fails and keeps the pool file when an oops outside ZFS sits beside a ZFS warning', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -497,20 +495,11 @@ test('it fails and keeps the pool file when an oops outside ZFS sits beside a ZF
 EOF`,
   });
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_TEST_UNIT: '0',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work, { IMP_ZFS_TEST_UNIT: '0' });
 
   expect(result.exitCode).toBe(1);
 
-  expect(result.stderr.toString().replaceAll(/impbench\d+/gu, 'impbenchPID')).toBe(
+  expect(result.stderr.replaceAll(/impbench\d+/gu, 'impbenchPID')).toBe(
     `cannot destroy 'impbenchPID': pool is busy
 zfs-host-test: could not destroy impbenchPID; its file stays at ${work}/bench.img
 `,
@@ -519,7 +508,7 @@ zfs-host-test: could not destroy impbenchPID; its file stays at ${work}/bench.im
   expect(existsSync(join(work, 'bench.img'))).toBeTrue();
 });
 
-test('it fails and keeps the pool file when a ZFS soft lockup comes before an oops outside ZFS', () => {
+test('it fails and keeps the pool file when a ZFS soft lockup comes before an oops outside ZFS', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -544,20 +533,11 @@ test('it fails and keeps the pool file when a ZFS soft lockup comes before an oo
 EOF`,
   });
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_TEST_UNIT: '0',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work, { IMP_ZFS_TEST_UNIT: '0' });
 
   expect(result.exitCode).toBe(1);
 
-  expect(result.stderr.toString().replaceAll(/impbench\d+/gu, 'impbenchPID')).toBe(
+  expect(result.stderr.replaceAll(/impbench\d+/gu, 'impbenchPID')).toBe(
     `cannot destroy 'impbenchPID': pool is busy
 zfs-host-test: could not destroy impbenchPID; its file stays at ${work}/bench.img
 `,
@@ -566,7 +546,7 @@ zfs-host-test: could not destroy impbenchPID; its file stays at ${work}/bench.im
   expect(existsSync(join(work, 'bench.img'))).toBeTrue();
 });
 
-test('it keeps the pool file and passes when a page-fault oops in ZFS holds the pool', () => {
+test('it keeps the pool file and passes when a page-fault oops in ZFS holds the pool', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -588,20 +568,11 @@ test('it keeps the pool file and passes when a page-fault oops in ZFS holds the 
 EOF`,
   });
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_TEST_UNIT: '0',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work, { IMP_ZFS_TEST_UNIT: '0' });
 
   expect(result.exitCode).toBe(0);
 
-  expect(result.stderr.toString().replaceAll(/impbench\d+/gu, 'impbenchPID')).toBe(
+  expect(result.stderr.replaceAll(/impbench\d+/gu, 'impbenchPID')).toBe(
     `cannot destroy 'impbenchPID': pool is busy
 zfs-host-test: a kernel oops in ZFS holds impbenchPID until a reboot; its file stays at ${work}/bench.img
 [  90.200200] Oops: 0000 [#1] SMP NOPTI
@@ -613,7 +584,7 @@ zfs-host-test: a kernel oops in ZFS holds impbenchPID until a reboot; its file s
   expect(existsSync(join(work, 'bench.img'))).toBeTrue();
 });
 
-test('it fails and keeps the pool file when a destroy fails for a reason other than a busy pool after a ZFS oops', () => {
+test('it fails and keeps the pool file when a destroy fails for a reason other than a busy pool after a ZFS oops', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -633,27 +604,18 @@ test('it fails and keeps the pool file when a destroy fails for a reason other t
 EOF`,
   });
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_TEST_UNIT: '0',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work, { IMP_ZFS_TEST_UNIT: '0' });
 
   expect(result.exitCode).toBe(1);
 
-  expect(result.stderr.toString().replaceAll(/impbench\d+/gu, 'impbenchPID')).toBe(
+  expect(result.stderr.replaceAll(/impbench\d+/gu, 'impbenchPID')).toBe(
     `zfs-host-test: could not destroy impbenchPID; its file stays at ${work}/bench.img\n`,
   );
 
   expect(existsSync(join(work, 'bench.img'))).toBeTrue();
 });
 
-test('it refuses a work dir that already holds a data dir and leaves it as it was', () => {
+test('it refuses a work dir that already holds a data dir and leaves it as it was', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -665,15 +627,7 @@ test('it refuses a work dir that already holds a data dir and leaves it as it wa
   writeFileSync(join(work, 'data', 'imp.db'), 'another run');
   createStubZpool(ctx.stubs);
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work);
 
   const calls = formatStubCalls(readStubCalls(ctx.stubs)).replaceAll(
     /impbench\d+/gu,
@@ -681,10 +635,7 @@ test('it refuses a work dir that already holds a data dir and leaves it as it wa
   );
 
   expect(result.exitCode).toBe(1);
-
-  expect(result.stderr.toString()).toBe(
-    `zfs-host-test: ${work}/data already exists; refusing to touch it\n`,
-  );
+  expect(result.stderr).toBe(`zfs-host-test: ${work}/data already exists; refusing to touch it\n`);
 
   expect(calls).toBe(
     'sudo zpool list impbenchPID\nzpool list impbenchPID\ndocker container inspect imp-zfs\ndocker container inspect imp-zfs-mv-b\ndocker network inspect imp-zfs-mv\n',
@@ -693,7 +644,7 @@ test('it refuses a work dir that already holds a data dir and leaves it as it wa
   expect(readFileSync(join(work, 'data', 'imp.db'), 'utf8')).toBe('another run');
 });
 
-test('it refuses an imp-zfs container that is already there and touches nothing', () => {
+test('it refuses an imp-zfs container that is already there and touches nothing', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -704,15 +655,7 @@ test('it refuses an imp-zfs container that is already there and touches nothing'
   createStubZpool(ctx.stubs);
   createStubInstanceDocker(ctx.stubs, { containers: ['imp-zfs'] });
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work);
 
   const calls = formatStubCalls(readStubCalls(ctx.stubs)).replaceAll(
     /impbench\d+/gu,
@@ -721,7 +664,7 @@ test('it refuses an imp-zfs container that is already there and touches nothing'
 
   expect(result.exitCode).toBe(1);
 
-  expect(result.stderr.toString()).toBe(
+  expect(result.stderr).toBe(
     'zfs-host-test: a container named imp-zfs already exists; refusing to touch it\n',
   );
 
@@ -732,7 +675,7 @@ test('it refuses an imp-zfs container that is already there and touches nothing'
   expect(existsSync(join(work, 'data'))).toBeFalse();
 });
 
-test('it refuses a work dir that already holds the moves suites’ B data dir and leaves it as it was', () => {
+test('it refuses a work dir that already holds the moves suites’ B data dir and leaves it as it was', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -744,15 +687,7 @@ test('it refuses a work dir that already holds the moves suites’ B data dir an
   writeFileSync(join(work, 'data-mv-b', 'imp.db'), 'another run');
   createStubZpool(ctx.stubs);
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work);
 
   const calls = formatStubCalls(readStubCalls(ctx.stubs)).replaceAll(
     /impbench\d+/gu,
@@ -761,7 +696,7 @@ test('it refuses a work dir that already holds the moves suites’ B data dir an
 
   expect(result.exitCode).toBe(1);
 
-  expect(result.stderr.toString()).toBe(
+  expect(result.stderr).toBe(
     `zfs-host-test: ${work}/data-mv-b already exists; refusing to touch it\n`,
   );
 
@@ -773,7 +708,7 @@ test('it refuses a work dir that already holds the moves suites’ B data dir an
   expect(existsSync(join(work, 'data'))).toBeFalse();
 });
 
-test('it refuses an imp-zfs-mv-b container that is already there and touches nothing', () => {
+test('it refuses an imp-zfs-mv-b container that is already there and touches nothing', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -784,15 +719,7 @@ test('it refuses an imp-zfs-mv-b container that is already there and touches not
   createStubZpool(ctx.stubs);
   createStubInstanceDocker(ctx.stubs, { containers: ['imp-zfs-mv-b'] });
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work);
 
   const calls = formatStubCalls(readStubCalls(ctx.stubs)).replaceAll(
     /impbench\d+/gu,
@@ -801,7 +728,7 @@ test('it refuses an imp-zfs-mv-b container that is already there and touches not
 
   expect(result.exitCode).toBe(1);
 
-  expect(result.stderr.toString()).toBe(
+  expect(result.stderr).toBe(
     'zfs-host-test: a container named imp-zfs-mv-b already exists; refusing to touch it\n',
   );
 
@@ -812,7 +739,7 @@ test('it refuses an imp-zfs-mv-b container that is already there and touches not
   expect(existsSync(join(work, 'data'))).toBeFalse();
 });
 
-test('it refuses an imp-zfs-mv network that is already there and touches nothing', () => {
+test('it refuses an imp-zfs-mv network that is already there and touches nothing', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -823,15 +750,7 @@ test('it refuses an imp-zfs-mv network that is already there and touches nothing
   createStubZpool(ctx.stubs);
   createStubInstanceDocker(ctx.stubs, { containers: [], networks: ['imp-zfs-mv'] });
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work);
 
   const calls = formatStubCalls(readStubCalls(ctx.stubs)).replaceAll(
     /impbench\d+/gu,
@@ -840,7 +759,7 @@ test('it refuses an imp-zfs-mv network that is already there and touches nothing
 
   expect(result.exitCode).toBe(1);
 
-  expect(result.stderr.toString()).toBe(
+  expect(result.stderr).toBe(
     'zfs-host-test: a network named imp-zfs-mv already exists; refusing to touch it\n',
   );
 
@@ -851,7 +770,7 @@ test('it refuses an imp-zfs-mv network that is already there and touches nothing
   expect(existsSync(join(work, 'data'))).toBeFalse();
 });
 
-test('it makes a work dir that does not exist yet, parents included', () => {
+test('it makes a work dir that does not exist yet, parents included', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -861,15 +780,7 @@ test('it makes a work dir that does not exist yet, parents included', () => {
 
   createStubZpool(ctx.stubs);
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work);
 
   expect(result.exitCode).toBe(0);
   expect(existsSync(join(work, 'summary.txt'))).toBeTrue();
@@ -1073,7 +984,7 @@ test('it finishes cleanup and exits as stopped when SIGTERM comes during cleanup
   expect(existsSync(join(work, 'summary.txt'))).toBeTrue();
 });
 
-test('it fails, saying so, when the pool file will not go', () => {
+test('it fails, saying so, when the pool file will not go', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -1088,27 +999,18 @@ test('it fails, saying so, when the pool file will not go', () => {
     script: `#!/bin/bash\necho "rm: cannot remove '$2': Operation not permitted" >&2; exit 1`,
   });
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_TEST_UNIT: '0',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work, { IMP_ZFS_TEST_UNIT: '0' });
 
   expect(result.exitCode).toBe(1);
 
-  expect(result.stderr.toString()).toBe(
+  expect(result.stderr).toBe(
     `rm: cannot remove '${work}/bench.img': Operation not permitted\nzfs-host-test: could not remove ${work}/bench.img\n`,
   );
 
   expect(existsSync(join(work, 'bench.img'))).toBeTrue();
 });
 
-test('it keeps the pool file and fails while a pool still uses it', () => {
+test('it keeps the pool file and fails while a pool still uses it', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -1119,27 +1021,14 @@ test('it keeps the pool file and fails while a pool still uses it', () => {
   mkdirSync(work);
   createStubZpool(ctx.stubs, { destroy: 'ignored' });
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_TEST_UNIT: '0',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work, { IMP_ZFS_TEST_UNIT: '0' });
 
   expect(result.exitCode).toBe(1);
-
-  expect(result.stderr.toString()).toBe(
-    `zfs-host-test: a pool still uses ${work}/bench.img; it stays\n`,
-  );
-
+  expect(result.stderr).toBe(`zfs-host-test: a pool still uses ${work}/bench.img; it stays\n`);
   expect(existsSync(join(work, 'bench.img'))).toBeTrue();
 });
 
-test('it removes its pool file while another pool uses a vdev path that only starts with it', () => {
+test('it removes its pool file while another pool uses a vdev path that only starts with it', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -1151,24 +1040,15 @@ test('it removes its pool file while another pool uses a vdev path that only sta
   createStubZpool(ctx.stubs);
   writeFileSync(join(ctx.stubs, 'pools'), `tank ${work}/bench.img old\n`);
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_TEST_UNIT: '0',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work, { IMP_ZFS_TEST_UNIT: '0' });
 
   expect(result.exitCode).toBe(0);
-  expect(result.stderr.toString()).not.toContain('it stays');
+  expect(result.stderr).not.toContain('it stays');
   expect(readFileSync(join(ctx.stubs, 'pools'), 'utf8')).toBe(`tank ${work}/bench.img old\n`);
   expect(existsSync(join(work, 'bench.img'))).toBeFalse();
 });
 
-test('it keeps the pool file and fails while another pool uses a vdev path equal to it', () => {
+test('it keeps the pool file and fails while another pool uses a vdev path equal to it', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -1180,28 +1060,15 @@ test('it keeps the pool file and fails while another pool uses a vdev path equal
   createStubZpool(ctx.stubs);
   writeFileSync(join(ctx.stubs, 'pools'), `tank ${work}/bench.img\n`);
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_TEST_UNIT: '0',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work, { IMP_ZFS_TEST_UNIT: '0' });
 
   expect(result.exitCode).toBe(1);
-
-  expect(result.stderr.toString()).toBe(
-    `zfs-host-test: a pool still uses ${work}/bench.img; it stays\n`,
-  );
-
+  expect(result.stderr).toBe(`zfs-host-test: a pool still uses ${work}/bench.img; it stays\n`);
   expect(readFileSync(join(ctx.stubs, 'pools'), 'utf8')).toBe(`tank ${work}/bench.img\n`);
   expect(existsSync(join(work, 'bench.img'))).toBeTrue();
 });
 
-test('it destroys its pool and removes the file when the work dir path holds spaces', () => {
+test('it destroys its pool and removes the file when the work dir path holds spaces', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -1212,23 +1079,14 @@ test('it destroys its pool and removes the file when the work dir path holds spa
   mkdirSync(work);
   createStubZpool(ctx.stubs);
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_TEST_UNIT: '0',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work, { IMP_ZFS_TEST_UNIT: '0' });
 
   expect(result.exitCode).toBe(0);
   expect(readFileSync(join(ctx.stubs, 'pools'), 'utf8')).toBe('');
   expect(existsSync(join(work, 'bench.img'))).toBeFalse();
 });
 
-test('it destroys its pool and removes the file when the work dir path holds a state word', () => {
+test('it destroys its pool and removes the file when the work dir path holds a state word', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -1239,23 +1097,14 @@ test('it destroys its pool and removes the file when the work dir path holds a s
   mkdirSync(work);
   createStubZpool(ctx.stubs);
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_TEST_UNIT: '0',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work, { IMP_ZFS_TEST_UNIT: '0' });
 
   expect(result.exitCode).toBe(0);
   expect(readFileSync(join(ctx.stubs, 'pools'), 'utf8')).toBe('');
   expect(existsSync(join(work, 'bench.img'))).toBeFalse();
 });
 
-test('it keeps the pool file and fails when zpool cannot say what uses it', () => {
+test('it keeps the pool file and fails when zpool cannot say what uses it', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -1266,20 +1115,11 @@ test('it keeps the pool file and fails when zpool cannot say what uses it', () =
   mkdirSync(work);
   createStubZpool(ctx.stubs, { queries: 'fail' });
 
-  const result = Bun.spawnSync(ctx.run, {
-    env: {
-      PATH: ctx.path,
-      IMP_ROOT: ctx.root,
-      IMP_ZFS_TEST_DIR: work,
-      IMP_ZFS_BENCH_GIB: '1',
-      IMP_ZFS_TEST_UNIT: '0',
-      IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
-    },
-  });
+  const result = await ctx.runHost(work, { IMP_ZFS_TEST_UNIT: '0' });
 
   expect(result.exitCode).toBe(1);
 
-  expect(result.stderr.toString()).toBe(
+  expect(result.stderr).toBe(
     `zfs-host-test: zpool cannot say which pools use ${work}/bench.img; it stays\n`,
   );
 

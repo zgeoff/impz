@@ -50,36 +50,34 @@ async function setupTest() {
   return { child, tempDir, served };
 }
 
-// each test outlives the 15 s startup wait for the child impd, which took over
-// the default 5 s to start on a loaded 2 GiB host
-test('it serves impd with the smoke imp to a client holding its token', async () => {
+test('it advertises a usable smoke imp, a healthy prefix and a closed port together', async () => {
   const ctx = await setupTest();
+
+  const closed = new URL(ctx.served.closedUrl);
+
+  expect(closed.hostname).toBe('127.0.0.1');
+
+  await expect(fetch(closed)).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+
+  const health = await fetch(new URL('health', ctx.served.prefixedUrl));
 
   const client = createImpClient({ url: ctx.served.url, token: ctx.served.token });
 
   const imps = await client.imps.list({});
+  const outside = await fetch(new URL('/rpc', ctx.served.prefixedUrl));
 
-  expect(imps.map((imp) => imp.name)).toStrictEqual(['smoke']);
+  expect({
+    names: imps.map((imp) => imp.name),
+    health: health.status,
+    outside: outside.status,
+  }).toStrictEqual({ names: ['smoke'], health: 200, outside: 404 });
 });
 
-test('it serves impd under the prefix', async () => {
-  const ctx = await setupTest();
-  const health = await fetch(new URL('health', ctx.served.prefixedUrl));
-
-  expect(health.status).toBe(200);
-});
-
-test('it serves nothing outside the prefix', async () => {
+test('it serves nothing outside the prefix on the first request', async () => {
   const ctx = await setupTest();
   const outside = await fetch(new URL('/rpc', ctx.served.prefixedUrl));
 
   expect(outside.status).toBe(404);
-});
-
-test('it names a url where nothing listens', async () => {
-  const ctx = await setupTest();
-
-  await expect(fetch(ctx.served.closedUrl)).rejects.toThrow();
 });
 
 test('it exits 0 on SIGTERM and leaves only its output in its temp dir', async () => {
