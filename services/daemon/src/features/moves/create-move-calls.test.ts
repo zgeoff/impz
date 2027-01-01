@@ -1,8 +1,10 @@
 import { expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
+import { waitForMove } from '@impz/client/internal';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { Procedure, call as callProcedure } from '@orpc/server';
-import { ignoreRejection, isRecord, toSettledResult } from '@zgeoff/std';
+import { isRecord, toSettledResult } from '@zgeoff/std';
+import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { listColdBoots } from '../../core/state/list-cold-boots';
 import { removeTokenRecord } from '../../services/access/storage/list-token-records';
@@ -68,17 +70,11 @@ async function setupTest(options: MoveHostsOptions = {}) {
     holdMove: async (call: '/move/accept' | '/move/done', by = client): Promise<string> => {
       held.call = call;
 
-      const sending = by.moves.send({ name: 'dev', to: 'target', stop: true });
-
-      ignoreRejection(sending, 'the move stays open until a test gives it up');
+      const sent = await by.moves.send({ name: 'dev', to: 'target', stop: true });
 
       await held.reached.promise;
 
-      const [move] = await client.moves.list();
-
-      invariant(move, 'the move is open until the source answers');
-
-      return move.ticket;
+      return sent.ticket;
     },
   };
 }
@@ -582,11 +578,79 @@ test('it answers a status with the phase of the move once its whole wait is over
   const ticket = await ctx.holdMove('/move/accept');
 
   const before = ctx.source.now();
+  const settled = { isDone: false };
 
-  const seen = await ctx.client.moves.status({ ticket, waitSeconds: 60 });
+  const waitForAnswer = async () => {
+    const answer = await ctx.client.moves.status({ ticket, waitSeconds: 60 });
 
-  expect({ seen, waitedMs: ctx.source.now() - before }).toMatchObject({
-    seen: { ticket, phase: 'offered', isOpen: true },
-    waitedMs: expect.toBeWithin(60_000, 70_000),
+    settled.isDone = true;
+
+    return answer;
+  };
+
+  const waiting = waitForAnswer();
+
+  await waitFor(() => {
+    ctx.source.advance(10_000);
+
+    expect(settled.isDone).toBeTrue();
+  });
+
+  const seen = await waiting;
+
+  expect(seen).toMatchObject({ ticket, phase: 'offered', isOpen: true });
+  expect(ctx.source.now() - before).toBeGreaterThanOrEqual(60_000);
+});
+
+test('it answers a send with its ticket before the target has the imp', async () => {
+  const opening = Promise.withResolvers<undefined>();
+
+  const ctx = await setupTest({
+    hook: async (request, forward) => {
+      if (new URL(request.url).pathname === '/move/open') {
+        await opening.promise;
+      }
+
+      return forward(request);
+    },
+  });
+
+  const sent = await ctx.client.moves.send({ name: 'dev', to: 'target', stop: true });
+  const shown = await ctx.client.moves.status({ ticket: sent.ticket });
+
+  opening.resolve(undefined);
+
+  const ended = await waitForMove(ctx.client, sent.ticket);
+  const arrived = await ctx.target.client.imps.get({ name: 'dev' });
+
+  expect({ shown, ended, arrived: arrived.id }).toMatchObject({
+    shown: { ticket: sent.ticket, isOpen: true, why: null },
+    ended: { ticket: sent.ticket, phase: 'removed', isOpen: false, why: null },
+    arrived: ctx.id,
+  });
+});
+
+test('it frees the imp, and says why in the ticket, when the target refuses it after the send has answered', async () => {
+  const space = { usedBytes: 1024, availableBytes: 2 ** 40 };
+
+  const ctx = await setupTest({
+    target: { boundaries: { readDiskSpace: () => Promise.resolve({ ...space }) } },
+    hook: (request, forward) => {
+      // the target fills up once it has said that it would take the imp
+      if (new URL(request.url).pathname === '/move/open') {
+        space.availableBytes = 0;
+      }
+
+      return forward(request);
+    },
+  });
+
+  const sent = await ctx.client.moves.send({ name: 'dev', to: 'target', stop: true });
+  const ended = await waitForMove(ctx.client, sent.ticket);
+  const left = await ctx.readSource();
+
+  expect({ ended, left }).toMatchObject({
+    ended: { phase: 'aborted', isOpen: false, why: { code: 'DISK_FULL' } },
+    left: { state: 'stopped', moves: [], kept: NOTHING_LEFT },
   });
 });

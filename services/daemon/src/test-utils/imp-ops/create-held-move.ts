@@ -1,6 +1,4 @@
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
-import { ignoreRejection } from '@zgeoff/std';
-import invariant from 'tiny-invariant';
 import { createMoveHosts, createUbuntuImage } from './create-move-hosts';
 
 // Two hosts with a move of the stopped imp `name` that stays open: the target has every file and
@@ -25,13 +23,9 @@ export async function createHeldMove(stack: Readonly<AsyncDisposableStack>, name
 
   await hosts.source.client.imps.stop({ name });
 
-  ignoreRejection(hosts.runMove(name), 'the move stays open until a test gives it up');
+  const sent = await hosts.source.client.moves.send({ name, to: 'target' });
 
   await asked.promise;
 
-  const [open] = await hosts.source.client.moves.list();
-
-  invariant(open, 'the move is open until the source answers');
-
-  return { ...hosts, ticket: open.ticket };
+  return { ...hosts, ticket: sent.ticket };
 }

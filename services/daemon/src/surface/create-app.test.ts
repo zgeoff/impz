@@ -2235,7 +2235,7 @@ test('it lets a silent call answer late for every hour limit', async () => {
 
   expect(
     expected.slice(0, 7).map(([name]) => PROCEDURE_LIMITS.get(name)?.deadlineMs),
-  ).toStrictEqual([24, 24, 24, 6, 24, 1, 6].map((hours) => hours * 3_600_000));
+  ).toStrictEqual([24, 24, 24, 6, 24, 1, 1].map((hours) => hours * 3_600_000));
 
   expect(result.slice(0, 7)).toSatisfyAll(
     (item: PromiseSettledResult<string>) =>

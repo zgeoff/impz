@@ -154,7 +154,7 @@ export async function createImpdTables(
       moves: options?.moves ?? {
         readSelf: requireGuestRuntime,
         testCidr: null,
-        clock: { now: db.log.now, sleep: requireGuestRuntime },
+        clock: { now: db.log.now, schedule: requireGuestRuntime, sleep: requireGuestRuntime },
       },
       uploadFolder: options?.uploadFolder,
       dataDir: options?.dataDir,

@@ -223,7 +223,7 @@ made.
 ## Done when
 
 A ticked line names the test that proves it. The others stay open. Each path starts in
-`services/daemon/src/`.
+`services/daemon/src/`, except those in `apps/`.
 
 - [x] The old policy is put back when the firewall refuses the new one:
       `it leaves the old policy in place, and flushes nothing, when nft refuses a change` in
@@ -263,7 +263,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A moving imp can leave a network and can't join one:
       `it takes a moving imp off a network, and refuses to put one on` in
       `services/network-policy/network-service.test.ts`
-- [ ] "it reports the networks that a move left behind"
+- [x] A move reports the networks that it left behind:
+      `it follows a move to its end, and names the leases and the networks that it left behind, in $form`
+      in `apps/cli/src/commands/move-command.test.ts`
 - [x] A restore makes the network that its imp was on, and makes none when it is refused:
       `it makes a restored imp's missing network, and leaves none when the restore is refused` in
       `features/backups/run-restore.test.ts`
