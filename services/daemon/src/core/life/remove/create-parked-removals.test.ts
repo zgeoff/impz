@@ -369,9 +369,11 @@ test('it ignores cancellation of a parked removal and resumes that same work on 
   await ctx.client.imps.remove({ name: imp.name });
 
   const done = await ctx.readRemovals();
+  const ended = await ctx.client.operations.get({ id: work.id });
 
   expect(done).toHaveLength(1);
   expect(done[0]).toMatchObject({ id: work.id, state: 'succeeded' });
+  expect(ended).toMatchObject({ id: work.id, state: 'succeeded', error: null });
 
   const released = await ctx.governor.readUsage();
 

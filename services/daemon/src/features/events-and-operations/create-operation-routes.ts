@@ -149,11 +149,10 @@ export function createOperationRoutes(deps: OperationRouteDeps): OperationRoutes
     }
 
     if (deps.lifeKinds.includes(operation.kind)) {
-      return toApiOperation(
-        toWorkedOperation(operation, deps.readWork(operation.id)),
-        parked,
-        kind,
-      );
+      // a later call can resume a parked removal, which then ends after the work that stored it
+      const work = operation.kind === REMOVE_KIND ? null : deps.readWork(operation.id);
+
+      return toApiOperation(toWorkedOperation(operation, work), parked, kind);
     }
 
     return toApiOperation(operation, parked, kind);

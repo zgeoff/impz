@@ -19,7 +19,7 @@ type SettledChanges = {
 } & {
   readonly update: SettledCall<'update', UpdateResult>;
 
-  // the answer as impd gave it, since a removal leaves no imp to return
+  // the answer that impd gives at the end, since a removal leaves no imp to return
   readonly remove: SettledCall<'remove', Changed<null>>;
 };
 
@@ -76,7 +76,7 @@ export function buildSettledClient(client: Client): SettledClient {
         await waitForEnd(removed);
       }
 
-      return removed;
+      return { ...removed, state: 'succeeded', result: null, error: null };
     },
   };
 
