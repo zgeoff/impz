@@ -494,6 +494,78 @@ test('it ends a move under way after both hosts turn their settings off', async 
   });
 });
 
+test('it still knows that it handed an imp over when it starts again a year later', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createStopped();
+
+  const sent = await ctx.runMove('dev');
+
+  await ctx.waitForEnd(sent.ticket);
+
+  const before = await ctx.source.client.moves.status({ ticket: sent.ticket });
+
+  ctx.source.advance(365 * 86_400_000);
+
+  await ctx.source.restartImpd();
+
+  const after = await ctx.source.client.moves.status({ ticket: sent.ticket });
+
+  expect({ phase: after.phase, after }).toStrictEqual({ phase: 'removed', after: before });
+});
+
+test('it names no hand-over of a year ago as the last move of an imp', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.createStopped();
+  const sent = await ctx.runMove('dev');
+
+  await ctx.waitForEnd(sent.ticket);
+
+  ctx.source.advance(365 * 86_400_000);
+
+  await expect(ctx.source.client.moves.status({ id: imp.id })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
+});
+
+test('it forgets a move that it gave up when it starts again a year later', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createStopped();
+
+  const asked = Promise.withResolvers<undefined>();
+
+  ctx.hooks.onSourceCall = (request, forward) => {
+    if (!request.url.endsWith('/move/open')) {
+      return forward(request);
+    }
+
+    asked.resolve(undefined);
+
+    return Promise.reject(new Error('the connection was refused'));
+  };
+
+  const ended = expect(ctx.runMove('dev')).rejects.toThrow('the target did not take dev in time');
+
+  await asked.promise;
+
+  const [move] = await ctx.source.client.moves.list();
+
+  invariant(move, 'the move is under way');
+
+  ctx.source.advance(31 * 60_000);
+
+  await ended;
+
+  ctx.source.advance(365 * 86_400_000);
+
+  await ctx.source.restartImpd();
+
+  await expect(ctx.source.client.moves.status({ ticket: move.ticket })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
+});
+
 test('it answers the call open twice with the same answer, and brings one imp', async () => {
   const ctx = await setupTest();
 

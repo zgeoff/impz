@@ -118,7 +118,7 @@ export function assembleMoves(core: MovesCore) {
       isPeerAddress,
       ...createMoveCallers(core),
       trust,
-      queries: createTicketQueries({ tables }),
+      queries: createTicketQueries({ tables, nowMs: () => assembly.clock.now() }),
       readTickets: () => opened.read().tickets,
       answerPeer: (request, address) => opened.read().respond(request, address),
       stopping: core.stopping,

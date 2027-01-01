@@ -4,6 +4,9 @@ import type { Json } from '../../../core/tables/types';
 
 // also the answer about a ticket of another host, which the caller learns nothing of
 export const NO_TICKET = buildRefused('NO_TICKET', 'this host has no such ticket');
+
+// how long a host still tells of a move that ended
+export const TOLD_MS = 30 * 86_400_000;
 const JsonSchema: z.ZodType<Json> = z.json();
 
 export const ErrorSchema = z.object({ code: z.string(), message: z.string() });
