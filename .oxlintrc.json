@@ -247,9 +247,11 @@
           "daemon-driver-types": ["services/daemon/src/core/tables/types.ts"],
           "daemon-network-driver": ["services/daemon/src/drivers/network/**"],
           "daemon-network-contract": ["services/daemon/src/core/drivers/network/**"],
-          // the slot, the addresses and the links that an imp leases, as its row and its memory keep them
-          "daemon-slot-lease": [
-            "services/daemon/src/core/drivers/network/{attachment-schema,guest-link-schema,slot-lease}.ts"
+          // the slot, the addresses and the links that an imp leases
+          "daemon-slot-lease": ["services/daemon/src/core/drivers/network/slot-lease.ts"],
+          // the link inside the guest, as a stored boot and the saved memory keep it
+          "daemon-guest-link-schema": [
+            "services/daemon/src/core/drivers/network/guest-link-schema.ts"
           ],
           "daemon-enforcement-driver": ["services/daemon/src/drivers/enforcement/**"],
           "daemon-enforcement-contract": [
@@ -426,10 +428,7 @@
           ],
           "daemon-core-hooks": ["services/daemon/src/core/life/hooks/**"],
           "daemon-core-leases": ["services/daemon/src/core/life/leases/**"],
-          "daemon-lease-reads": [
-            "services/daemon/src/core/life/leases/{read-guest-link,read-slot-lease}.ts"
-          ],
-          "daemon-guest-link-write": ["services/daemon/src/core/life/leases/write-guest-link.ts"],
+          "daemon-guest-link-read": ["services/daemon/src/core/life/leases/read-guest-link.ts"],
           // the VM of a boot, a wake or a sleep, with its memory, its limits and its end
           "daemon-core-vms": ["services/daemon/src/core/life/vms/**"],
           "daemon-core-load": ["services/daemon/src/core/life/load/**"],
@@ -1099,7 +1098,7 @@
             "from": ["daemon-core-data"],
             "ignore": ["**/*.test.ts"],
             "allow": [
-              "daemon-slot-lease",
+              "daemon-guest-link-schema",
               "daemon-core-data",
               "daemon-platform",
               "daemon-held-record",
@@ -1370,6 +1369,7 @@
             "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-slot-lease",
+              "daemon-guest-link-schema",
               "daemon-core-boot",
               "daemon-core-hooks",
               "daemon-core-leases",
@@ -1404,7 +1404,7 @@
             "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-slot-lease",
-              "daemon-lease-reads",
+              "daemon-guest-link-read",
               "daemon-core-boot",
               "daemon-core-saved-memory",
               "daemon-core-load",
