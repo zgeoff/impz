@@ -569,7 +569,7 @@ function sendOldActivity(
         attached: session.attached ?? false,
         cols: session.cols ?? 0,
         rows: session.rows ?? 0,
-        started_unix_ms: Number(session.startedUnixMs ?? 0),
+        started_unix_ms: session.startedUnixMs ?? 0,
         ...(session.exit !== undefined && {
           exit: { code: session.exit.code ?? 0, signal: session.exit.signal ?? 0 },
         }),
