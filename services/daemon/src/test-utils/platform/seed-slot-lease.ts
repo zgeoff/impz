@@ -1,5 +1,5 @@
-import { writeLeaseState } from '../../platform/db/write-lease-state';
-import { writeSlotLease } from '../../platform/db/write-slot-lease';
+import { writeLeaseState } from '../../core/life/leases/write-lease-state';
+import { writeSlotLease } from '../../core/life/leases/write-slot-lease';
 import { buildMockSlotLease } from '../host-net/build-mock-slot-lease';
 import type { SeedDeps } from './types';
 

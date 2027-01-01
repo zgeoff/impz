@@ -1,4 +1,4 @@
-import type { GuestLink } from '../../platform/db/slot-lease';
+import type { GuestLink } from '../../core/drivers/network/slot-lease';
 import { buildNetnsRuleset, stripPrefix } from './build-netns-ruleset';
 import type { GatewayPorts } from './build-netns-ruleset';
 import {

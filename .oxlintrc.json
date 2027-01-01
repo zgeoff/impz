@@ -247,6 +247,10 @@
           "daemon-driver-types": ["services/daemon/src/core/tables/types.ts"],
           "daemon-network-driver": ["services/daemon/src/drivers/network/**"],
           "daemon-network-contract": ["services/daemon/src/core/drivers/network/**"],
+          // the slot, the addresses and the links that an imp leases, as its row and its memory keep them
+          "daemon-slot-lease": [
+            "services/daemon/src/core/drivers/network/{attachment-schema,guest-link-schema,slot-lease}.ts"
+          ],
           "daemon-enforcement-driver": ["services/daemon/src/drivers/enforcement/**"],
           "daemon-enforcement-contract": [
             "services/daemon/src/services/network-policy/egress-enforcement.ts"
@@ -256,8 +260,7 @@
           ],
           "daemon-network-devices": [
             "services/daemon/src/host-net/net/**",
-            "services/daemon/src/host-net/leases/{attachment-driver,types,pick-cold-boot-link}.ts",
-            "services/daemon/src/platform/{attachment-schema,guest-link-schema}.ts"
+            "services/daemon/src/host-net/leases/{attachment-driver,types,pick-cold-boot-link}.ts"
           ],
           "daemon-vm-driver": ["services/daemon/src/drivers/vm/**"],
           "daemon-vm-contract": ["services/daemon/src/core/drivers/vm/**"],
@@ -423,6 +426,10 @@
           ],
           "daemon-core-hooks": ["services/daemon/src/core/life/hooks/**"],
           "daemon-core-leases": ["services/daemon/src/core/life/leases/**"],
+          "daemon-lease-reads": [
+            "services/daemon/src/core/life/leases/{read-guest-link,read-slot-lease}.ts"
+          ],
+          "daemon-guest-link-write": ["services/daemon/src/core/life/leases/write-guest-link.ts"],
           // the VM of a boot, a wake or a sleep, with its memory, its limits and its end
           "daemon-core-vms": ["services/daemon/src/core/life/vms/**"],
           "daemon-core-load": ["services/daemon/src/core/life/load/**"],
@@ -1076,6 +1083,7 @@
             "from": ["daemon-core-capture"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-slot-lease",
               "daemon-core-capture",
               "daemon-capture-dependencies",
               "daemon-core-data",
@@ -1091,6 +1099,7 @@
             "from": ["daemon-core-data"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-slot-lease",
               "daemon-core-data",
               "daemon-platform",
               "daemon-held-record",
@@ -1284,6 +1293,7 @@
             "from": ["daemon-core-hooks"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-slot-lease",
               "daemon-core-hooks",
               "daemon-stop-input",
               "daemon-platform",
@@ -1308,7 +1318,12 @@
             "name": "daemon-layer-core-vms",
             "from": ["daemon-core-vms"],
             "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-core-vms", "daemon-platform", "daemon-vm-contract"],
+            "allow": [
+              "daemon-slot-lease",
+              "daemon-core-vms",
+              "daemon-platform",
+              "daemon-vm-contract"
+            ],
             "reason": "Ask for the memory of a VM, size its limits and write its end from here. The VM calls are passed in."
           },
           {
@@ -1316,6 +1331,7 @@
             "from": ["daemon-core-load"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-slot-lease",
               "daemon-core-leases",
               "daemon-core-load",
               "daemon-core-vms",
@@ -1331,6 +1347,7 @@
             "from": ["daemon-core-sleep"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-slot-lease",
               "daemon-core-boot",
               "daemon-core-saved-memory",
               "daemon-core-sleep",
@@ -1352,6 +1369,7 @@
             "from": ["daemon-core-start"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-slot-lease",
               "daemon-core-boot",
               "daemon-core-hooks",
               "daemon-core-leases",
@@ -1385,6 +1403,8 @@
             "from": ["daemon-core-wake"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-slot-lease",
+              "daemon-lease-reads",
               "daemon-core-boot",
               "daemon-core-saved-memory",
               "daemon-core-load",
@@ -1448,6 +1468,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-slot-lease",
               "daemon-imp-change",
               "daemon-operation-starter-format",
               "daemon-imps-dependencies",
@@ -2636,8 +2657,7 @@
         // core/events
         "services/daemon/src/platform/db/{append-imp-change,append-imp-event,create-imp-event-log,event-bus,imp-log-entry,is-host-label-change,is-imp-set-change,read-imp-events-after,tail-imp-events}.ts",
         // the network slots of core/life
-        "services/daemon/src/platform/{attachment-schema,guest-link-schema}.ts",
-        "services/daemon/src/platform/db/{allocate-slot,list-slot-leases,list-taken-slots,read-guest-link,read-slot-lease,slot-lease,to-slot-lease,write-guest-link,write-lease-attachment,write-lease-state,write-slot-lease}.ts",
+        "services/daemon/src/platform/db/{allocate-slot,list-taken-slots}.ts",
         // the rows of an imp, in the core
         "services/daemon/src/platform/db/{build-address-refusal-error,find-address-refusal,imp-clash-error,imps-schema,list-cold-boots,list-imps,read-address-refusal,read-imp-by-ref,read-imp-by-target,read-open-captures,read-open-removals,require-free-host-label,to-imp-attributes,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,to-move-claim,types,update-imp-settings}.ts",
         "services/daemon/src/platform/errors/{address-taken-error,build-not-found-error}.ts",

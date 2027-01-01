@@ -1,6 +1,6 @@
 import { GuestArchSchema } from '@impz/api';
 import * as z from 'zod';
-import { GuestLinkSchema } from '../../../platform/guest-link-schema';
+import { GuestLinkSchema } from '../../drivers/network/guest-link-schema';
 
 // the kind of the durable operation that boots a VM
 export const BOOT_KIND = 'vm.boot';

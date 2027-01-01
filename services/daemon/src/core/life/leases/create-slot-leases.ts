@@ -9,20 +9,20 @@ import type { GuestNetwork } from '../../../host-net/leases/types';
 import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
 import type { TapDevices } from '../../../host-net/net/tap-devices';
 import { readImpById } from '../../../platform/db/list-imps';
-import { listSlotLeases } from '../../../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import { readSlotLease } from '../../../platform/db/read-slot-lease';
-import type { SlotLease } from '../../../platform/db/slot-lease';
-import { writeLeaseAttachment } from '../../../platform/db/write-lease-attachment';
-import { writeLeaseState } from '../../../platform/db/write-lease-state';
-import { writeSlotLease } from '../../../platform/db/write-slot-lease';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
+import type { SlotLease } from '../../drivers/network/slot-lease';
 import type { ImpID, SavedLease } from '../../drivers/network/types';
 import type { StartHookCalls } from '../hooks/types';
+import { listSlotLeases } from './list-slot-leases';
 import { pickSetupAction } from './pick-setup-action';
+import { readSlotLease } from './read-slot-lease';
 import { removeSlotLease } from './remove-slot-lease';
+import { writeLeaseAttachment } from './write-lease-attachment';
+import { writeLeaseState } from './write-lease-state';
 import { writeMissingLeases } from './write-missing-leases';
+import { writeSlotLease } from './write-slot-lease';
 
 export interface SlotLeasesDeps extends Pick<StartHookCalls, 'runAfterSlotFreed'> {
   readonly db: ImpDatabase;

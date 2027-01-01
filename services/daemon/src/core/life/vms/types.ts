@@ -1,4 +1,4 @@
-import type { SlotLease } from '../../../platform/db/slot-lease';
+import type { SlotLease } from '../../drivers/network/slot-lease';
 import type {
   HugePages,
   SnapshotPaths,

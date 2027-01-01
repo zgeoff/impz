@@ -1,6 +1,6 @@
-import { GuestLinkSchema } from '../guest-link-schema';
-import type { ImpQueries } from './open-database';
-import type { GuestLink } from './slot-lease';
+import type { ImpQueries } from '../../../platform/db/open-database';
+import { GuestLinkSchema } from '../../drivers/network/guest-link-schema';
+import type { GuestLink } from '../../drivers/network/slot-lease';
 
 // The inside link that the imp's memory holds; null for an imp from before leases.
 export async function readGuestLink(db: ImpQueries, impId: string): Promise<GuestLink | null> {

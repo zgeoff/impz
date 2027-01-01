@@ -1,7 +1,7 @@
 import type { Duplex } from 'node:stream';
-import type { GuestLink, SlotLease } from '../../platform/db/slot-lease';
+import type { GuestLink, SlotLease } from '../../core/drivers/network/slot-lease';
 
-export type { GuestLink, NetAttachment, SlotLease } from '../../platform/db/slot-lease';
+export type { GuestLink, NetAttachment, SlotLease } from '../../core/drivers/network/slot-lease';
 
 export interface SlotClaim {
   readonly slot: number;

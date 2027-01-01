@@ -2,10 +2,10 @@ import { readOperation } from '@impz/durable';
 import type { OperationRunner } from '@impz/durable';
 import type { VmDriver } from '../core/drivers/vm/types';
 import type { SlotLeases } from '../core/life/leases/create-slot-leases';
+import { readSlotLease } from '../core/life/leases/read-slot-lease';
 import { createMemoryLoads } from '../core/life/load/create-memory-loads';
 import type { LoadCalls, MemoryLoads } from '../core/life/load/types';
 import type { LaunchCalls } from '../core/life/vms/types';
-import { readSlotLease } from '../platform/db/read-slot-lease';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import type { ImpdDeps } from './impd-deps';
 

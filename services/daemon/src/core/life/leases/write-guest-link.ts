@@ -1,5 +1,5 @@
-import type { ImpQueries } from './open-database';
-import type { GuestLink } from './slot-lease';
+import type { ImpQueries } from '../../../platform/db/open-database';
+import type { GuestLink } from '../../drivers/network/slot-lease';
 
 // Stores the inside link that the imp's memory holds.
 export async function writeGuestLink(

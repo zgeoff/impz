@@ -8,7 +8,6 @@ import { createStubUffdHandler } from '@impz/testing/stand-in/vm/create-stub-uff
 import { systemClock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createVmSteps } from '../../../drivers/vm/create-vm-steps';
-import type { NetAttachment, SlotLease } from '../../../platform/db/slot-lease';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
 import { buildMockSlotLease } from '../../../test-utils/host-net/build-mock-slot-lease';
@@ -31,6 +30,7 @@ import { createGroupFinder } from '../../../vm/runtime/create-group-finder';
 import { createVmCgroupSetup } from '../../../vm/runtime/create-vm-cgroup-setup';
 import { createVMRecords } from '../../../vm/runtime/create-vm-records';
 import { createVmWakes } from '../../../vm/runtime/create-vm-wakes';
+import type { NetAttachment, SlotLease } from '../../drivers/network/slot-lease';
 import type { VmPhase } from '../../drivers/vm/types';
 import { LeaseLostError } from '../leases/lease-lost-error';
 import { createWakeVMs } from '../vms/create-wake-vms';

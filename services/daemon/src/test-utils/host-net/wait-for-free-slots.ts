@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
-import { listSlotLeases } from '../../platform/db/list-slot-leases';
+import { listSlotLeases } from '../../core/life/leases/list-slot-leases';
 import type { ImpDatabase } from '../../platform/db/open-database';
 
 // The removal of an imp answers before its slot is free. This waits until no imp holds a slot.

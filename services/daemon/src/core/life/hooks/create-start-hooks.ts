@@ -1,6 +1,6 @@
-import type { SlotLease } from '../../../platform/db/slot-lease';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { StartTimer } from '../../../platform/process/start-timer';
+import type { SlotLease } from '../../drivers/network/slot-lease';
 import { buildRefused } from '../../tables/refused';
 import { askHook } from './ask-hook';
 import { StartRefusalError } from './start-refusal-error';

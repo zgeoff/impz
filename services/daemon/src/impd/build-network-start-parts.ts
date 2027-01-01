@@ -1,10 +1,10 @@
+import type { SlotLease } from '../core/drivers/network/slot-lease';
 import type { AgentDial } from '../core/drivers/vm/types';
 import type { StartPart, StartedGuest } from '../core/life/hooks/types';
 import type { Refused } from '../core/tables/refused';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
-import type { SlotLease } from '../platform/db/slot-lease';
 
 interface NetworkStartDeps {
   readonly db: ImpDatabase;

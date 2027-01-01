@@ -610,7 +610,7 @@ test.each([
   },
   {
     file: 'drivers/network/probe.ts',
-    target: 'platform/db/read-slot-lease',
+    target: 'platform/db/list-imps',
     rule: 'daemon-network-driver',
   },
   { file: 'drivers/network/probe.ts', target: 'core/state/types', rule: 'daemon-network-driver' },
@@ -631,7 +631,7 @@ test.each([
   },
   {
     file: 'drivers/host/probe.ts',
-    target: 'platform/db/read-slot-lease',
+    target: 'platform/db/list-imps',
     rule: 'daemon-host-driver',
   },
   { file: 'drivers/host/probe.ts', target: 'core/state/types', rule: 'daemon-host-driver' },
@@ -652,7 +652,7 @@ test.each([
   },
   {
     file: 'drivers/disk/probe.ts',
-    target: 'platform/db/read-slot-lease',
+    target: 'platform/db/list-imps',
     rule: 'daemon-disk-driver',
   },
   { file: 'drivers/disk/probe.ts', target: 'core/state/types', rule: 'daemon-disk-driver' },
@@ -661,7 +661,7 @@ test.each([
     target: 'features/moves/move-header',
     rule: 'daemon-disk-driver',
   },
-  { file: 'drivers/vm/probe.ts', target: 'platform/db/read-slot-lease', rule: 'daemon-vm-driver' },
+  { file: 'drivers/vm/probe.ts', target: 'platform/db/list-imps', rule: 'daemon-vm-driver' },
   { file: 'drivers/vm/probe.ts', target: 'core/state/types', rule: 'daemon-vm-driver' },
   { file: 'drivers/vm/probe.ts', target: 'features/moves/move-header', rule: 'daemon-vm-driver' },
   {
@@ -681,7 +681,7 @@ test.each([
   },
   {
     file: 'vm/runtime/probe.ts',
-    target: 'platform/db/read-slot-lease',
+    target: 'platform/db/list-imps',
     rule: 'daemon-vm-no-database',
   },
   { file: 'vm/runtime/probe.ts', target: 'core/state/write-imp-fact', rule: 'daemon-layer-vm' },

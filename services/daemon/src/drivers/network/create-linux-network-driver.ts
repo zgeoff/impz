@@ -1,3 +1,5 @@
+import { AttachmentSchema } from '../../core/drivers/network/attachment-schema';
+import { GuestLinkSchema } from '../../core/drivers/network/guest-link-schema';
 import type { DeviceLease, NetworkDriver } from '../../core/drivers/network/types';
 import type { AttachmentDriver } from '../../host-net/leases/attachment-driver';
 import { pickColdBootLink } from '../../host-net/leases/pick-cold-boot-link';
@@ -7,8 +9,6 @@ import { GUEST_TAP, buildNetnsName } from '../../host-net/net/constants';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import type { NetnsDevices } from '../../host-net/net/netns-devices';
 import type { TapDevices } from '../../host-net/net/tap-devices';
-import { AttachmentSchema } from '../../platform/attachment-schema';
-import { GuestLinkSchema } from '../../platform/guest-link-schema';
 
 export interface LinuxNetworkDeps {
   readonly taps: TapDevices;

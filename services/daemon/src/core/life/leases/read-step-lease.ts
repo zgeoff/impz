@@ -1,5 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
-import type { SlotLease } from '../../../platform/db/slot-lease';
+import type { SlotLease } from '../../drivers/network/slot-lease';
 import { LeaseLostError } from './lease-lost-error';
 import { pickStepLease } from './pick-step-lease';
 

@@ -2,11 +2,11 @@ import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { sql } from 'kysely';
+import { listSlotLeases } from '../../../core/life/leases/list-slot-leases';
+import { writeSlotLease } from '../../../core/life/leases/write-slot-lease';
 import { openHostDatabase } from '../../../impd/open-host-database';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
-import { listSlotLeases } from '../list-slot-leases';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
-import { writeSlotLease } from '../write-slot-lease';
 
 async function setupTest() {
   const old = createUnmigratedDatabase();
