@@ -561,7 +561,7 @@ test('#imps.remove records the destroy of a project imp and a later call on it b
 
   const caller = ctx.buildCaller(principal);
 
-  await caller.imps.remove({ name: 'orchard/plot-7' });
+  await caller.imps.remove({ name: 'orchard/plot-7', waitSeconds: 25 });
 
   const again = caller.imps.remove({ name: 'orchard/plot-7' });
 

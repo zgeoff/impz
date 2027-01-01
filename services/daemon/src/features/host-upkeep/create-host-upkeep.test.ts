@@ -169,7 +169,7 @@ test('it warns of parked work, and the warning goes when the imp is removed', as
 
   invariant(found.impId !== null);
 
-  await ctx.client.imps.remove({ name: found.impId });
+  await ctx.client.imps.remove({ name: found.impId, waitSeconds: 25 });
 
   const cleared = await ctx.client.system.info();
 

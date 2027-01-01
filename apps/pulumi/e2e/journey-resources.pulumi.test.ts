@@ -144,7 +144,7 @@ test.skipIf(isPulumiMissing)('it shows a grant whose imp is gone on refresh', as
 
   const worker = await ctx.impd.client.imps.get({ name: 'worker' });
 
-  await ctx.impd.client.imps.remove({ name: 'worker', id: worker.id });
+  await ctx.impd.client.imps.remove({ name: 'worker', id: worker.id, waitSeconds: 25 });
 
   const refresh = await ctx.project.run(['refresh', '--yes', '--skip-preview']);
   const exported = await ctx.project.run(['stack', 'export']);

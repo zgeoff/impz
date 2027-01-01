@@ -600,7 +600,7 @@ test('#logsCommand follows a log across a sleep without a wake, and prints each 
     expect(output.stdout).toBe('before\nafter\n');
   });
 
-  await ctx.client.imps.remove({ name: 'box' });
+  await ctx.client.imps.remove({ name: 'box', waitSeconds: 25 });
 
   const result = await awaitWhileAdvancing(following, () => {
     ctx.advance(500);

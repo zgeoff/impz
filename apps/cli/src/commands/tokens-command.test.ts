@@ -666,7 +666,7 @@ test('it lets a limited exec token run in its imp and touch no other, and nothin
     );
   });
 
-  await ctx.client.imps.remove({ name: 'other' });
+  await ctx.client.imps.remove({ name: 'other', waitSeconds: 25 });
 
   await expect(ctx.client.imps.get({ name: 'other' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
