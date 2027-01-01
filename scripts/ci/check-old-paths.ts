@@ -30,8 +30,16 @@ function isUnder(file: string, path: string): boolean {
   return path.endsWith('/') ? file.startsWith(ROOT + path) : file === ROOT + path;
 }
 
-function collectPolicyFailures(previous: Policy, current: Policy, files: string[]): string[] {
+function collectPolicyFailures(
+  previous: Policy,
+  current: Policy,
+  before: Set<string>,
+  files: string[],
+): string[] {
   const failures: string[] = [];
+
+  const isEmptied = (path: string): boolean =>
+    [...before].some((file) => isUnder(file, path)) && !files.some((file) => isUnder(file, path));
 
   if (current.completedStep < previous.completedStep) {
     failures.push('Do not lower the last completed step.');
@@ -50,8 +58,10 @@ function collectPolicyFailures(previous: Policy, current: Policy, files: string[
   }
 
   for (const path of current.retiredPaths) {
-    if (!previous.retiredPaths.includes(path) && !Object.hasOwn(previous.oldPaths, path)) {
-      failures.push(`Do not add the retired path ${path}.`);
+    const isKnown = previous.retiredPaths.includes(path) || Object.hasOwn(previous.oldPaths, path);
+
+    if (!isKnown && !isEmptied(path)) {
+      failures.push(`Retire ${path} in the change that deletes its last file.`);
     }
   }
 
@@ -235,7 +245,7 @@ async function main(): Promise<void> {
   }
 
   const daemon = [...files].filter((file) => file.startsWith(ROOT));
-  const failures = collectPolicyFailures(previous, current, daemon);
+  const failures = collectPolicyFailures(previous, current, before, daemon);
   const paths = [...Object.keys(previous.oldPaths), ...previous.retiredPaths];
   const oldExports = collectExports(manifest, before);
   const currentExports = collectExports(readFileSync(MANIFEST, 'utf8'), files);

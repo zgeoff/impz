@@ -191,6 +191,52 @@ test('it accepts the removal of the last old file and its row together', async (
   expect(result).toStrictEqual({ exitCode: 0, stderr: '' });
 });
 
+test('it retires a folder that was never on the list with its last file', async () => {
+  const ctx = await setupTest();
+
+  writeFileSync(join(ctx.daemon, 'core/read.ts'), 'export const read = 1;');
+
+  await ctx.commitChanges();
+
+  rmSync(join(ctx.daemon, 'core/read.ts'));
+
+  ctx.writePolicy({ 'imps/': 17 }, 1, ['core/']);
+
+  const result = await ctx.runCheck();
+
+  expect(result).toStrictEqual({ exitCode: 0, stderr: '' });
+});
+
+test('it refuses to retire a folder that still holds a file', async () => {
+  const ctx = await setupTest();
+
+  writeFileSync(join(ctx.daemon, 'core/read.ts'), 'export const read = 1;');
+
+  await ctx.commitChanges();
+
+  ctx.writePolicy({ 'imps/': 17 }, 1, ['core/']);
+
+  const result = await ctx.runCheck();
+
+  expect(result).toStrictEqual({
+    exitCode: 1,
+    stderr: 'Retire core/ in the change that deletes its last file.\n',
+  });
+});
+
+test('it refuses to retire a folder that never held a file', async () => {
+  const ctx = await setupTest();
+
+  ctx.writePolicy({ 'imps/': 17 }, 1, ['cor/']);
+
+  const result = await ctx.runCheck();
+
+  expect(result).toStrictEqual({
+    exitCode: 1,
+    stderr: 'Retire cor/ in the change that deletes its last file.\n',
+  });
+});
+
 test.each([
   "export * from './imps/state';",
   "import './imps/state'; export type { State } from './imps/state';",
