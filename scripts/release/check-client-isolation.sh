@@ -51,7 +51,7 @@ expect_refusal() {
     exit 1
   fi
 
-  if ! grep -Eq "$error" <<< "$output" || grep 'error TS' <<< "$output" | grep -Evq "$error"; then
+  if ! grep -Eq "$error" <<< "$output" || grep 'error TS' <<< "$output" | grep -Ev "$error" > /dev/null; then
     echo "check-client-isolation: the package check failed, but not on the import of impd alone:" >&2
     echo "$output" >&2
     exit 1
