@@ -305,7 +305,7 @@ test('it keeps the user attributes that the last entry of a name holds and no ea
 
   const attributes = await ctx.debugfs('ea_list /note');
 
-  expect(attributes).not.toContain('user.old');
+  expect(attributes).toBe('');
 });
 
 test.each([

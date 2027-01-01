@@ -18,13 +18,17 @@ test('it pulls the ref for the platform, tags it and gives its registry digest',
     log: buildImpdLog('image'),
   });
 
-  expect(digest).toBe(`busybox@sha256:${'b'.repeat(64)}`);
-
-  expect(builder.guest.runs.map((run) => run.argv.join(' '))).toStrictEqual([
-    'docker pull --quiet --platform linux/amd64 busybox:1.37',
-    `docker image inspect --format ${PIN_INSPECT_FORMAT} busybox:1.37`,
-    'docker tag busybox:1.37 imp-build:latest',
-  ]);
+  expect({
+    digest,
+    runs: builder.guest.runs.map((run) => run.argv.join(' ')),
+  }).toStrictEqual({
+    digest: `busybox@sha256:${'b'.repeat(64)}`,
+    runs: [
+      'docker pull --quiet --platform linux/amd64 busybox:1.37',
+      `docker image inspect --format ${PIN_INSPECT_FORMAT} busybox:1.37`,
+      'docker tag busybox:1.37 imp-build:latest',
+    ],
+  });
 });
 
 test('it refuses a ref whose pull in the builder fails as BAD_REQUEST', async () => {
