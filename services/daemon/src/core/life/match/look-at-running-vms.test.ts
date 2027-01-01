@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
-import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
+import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
 import { createVMSightings } from './create-vm-sightings';
 import { lookAtNewVM, lookAtRunningVMs } from './look-at-running-vms';
 

@@ -4,7 +4,7 @@ import type { GuestNetBytes } from '../../host-net/net/read-guest-net-bytes';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { UsageStart, UsageStarts } from '../../vm/host/create-usage-starts';
 import type { HostResources, VmMemory } from '../../vm/host/host-resources';
-import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
+import { buildFirecrackerHandle } from '../drivers/vm/vm-handle';
 
 interface CountedImp {
   readonly id: string;
