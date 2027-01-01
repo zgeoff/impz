@@ -1135,7 +1135,7 @@ test.each([
                 if (
                   inspect !== undefined &&
                   args.node.kind === 'SelectQueryNode' &&
-                  JSON.stringify(args.node).includes('"checkpoints:"')
+                  JSON.stringify(args.node).includes('"checkpoints:%"')
                 ) {
                   lookups.set(args.queryId, inspect);
                 }
