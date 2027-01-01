@@ -55,7 +55,8 @@ interface ForkCall {
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
 
-  onTestFinished(() => stack.disposeAsync());
+  // Bun keeps the callbacks until the file ends. Closures here keep each daemon alive too.
+  onTestFinished(stack.disposeAsync.bind(stack));
 
   const steps: string[] = [];
   const cloneDisk = options.cloneDisk ?? copyFile;
@@ -66,9 +67,8 @@ async function setupTest(options: TestImpdOptions = {}) {
     released: Promise.withResolvers<void>(),
   };
 
-  onTestFinished(() => {
-    gate.released.resolve();
-  });
+  // Bun treats a callback with one argument as a request for a done callback.
+  onTestFinished(gate.released.resolve.bind(undefined, undefined));
 
   const ctx = await startTestImpd(stack, {
     ...options,
