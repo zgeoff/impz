@@ -24,7 +24,6 @@ function readImageFacts(db: Database): string[] {
     null;
 
   // The release keeps a name and an alias as tags on the files, and an alias names the image's name.
-  // The candidate keeps a name as the label of a hold.
   const query = hasRows
     ? `SELECT 'name ' || name || ' of ' || files_id FROM image_names
        JOIN file_holds ON holder = 'images' AND label = name

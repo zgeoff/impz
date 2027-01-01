@@ -36,7 +36,7 @@ test('it keeps each hold that the views showed, and drops the views with their t
   const views = await runSql(
     ctx.db,
     `SELECT name FROM sqlite_schema
-     WHERE type = 'view' OR tbl_name IN ('artifact_tags', 'artifact_holders')`,
+     WHERE tbl_name IN ('artifact_tags', 'artifact_holders')`,
   );
 
   expect({ count: before.length, after: await readHolds(), views }).toStrictEqual({

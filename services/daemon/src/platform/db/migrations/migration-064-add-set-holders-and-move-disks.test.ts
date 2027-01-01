@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { sql } from 'kysely';
 import { isArtifactHolder } from '../../../core/files/artifacts/is-artifact-holder';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
-import { runMigrationsTo } from '../run-migrations';
+import { runMigrations, runMigrationsTo } from '../run-migrations';
 
 async function setupTest() {
   const db = createUnmigratedDatabase();
@@ -48,34 +48,31 @@ test('it keeps every artifact, tag and holder of a database that has the older t
     VALUES ('img-parent', 'artifact:img-child'), ('img-child', 'pin:keep')
   `.execute(old);
 
-  await runMigrationsTo(old, '064_add_set_holders_and_move_disks');
+  await runMigrations(old);
 
   const artifacts = await sql`
     SELECT id, parent_id, seal_failures, seal_deferred FROM artifacts ORDER BY id
   `.execute(old);
 
-  const tags = await sql`SELECT scope, name, artifact_id FROM artifact_tags`.execute(old);
-
-  const holders = await sql`
-    SELECT artifact_id, holder FROM artifact_holders ORDER BY artifact_id
+  const holds = await sql`
+    SELECT artifact_id, holder, label FROM file_holds ORDER BY artifact_id, label
   `.execute(old);
 
   const violations = await sql`PRAGMA foreign_key_check`.execute(old);
 
   expect({
     artifacts: artifacts.rows,
-    tags: tags.rows,
-    holders: holders.rows,
+    holds: holds.rows,
     violations: violations.rows,
   }).toStrictEqual({
     artifacts: [
       { id: 'img-child', parent_id: 'img-parent', seal_failures: 2, seal_deferred: 1 },
       { id: 'img-parent', parent_id: null, seal_failures: 0, seal_deferred: 0 },
     ],
-    tags: [{ scope: 'images', name: 'base', artifact_id: 'img-child' }],
-    holders: [
-      { artifact_id: 'img-child', holder: 'pin:keep' },
-      { artifact_id: 'img-parent', holder: 'artifact:img-child' },
+    holds: [
+      { artifact_id: 'img-child', holder: 'pin:keep', label: null },
+      { artifact_id: 'img-child', holder: 'images', label: 'base' },
+      { artifact_id: 'img-parent', holder: 'artifact:img-child', label: null },
     ],
     violations: [],
   });
@@ -96,10 +93,10 @@ test('it keeps two holders that differ only in a printable character as two rows
     VALUES ('img-1', 'pin:keep_this'), ('img-1', 'pin:keep-this')
   `.execute(old);
 
-  await runMigrationsTo(old, '064_add_set_holders_and_move_disks');
+  await runMigrations(old);
 
   const holders = await sql`
-    SELECT artifact_id, holder FROM artifact_holders ORDER BY holder
+    SELECT artifact_id, holder FROM file_holds ORDER BY holder
   `.execute(old);
 
   expect(holders.rows).toStrictEqual([
@@ -128,7 +125,7 @@ test.each([
       INSERT INTO artifact_holders (artifact_id, holder) VALUES ('img-1', ${row.holder})
     `.execute(old);
 
-    const migrating = runMigrationsTo(old, '064_add_set_holders_and_move_disks');
+    const migrating = runMigrations(old);
 
     await expect(migrating).rejects.toThrow(`artifact img-1 has the holder ${row.shown}`);
 
