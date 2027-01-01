@@ -244,7 +244,7 @@ test('it fails the forward when the imp is already gone as the wait for a wake s
     expect(stub.calls).toHaveLength(1);
   });
 
-  await ctx.client.imps.remove({ name: 'box' });
+  await ctx.client.imps.remove({ name: 'box', waitSeconds: 25 });
 
   const [retry] = stub.calls;
 
