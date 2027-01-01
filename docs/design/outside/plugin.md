@@ -15,14 +15,19 @@ nobody looks, and is removed with the branch.
 The plugin compares the branches with its imps, and mends the difference. It runs a pass at its
 start, when a branch or one of its imps changes, and every five minutes.
 
+The code on this page is one module, and it imports `@impz/client` alone.
+
 ```ts
+import { waitForOperation } from '@impz/client';
+import type { Imp, ImpClient } from '@impz/client';
+
 interface Branch {
   readonly name: string;
   readonly commit: string;
 }
 
 interface PreviewDeps {
-  readonly client: ImpClient; // of @impz/client, with the plugin's own token
+  readonly client: ImpClient; // with the plugin's own token
   readonly listBranches: () => Promise<readonly Branch[]>; // throws when the git server fails
   readonly buildKey: (branch: string) => string; // a hash, since a label can't hold "feature/new-menu"
   readonly report: (about: string, error: unknown) => void;
@@ -61,7 +66,9 @@ async function removePreview(deps: PreviewDeps, imp: Imp) {
   try {
     // a removal waits for a create that still runs, so end that first
     if (imp.state === 'creating') {
-      for (const work of await client.operations.list({ impID: imp.id, isOpen: true })) {
+      const works = await client.operations.list({ limit: 1000 }); // the open ones first
+
+      for (const work of works.filter((each) => each.impId === imp.id && each.endedAt === null)) {
         await client.operations.cancel({ id: work.id });
       }
     }
@@ -141,7 +148,7 @@ async function followImps(deps: PreviewDeps, askForPass: () => void, signal: Abo
   const { position } = await deps.client.events.snapshot();
   askForPass(); // what happened before the position is in this pass
 
-  for await (const event of deps.client.events.stream({ after: position }, { signal })) {
+  for await (const event of await deps.client.events.stream(position, { signal })) {
     if (event.ev === 'Reset') {
       return; // the log was cut, so the caller starts again
     }
@@ -208,7 +215,8 @@ with the other calls that plugins share. No row needs a hook inside impd.
 v9 builds no plugin system, so for v9 only the first line counts: the sketch that type-checks. The
 others stay open until the owner has one built.
 
-- [ ] The code of this page type-checks against the published client, with no import from impd.
+- [x] The code of this page type-checks against the published client, with no import from impd:
+      `scripts/release/check-client-package.sh`
 - [ ] "it makes one imp for each branch and removes it with the branch" passes on a test daemon.
 - [ ] "it ends in the same place when it is killed at any call of a pass" passes.
 - [ ] "it removes nothing when the list of branches fails" passes.

@@ -73,9 +73,9 @@ flowchart LR
   the ban on acquiring a lease labelled `hold`.
 - The published `@impz/client` bundles the contract. CI installs the packed client outside the
   workspace with only its published dependencies. It imports the client at run time and type-checks
-  the migrated calls with declaration checking on. Once the remaining calls ship, check both
-  sketches outside the workspace the same way. Neither the JavaScript nor the type declarations may
-  depend on impd, even through another package.
+  the README's example, the [controller](../outside/controller.md) and the
+  [plugin](../outside/plugin.md) with declaration checking on. Neither the JavaScript nor the type
+  declarations may depend on impd, even through another package.
 
 ## Answering it
 
@@ -465,6 +465,7 @@ remain open. Each path starts in `services/daemon/src/`, except those in `script
       `it refuses the owner’s stop of a leased imp with LEASED naming its lease` and
       `it refuses another token’s sleep of a leased imp with LEASED and hides the owner` in
       `features/leases/create-leases.test.ts`
-- [ ] The packed client loads and both sketches type-check outside the workspace without impd. A
-      planted runtime import of impd fails the check, as does a type-only re-export through a
-      sibling schema.
+- [x] The packed client loads, and the controller and plugin sketches type-check outside the
+      workspace without impd, in `scripts/release/check-client-package.sh`. A planted runtime import
+      of impd fails that check, as does a type-only re-export through a sibling schema, in
+      `scripts/release/check-client-isolation.sh`. The `release-build` job of `main.yml` runs both.

@@ -546,7 +546,7 @@ test('it destroys an imp', async () => {
   ]);
 });
 
-test('it says that a removal of over 25 seconds is pending, and the removal goes on', async () => {
+test('it says that a removal of over 50 seconds is pending, and the removal goes on', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -572,7 +572,7 @@ test('it says that a removal of over 25 seconds is pending, and the removal goes
 
   await held.reached;
 
-  ctx.advance(25_000);
+  ctx.advance(50_000);
 
   await receiving;
 

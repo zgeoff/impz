@@ -22,10 +22,15 @@ The controller uses the table to choose and to show. Before it changes an imp, i
 
 ## Place an imp
 
-`FitInput` and `Fit` come from the [API contract](../../../libs/api/src/schemas/fit-schema.ts), and
-`ImpClient` from `@impz/client`.
+The code on this page is one module, and it imports `@impz/client` alone.
 
 ```ts
+import { ORPCError, waitForOperation } from '@impz/client';
+import type { ImpClient } from '@impz/client';
+
+type FitInput = Parameters<ImpClient['system']['fits']>[0];
+type Fit = Awaited<ReturnType<ImpClient['system']['fits']>>;
+
 interface Host {
   readonly id: string; // hostID of system.info
   readonly client: ImpClient; // with a token for this host
@@ -84,13 +89,13 @@ async function finishPlacement(deps: ControllerDeps, host: Host, placement: Plac
 
     const done = await waitForOperation(host.client, made.operationID); // throws when it failed
 
-    if (done.impID === null) {
+    if (done.impId === null) {
       throw new Error('the operation of a create names its imp');
     }
 
-    await deps.store.endPlacement(placement.key, done.impID);
+    await deps.store.endPlacement(placement.key, done.impId);
 
-    return done.impID;
+    return done.impId;
   } catch (error) {
     if (!deps.isHostFull(error)) {
       throw error; // the placement stays in the store, on this host
@@ -139,7 +144,8 @@ caller who may move only one imp. The move itself is one call to the source, whi
 then on:
 
 ```ts
-await from.client.moves.send({ name: impID, to: `host:${to.id}` });
+const sendImp = (from: Host, to: Host, impID: string) =>
+  from.client.moves.send({ name: impID, to: `host:${to.id}` });
 ```
 
 The controller stores that it wants the move before this call. After a lost answer or a restart it
@@ -167,9 +173,21 @@ async function findMovingImp(from: Host, to: Host, impID: string): Promise<Where
   return (await findImp(to, impID)) === null ? 'nowhere' : 'at the target';
 }
 
-// null for NOT_FOUND, and any other error goes on to the caller
 const findImp = (host: Host, impID: string) => orNull(host.client.imps.get({ name: impID }));
 const readMove = (host: Host, impID: string) => orNull(host.client.moves.status({ id: impID }));
+
+// null for NOT_FOUND, and any other error goes on to the caller
+async function orNull<T>(answer: Promise<T>): Promise<T | null> {
+  try {
+    return await answer;
+  } catch (error) {
+    if (error instanceof ORPCError && error.code === 'NOT_FOUND') {
+      return null;
+    }
+
+    throw error;
+  }
+}
 ```
 
 **The hard case is the moment when no host lists the imp.** The source has handed it over and hides
@@ -220,7 +238,8 @@ others.
 v9 builds no controller, so for v9 only the first line counts: the sketch that type-checks. The
 others stay open until the owner has one built.
 
-- [ ] The code of this page type-checks against the published client, with no import from impd.
+- [x] The code of this page type-checks against the published client, with no import from impd:
+      `scripts/release/check-client-package.sh`
 - [ ] "it reports an old placement whose name is gone, and sends nothing" passes.
 - [ ] "it makes one imp when the answer to a create is lost" passes against two test daemons.
 - [ ] "it goes to the next host only when one is full" passes, and a dropped connection stays put.

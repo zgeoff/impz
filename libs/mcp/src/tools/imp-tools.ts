@@ -8,15 +8,16 @@ import {
   formatImpRef,
   pickServiceAddresses,
 } from '@impz/api';
-import { ORPCError, requireFeatures } from '@impz/client';
+import { requireFeatures } from '@impz/client';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { CALL_WAIT_SECONDS } from './constants';
 import { defineTool } from './define-tool';
 import type { Tool, ToolContext } from './define-tool';
 import { PageInput, formatPage } from './format-page';
+import { formatPending } from './format-pending';
 import { runSleep } from './run-sleep';
-import { waitForCreate } from './wait-for-create';
+import { waitForChange } from './wait-for-change';
 import { waitInTime } from './wait-in-time';
 
 export const ImpNameInput = ImpRefSchema.describe(
@@ -144,7 +145,10 @@ export const IMP_TOOLS: readonly Tool[] = [
 
       invariant(begun.operationID !== null, 'a create stores its operation');
 
-      const text = await waitForCreate(context, begun.operationID);
+      const text = await waitForChange(context, {
+        operationID: begun.operationID,
+        doing: 'creating the imp',
+      });
 
       return { text };
     },
@@ -153,7 +157,7 @@ export const IMP_TOOLS: readonly Tool[] = [
     name: 'imp_destroy',
     scope: 'manage',
     description:
-      'Permanently deletes an imp, its disk and its checkpoints and confirms the name. Use it when you have finished with the computer. To keep its files and free memory use imp_sleep. Independent forks survive. A removal that takes over 25 seconds returns pending and goes on, so check it with imp_list.',
+      'Permanently deletes an imp, its disk and its checkpoints and confirms the name. Use it when you have finished with the computer. To keep its files and free memory use imp_sleep. Independent forks survive. A removal that takes over 50 seconds returns pending and an operation ID for operation_wait.',
     input: NameOnly,
     annotations: {
       title: 'Destroy an imp',
@@ -164,19 +168,26 @@ export const IMP_TOOLS: readonly Tool[] = [
     run: async (input, context) => {
       context.guard.require(input.imp);
 
-      const removed = await context.client.imps.remove({
-        name: input.imp,
-        waitSeconds: CALL_WAIT_SECONDS,
-      });
+      // a removal has no result of its own, so its end stands for one
+      const removeImp = async () => {
+        const changed = await context.client.imps.remove({
+          name: input.imp,
+          waitSeconds: CALL_WAIT_SECONDS,
+        });
 
-      if (removed.state === 'running') {
+        return { ...changed, result: changed.state === 'succeeded' ? true : null };
+      };
+
+      const removed = await waitInTime(context, removeImp(), () => Promise.resolve(true));
+
+      if (removed.kind === 'pending') {
         return {
-          text: `pending: impd is still destroying ${input.imp}. Call imp_list to see when it is gone.`,
+          text: formatPending({
+            operationID: removed.operationID,
+            doing: `destroying ${input.imp}`,
+            check: 'Call imp_list to see when it is gone.',
+          }),
         };
-      }
-
-      if (removed.error !== null) {
-        throw new ORPCError(removed.error.code, { message: removed.error.message });
       }
 
       return { text: `Destroyed ${input.imp}.` };
@@ -186,7 +197,7 @@ export const IMP_TOOLS: readonly Tool[] = [
     name: 'imp_sleep',
     scope: 'exec',
     description:
-      'Saves a running computer to disk and returns its state. Use it to release RAM while keeping your processes. The next command, file operation or HTTP request wakes it automatically. A save that takes over 50 seconds returns pending and goes on, so check it with imp_inspect.',
+      'Saves a running computer to disk and returns its state. Use it to release RAM while keeping your processes. The next command, file operation or HTTP request wakes it automatically. A save that takes over 50 seconds returns pending and an operation ID for operation_wait.',
     input: NameOnly,
     annotations: {
       title: 'Sleep an imp',
@@ -284,7 +295,7 @@ export const IMP_TOOLS: readonly Tool[] = [
     scope: 'manage',
     cancellable: false,
     description:
-      'Copies an imp and returns the new reference, state, URL and what the copy did not get, such as a grant. Use it to try changes independently. For a fresh computer use imp_create. A memory fork interrupts open command connections on the source. Check the original command before retrying because it may still be running. Cancelling the call does not stop the fork. A fork that takes over 50 seconds returns pending and goes on, so check it with imp_inspect.',
+      'Copies an imp and returns the new reference, state, URL and what the copy did not get, such as a grant. Use it to try changes independently. For a fresh computer use imp_create. A memory fork interrupts open command connections on the source. Check the original command before retrying because it may still be running. Cancelling the call does not stop the fork. A fork that takes over 50 seconds returns pending and an operation ID for operation_wait.',
     input: z.strictObject({
       source: ImpRefSchema.describe('The reference to copy from imp_list, such as tools/build.'),
       name: NameSchema.optional().describe(
@@ -356,18 +367,23 @@ export const IMP_TOOLS: readonly Tool[] = [
       });
 
       // only the answer to the call says what the fork did not get
-      const fork = await waitInTime(context, answer, async (impID, signal) => {
+      const forked = await waitInTime(context, answer, async (impID, signal) => {
         const imp = await context.client.imps.get({ name: impID }, { signal });
 
         return { ...imp, left: null };
       });
 
-      if (fork === null) {
-        return {
-          text: `pending: impd is still making ${formatImpRef({ project, name })}. Call imp_inspect to see its state. The fork may not get every grant of ${input.source}.`,
-        };
+      if (forked.kind === 'pending') {
+        const pending = formatPending({
+          operationID: forked.operationID,
+          doing: `making ${formatImpRef({ project, name })}`,
+          check: 'Call imp_inspect to see its state.',
+        });
+
+        return { text: `${pending} The fork may not get every grant of ${input.source}.` };
       }
 
+      const fork = forked.result;
       const rows = [`Forked ${input.source} to ${formatImpRef(fork)} (${fork.state}).`, fork.url];
 
       if (fork.left === null) {

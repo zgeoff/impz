@@ -10,5 +10,5 @@
     "types": [],
     "noEmit": true
   },
-  "files": ["run-readme-example.ts"]
+  "files": ["run-readme-example.ts", "controller.ts", "plugin.ts"]
 }

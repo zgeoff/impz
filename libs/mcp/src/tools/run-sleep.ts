@@ -1,5 +1,6 @@
 import { CALL_WAIT_SECONDS } from './constants';
 import type { ToolContext } from './define-tool';
+import { formatPending } from './format-pending';
 import { waitInTime } from './wait-in-time';
 
 type SleepContext = Readonly<Pick<ToolContext, 'client' | 'after' | 'waitSignal'>>;
@@ -9,11 +10,15 @@ type SleepContext = Readonly<Pick<ToolContext, 'client' | 'after' | 'waitSignal'
 export async function runSleep(context: SleepContext, reference: string): Promise<string> {
   const answer = context.client.imps.sleep({ name: reference, waitSeconds: CALL_WAIT_SECONDS });
 
-  const imp = await waitInTime(context, answer, (impID, signal) =>
+  const slept = await waitInTime(context, answer, (impID, signal) =>
     context.client.imps.get({ name: impID }, { signal }),
   );
 
-  return imp === null
-    ? `pending: impd is still saving ${reference}. Call imp_inspect to see its state.`
-    : `${reference} is ${imp.state}.`;
+  return slept.kind === 'pending'
+    ? formatPending({
+        operationID: slept.operationID,
+        doing: `saving ${reference}`,
+        check: 'Call imp_inspect to see its state.',
+      })
+    : `${reference} is ${slept.result.state}.`;
 }

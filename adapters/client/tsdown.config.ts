@@ -15,5 +15,8 @@ export default defineConfig({
       path: decodeURIComponent(new URL('../../node_modules/.bin/tsrs', import.meta.url).pathname),
     },
   },
-  deps: { alwaysBundle: ['@impz/api', '@impz/shared'] },
+  deps: {
+    alwaysBundle: ['@impz/api', '@impz/shared'],
+    neverBundle: [/^@impz\/(?!(?:api|shared)(?:\/|$))/u],
+  },
 });

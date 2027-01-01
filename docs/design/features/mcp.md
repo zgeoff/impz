@@ -163,7 +163,7 @@ tools live in `libs/mcp`, so the CLI serves the same ones.
 | clients with sessions and without both work      | kept                                         | `create-http-transport.test.ts`             |
 | the two ports share no commands                  | changed: one transport, kept apart by caller | `it hides a command from another caller`    |
 | only the public transport closes when impd stops | changed: it closes for both ports            | `it answers a waiting create when it stops` |
-| only a create can be waited for                  | changed: every change                        | the builder writes "it waits for a restore" |
+| only a create can be waited for                  | changed: every change                        | `it waits for a $change`                    |
 
 ## Builder decides
 
@@ -195,6 +195,9 @@ Look beside each tick for the check. Unticked items remain open. Each test path 
 - [x] `it leaves the old file whole when a write is cut` in
       `libs/mcp/src/tools/write-script.test.ts`
 - [x] The first five tests of the table above pass
-- [ ] "it waits for a restore" passes. Step 17.27 makes a restore answer with its operation
+- [x] `operation_wait` finishes the wait for each change that a tool makes: `it waits for a $change`
+      (a restore, a fork, a sleep and a removal) and
+      `it waits for a checkpoint and gives its reference` in
+      `libs/mcp/src/tools/operation-wait-tool.test.ts`
 - [x] If you import the core or another feature in the MCP feature, `bun run lint` fails under
       `daemon-mcp-dependencies` in [the lint rules](../../../.oxlintrc.json).
