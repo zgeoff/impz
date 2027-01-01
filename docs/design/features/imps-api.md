@@ -220,10 +220,11 @@ const showAll = async (imps: readonly Imp[], caller: Caller) => {
 
 The API server takes this function as `call.showImp`, for every feature whose answer has an imp.
 `buildView` puts the fields of all shares beside the core's, flat, so a client reads `imp.sessions`
-and `imp.leases` alike. `showCore(imp)`, pure code in this feature's `public.ts`, gives the
-[fields that come from the row alone](../contract/api/core-fields.ts). An
-[event](./events-and-operations.md#what-an-event-says) uses it for an imp that left its caller's
-sight. The other fields come from these:
+and `imp.leases` alike. `showCore`, in
+[`create-base-views.ts`](../../../services/daemon/src/features/imps-api/create-base-views.ts), gives
+the fields that come from the row, and the port and the URL that the host's settings give its slot
+and its name. An [event](./events-and-operations.md#what-an-event-says) uses it for an imp that left
+its caller's sight. The other fields come from these:
 
 | Field                            | From                                                                                                                                                                             |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -328,7 +329,7 @@ The tests are in `create-imps-api.test.ts`, but for the ones that the builder wr
 | an imp from an ordinary image boots with no reset of its identity | changed: every new imp gets its own                           | `it gives every new imp an identity` in `create-impd-templates.test.ts`                                         |
 | the field `fallback` says why a wake became a cold boot           | changed: `coldBootReason` and `imps.explain` say it in words  | `it says why the next wake of a sleeping imp is cold, and nothing keeps it awake`                               |
 | the field `diskUsage` splits shared from exclusive bytes          | changed: one figure, and whether it is an upper bound         | `#imps.get shows what an imp's disk takes`                                                                      |
-| `list` can include image builders                                 | dropped: they are hidden, and the builds list shows them      | `#imps.list lists no helper` in `surface/create-router.test.ts`                                                 |
+| `list` can include image builders                                 | dropped: they are hidden, and the builds list shows them      | `#imps.list lists no helper` in `api/create-router.test.ts`                                                     |
 | `imps.url` has one field for each kind of address                 | changed: one list, each address with its kind                 | `it lists the addresses that each part gives`                                                                   |
 
 ## Builder decides

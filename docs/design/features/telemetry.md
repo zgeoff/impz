@@ -83,8 +83,9 @@ export interface ImpResources {
 
 The core logs each fact of an imp's life under a word of its own, such as `woke`, with an
 `ImpChangeBody`. It logs `GovernorDecision` with a `MemoryDecisionBody` when it admits, refuses or
-makes room. Both are in [`core.ts`](../contract/core/core.ts). Every other key of a body is ignored.
-A body that doesn't parse is one that this release can't read.
+makes room. [`toCoreFact`](../../../services/daemon/src/core/events/to-core-fact.ts) turns what the
+core stored into both. Every other key of a body is ignored. A body that doesn't parse is one that
+this release can't read.
 
 ## What the export reads from the core
 

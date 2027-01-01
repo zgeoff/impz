@@ -246,11 +246,12 @@ The server and the imps API read the generated contract.
 
 ## What a part declares
 
-The contract's [`Feature`](../contract/core/feature.ts) has everything the core reads: a name, a
-part of the imp's copy, hooks, loops, stored operations and three start-up steps. The
-[`ApiPart`](../contract/api/api-part.ts) has what the API server and the other joined answers read.
-A new part declares only those it uses. The [overview](../overview.md#writing-a-feature) has a whole
-feature.
+In impd, each entry of the feature list is a [`Part`](../../../services/daemon/src/impd/types.ts):
+its name, hooks, loops and start-up steps. It extends
+[`ApiPart`](../../../services/daemon/src/api/types.ts), which has what the API server and the other
+joined answers read. A part's share of an imp's copy, its stored operations and its clean-up reach
+the core through the composition root. A new part declares only those it uses. The
+[overview](../overview.md#writing-a-feature) has a whole feature.
 
 | Declares               | Use it for                              | Where its rules are                                        |
 | ---------------------- | --------------------------------------- | ---------------------------------------------------------- |

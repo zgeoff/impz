@@ -55,9 +55,9 @@ if (!isRefused(done)) {
 
 ## The contract
 
-The types are in
-[`contract/services/secrets-and-grants.ts`](../contract/services/secrets-and-grants.ts). One object
-is `Grants`, `Secrets` and a part of the feature list.
+One service is
+[`Grants` and `SecretStore`](../../../services/daemon/src/services/secrets-and-grants/types.ts). The
+part in the feature list is made from it, and answers its procedures.
 
 | Who uses it                                           | For what                                                                           |
 | ----------------------------------------------------- | ---------------------------------------------------------------------------------- |

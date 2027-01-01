@@ -152,7 +152,8 @@ builds are in memory.
 - An upload holds one of the four slots and its room from its first byte until its build has ended.
   So a caller is refused before it sends a gigabyte, and never after.
 - Its room is the `Content-Length`, or the limit for one upload when the header is missing. One
-  [`withRoom`](../contract/core/files.ts) call holds it, and returns when the upload is let go.
+  [`withRoom`](../../../services/daemon/src/core/files/disk-budget.ts) call holds it, and returns
+  when the upload is let go.
 - An upload that no build takes within 5 minutes is removed. The refusal for a full host gives
   `retryAfterS`, and `images.builds` lists each waiting upload with its `expiresAt`.
 - Only the caller that sent an upload can take it, with the same credential, and only once. Everyone

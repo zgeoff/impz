@@ -90,22 +90,17 @@ types and the lists of procedures and error codes.
 [Features and wiring](./core/features-and-wiring.md#what-you-edit-to-add-a-feature) has the whole
 list.
 
-## The contract, as code
+## The types that parts share
 
-Every type that two parts share is declared once, in TypeScript files under
-[`contract/`](./contract/). They compile with the repo's own type check, and the code on every page
-uses them.
+Each type that two parts share is declared once, in the part that owns it. The code on these pages
+is a sketch of the design, so impd's own types can differ from it in name and shape:
 
-| Folder                                             | Holds                                                                                     | Owned by the pages in |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------- | --------------------- |
-| [`contract/core/`](./contract/core/)               | what a feature or a service gets from the core, what it declares, and the four drivers    | `core/`               |
-| [`contract/core/inside/`](./contract/core/inside/) | the core's own rules: the facts, the steps of a restore, turns, parking, grants of memory | `core/`               |
-| [`contract/services/`](./contract/services/)       | each service's type and its deps                                                          | `services/`           |
-| [`contract/api/`](./contract/api/)                 | what the API server hands to a procedure or a route, and what a part adds to an answer    | `public-api`          |
-
-Start with [`core.ts`](./contract/core/core.ts) and [`feature.ts`](./contract/core/feature.ts). The
-code moves into impd with the steps of the [plan](./plan.md), and each file goes from here when its
-type exists there.
+| Folder                                                     | Holds                                                                                  | Owned by the pages in |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------- | --------------------- |
+| [`core/`](../../services/daemon/src/core/)                 | what a feature or a service gets from the core, and what it declares                   | `core/`               |
+| [`core/drivers/`](../../services/daemon/src/core/drivers/) | the four drivers                                                                       | `core/`               |
+| [`services/`](../../services/daemon/src/services/)         | each service's type and its deps                                                       | `services/`           |
+| [`api/types.ts`](../../services/daemon/src/api/types.ts)   | what the API server hands to a procedure or a route, and what a part adds to an answer | `public-api`          |
 
 ## What holds each boundary
 

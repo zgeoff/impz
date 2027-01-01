@@ -1,3 +1,4 @@
+import { readErrorCode } from '../api/read-error-code';
 import type { Config } from '../config';
 import type { Beginner } from '../core/events/create-beginner';
 import { createStorageGc } from '../core/files/create-storage-gc';
@@ -15,7 +16,6 @@ import type { AccessTables } from '../services/access/storage/types';
 import type { PolicyStore } from '../services/network-policy/types';
 import type { SecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
 import type { SecretTables } from '../services/secrets-and-grants/storage/types';
-import { readErrorCode } from '../surface/read-error-code';
 import { buildCheckpointDeps } from './build-checkpoint-deps';
 import type { CheckpointCore } from './build-checkpoint-deps';
 import { buildCheckpointStore, buildCopiedCheckpointStore } from './build-checkpoint-store';

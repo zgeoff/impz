@@ -234,7 +234,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `SIGKILL` after its DNS value is made
 - [x] "it refuses an imp and a service with the API's label" passes for a create, a new project, a
       fork, a restore and a move: `it refuses an imp named like the API host’s first label` in
-      `surface/create-app.test.ts` and `it refuses to publish a service under the API label` in
+      `api/create-app.test.ts` and `it refuses to publish a service under the API label` in
       `features/guest-services/create-service-api.test.ts` for a create,
       `it refuses to change project when the result holds the API label $label` and
       `it refuses a fork whose copy holds the API label $label` in

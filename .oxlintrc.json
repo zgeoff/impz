@@ -37,15 +37,15 @@
         "network/networks/",
         "network/broker/",
         "network/",
-        "host-net/"
+        "host-net/",
+        "identity/",
+        "surface/"
       ],
       "oldPaths": {
-        "identity/": 17,
         "impd/create-impd-imps.ts": 17,
         "impd/create-impd-services.ts": 17,
         "impd/start-impd-tickers.ts": 17,
-        "imps/": 17,
-        "surface/": 17
+        "imps/": 17
       }
     }
   },
@@ -289,8 +289,6 @@
           ],
           "daemon-database": ["services/daemon/src/platform/db/**"],
           "daemon-stop-refusal": ["services/daemon/src/core/life/stop/stop-refusal-error.ts"],
-          // the version that the system routes and the MCP endpoint report
-          "daemon-manifest": ["services/daemon/package.json"],
           "daemon-platform": ["services/daemon/src/platform/**"],
           "daemon-vm": ["services/daemon/src/vm/**"],
           "daemon-api": ["services/daemon/src/api/**"],
@@ -328,6 +326,18 @@
           "daemon-files-dependencies": [
             "services/daemon/src/core/files/types.ts",
             "services/daemon/src/vm/storage/{build-staged-artifact-id,constants,disk-full-error,is-delta-part,parse-storage-key,print-sweep,storage-backend,to-stage-key,trim-vm-log,types}.ts"
+          ],
+          // the steps of a start that read the memory which an older impd left, and the drives it uses
+          "daemon-core-startup-steps": [
+            "services/daemon/src/core/files/remove-unused-drives.{test.,}ts",
+            "services/daemon/src/core/life/{saved-memory/import-sleep-snapshots,templates/import-boot-templates}.ts"
+          ],
+          "daemon-startup-step-dependencies": [
+            "services/daemon/src/core/files/read-saved-file-memory-notes.ts",
+            "services/daemon/src/core/life/{match/read-open-wakes,saved-memory/snapshot-meta,templates/template-meta}.ts",
+            "services/daemon/src/vm/files/write-regular-file.ts",
+            "services/daemon/src/vm/sleep/vm-identity.ts",
+            "services/daemon/src/vm/storage/{build-imp-paths,build-legacy-sleep-key,build-legacy-template-key,constants,remove-unused-system-drives,storage-backend}.ts"
           ],
           // the saved-file store and its rows, which the layers above the core call
           "daemon-artifacts": ["services/daemon/src/core/files/artifacts/**"],
@@ -536,7 +546,6 @@
             "services/daemon/src/platform/errors/{impd-error,build-not-found-error}.ts"
           ],
           "daemon-imps": ["services/daemon/src/imps/**"],
-          "daemon-identity": ["services/daemon/src/identity/**"],
           "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
           "daemon-capture-contract": [
             "services/daemon/src/core/capture/{create-paused-capture,create-synced-disk-capture}.ts"
@@ -614,6 +623,7 @@
           "daemon-program-type-sources": ["services/daemon/src/vm/agent-client/**"],
           "daemon-sessions": ["services/daemon/src/features/sessions/**"],
           "daemon-session-logs": ["services/daemon/src/drivers/session-logs/**"],
+          "daemon-session-log-limits": ["services/daemon/src/features/sessions/types.ts"],
           "daemon-session-log-port": [
             "services/daemon/src/features/sessions/types.ts",
             "services/daemon/src/features/sessions/logs/{count-log-bytes,get-generation-bounds,plan-log-read}.ts"
@@ -622,7 +632,7 @@
             "services/daemon/src/features/sessions/test-utils/build-mock-generation-meta.ts"
           ],
           "daemon-imp-operation-kinds": ["services/daemon/src/core/events/constants.ts"],
-          "daemon-rpc-router": ["services/daemon/src/surface/create-router.ts"],
+          "daemon-rpc-router": ["services/daemon/src/api/create-router.ts"],
           "daemon-checkpoints": ["services/daemon/src/features/checkpoints/**"],
           "daemon-checkpoint-record": [
             "services/daemon/src/features/checkpoints/{append-captured-checkpoint,build-imp-holder,checkpoint-record,create-checkpoint-pins}.ts",
@@ -643,9 +653,6 @@
             "services/daemon/src/features/sign-in/sessions/create-dashboard-sessions.ts"
           ],
           "daemon-sign-in-opening": ["services/daemon/src/impd/load-impd-access.ts"],
-          "daemon-sign-in-config": [
-            "services/daemon/src/features/sign-in/oauth/public-mcp-config.ts"
-          ],
           "daemon-sign-in-caller-tests": [
             "services/daemon/src/impd/start-impd-listeners.test.ts",
             "services/daemon/src/platform/db/migrations/migration-046-move-grants-to-mcp-auth.test.ts",
@@ -667,6 +674,7 @@
             "services/daemon/src/features/backups/backup-config.ts",
             "services/daemon/src/features/https/read-https-config.ts",
             "services/daemon/src/features/idle-sleep/read-idle-sleep-config.ts",
+            "services/daemon/src/features/image-builds/{default-build-image,parse-test-registry}.ts",
             "services/daemon/src/features/moves/read-moves-config.ts",
             "services/daemon/src/features/sign-in/oauth/public-mcp-config.ts",
             "services/daemon/src/features/ssh/read-ssh-config.ts",
@@ -690,10 +698,6 @@
             "services/daemon/src/services/access/audit/{read-audit-filter,read-audited-imp,require-audit-imp,to-made-imp}.ts",
             "services/daemon/src/services/access/auth/authenticate.ts",
             "services/daemon/src/services/access/principal/{describe-expired,has-all-grant,pick-credential-verdict,pick-fresh-principal,read-imp-sight}.ts"
-          ],
-          "daemon-access-surface-entries": [
-            "services/daemon/src/services/access/list-caller-imps.ts",
-            "services/daemon/src/services/access/{audit/api-audit,auth/token-store,principal/to-imp-owner}.ts"
           ],
           "daemon-access-entries": [
             "services/daemon/src/services/access/{build-credential-gone-error,build-named-attributes,build-target-caller,create-caller-checks,create-login-access,list-caller-imps,require-create-access,to-caller-error}.ts",
@@ -731,7 +735,7 @@
           "daemon-moves": ["services/daemon/src/features/moves/**"],
           "daemon-imps-composer": ["services/daemon/src/impd/create-impd-imps.ts"],
           "daemon-move-peer-tests": [
-            "services/daemon/src/surface/create-app.test.ts",
+            "services/daemon/src/api/create-app.test.ts",
             "services/daemon/src/test-utils/imp-ops/{create-move-hosts,create-stub-move-source,create-stub-peer-host}.ts"
           ],
           "daemon-backups": ["services/daemon/src/features/backups/**"],
@@ -765,7 +769,10 @@
           "daemon-grant-formats": [
             "services/daemon/src/services/secrets-and-grants/grants/{filtered,scoped}-grant-schema.ts"
           ],
-          "daemon-surface": ["services/daemon/src/surface/**"],
+          // the server of the API: the files that speak oRPC and answer its requests
+          "daemon-api-server": [
+            "services/daemon/src/api/{build-api-listen-options,create-app,create-implementer,create-router,is-long-rpc-path,read-error-code,to-internal-error,to-orpc-error,with-internal-errors,with-retry-after}.{test.,}ts"
+          ],
           "daemon-test-utils": ["services/daemon/src/test-utils/**"],
           // the vm layer's folders from the bottom up, with vm-config.ts at the bottom
           "daemon-vm-config": ["services/daemon/src/vm/*.ts"],
@@ -799,10 +806,10 @@
           "daemon-broker-guest": ["services/daemon/src/features/credential-broker/guest/**"],
           "daemon-broker-tls": ["services/daemon/src/features/credential-broker/tls/**"],
           "daemon-broker-proxy": ["services/daemon/src/features/credential-broker/proxy/**"],
-          "daemon-below-surface": [
+          "daemon-below-api-server": [
             "services/daemon/src/api/**",
             "services/daemon/src/{features,services}/*/**",
-            "services/daemon/src/{platform,vm,imps,network,identity}/**",
+            "services/daemon/src/{platform,vm,imps}/**",
             "services/daemon/src/core/{create,fits}/**",
             "services/daemon/src/core/{tables,write-imp,events,definition,state}/**",
             "services/daemon/src/core/life/{boot,remove,restore}/**",
@@ -876,7 +883,7 @@
               "daemon-vm-contract",
               "daemon-disk-contract"
             ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, vm, imps, identity, surface"
+            "reason": "a daemon layer imports only itself and the layers below it: platform, vm, core, imps"
           },
           {
             "name": "daemon-vm-no-database",
@@ -1056,6 +1063,13 @@
             "reason": "Saved files read the database through the platform and reach disks through the storage contract. Pass other dependencies in."
           },
           {
+            "name": "daemon-layer-core-startup-steps",
+            "from": ["daemon-core-startup-steps"],
+            "ignore": ["**/*.test.ts"],
+            "allow": ["daemon-startup-step-dependencies", "daemon-platform"],
+            "reason": "A step of a start reads what an older impd left on the host. Let no other file of the core depend on those forms."
+          },
+          {
             "name": "daemon-layer-core-uses",
             "from": ["daemon-core-uses"],
             "ignore": ["**/*.test.ts"],
@@ -1228,7 +1242,11 @@
           {
             "name": "daemon-layer-core-saved-memory",
             "from": ["daemon-core-saved-memory"],
-            "ignore": ["**/*.test.ts"],
+            "ignore": [
+              "**/*.test.ts",
+              // held by daemon-layer-core-startup-steps
+              "services/daemon/src/core/life/saved-memory/import-sleep-snapshots.ts"
+            ],
             "allow": [
               "daemon-core-saved-memory",
               "daemon-saved-memory-dependencies",
@@ -1359,7 +1377,11 @@
           {
             "name": "daemon-layer-core-templates",
             "from": ["daemon-core-templates"],
-            "ignore": ["**/*.test.ts"],
+            "ignore": [
+              "**/*.test.ts",
+              // held by daemon-layer-core-startup-steps
+              "services/daemon/src/core/life/templates/import-boot-templates.ts"
+            ],
             "allow": [
               "daemon-core-templates",
               "daemon-templates-dependencies",
@@ -1510,25 +1532,7 @@
               "daemon-held-record",
               "daemon-vm-contract"
             ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, vm, imps, identity, surface"
-          },
-          {
-            "name": "daemon-layer-identity",
-            "from": ["daemon-identity"],
-            "ignore": [
-              "**/*.{test,e2e}.{ts,tsx}",
-              "**/{test-utils,smoke,mocks}/**",
-              "**/test-setup.ts"
-            ],
-            "allow": [
-              "daemon-sign-in-config",
-              "daemon-access-entries",
-              "daemon-platform",
-              "daemon-vm",
-              "daemon-imps",
-              "daemon-identity"
-            ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, vm, imps, identity, surface"
+            "reason": "a daemon layer imports only itself and the layers below it: platform, vm, core, imps"
           },
           {
             "name": "daemon-part-dependencies",
@@ -1690,10 +1694,7 @@
             "name": "daemon-access-credential-read-callers",
             "from": ["repository"],
             "to": ["daemon-access-credential-read"],
-            "ignore": [
-              "services/daemon/src/{services/access,surface,impd,test-utils}/**",
-              "**/*.test.ts"
-            ],
+            "ignore": ["services/daemon/src/{services/access,impd,test-utils}/**", "**/*.test.ts"],
             "reason": "Check a caller again with its requireLive, or take readCredential from the composition root."
           },
           {
@@ -1769,7 +1770,7 @@
               "services/daemon/src/impd/create-impd-storage.ts",
               "services/daemon/src/impd/create-impd-services.ts",
               "services/daemon/src/impd/create-impd.test.ts",
-              "services/daemon/src/surface/{create-router,create-app.test}.ts",
+              "services/daemon/src/api/{create-router,create-app.test}.ts",
               "services/daemon/src/platform/db/run-migrations.test.ts",
               "services/daemon/src/impd/create-impd.ts",
               "services/daemon/src/test-utils/imps/create-stub-docker-cli.{test.,}ts",
@@ -1811,7 +1812,11 @@
             "name": "daemon-feature-config-imports",
             "from": ["daemon-config-loader"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-access-entries", "daemon-feature-config"],
+            "allow": [
+              "daemon-access-entries",
+              "daemon-feature-config",
+              "daemon-session-log-limits"
+            ],
             "reason": "The shared loader composes feature settings in configuration validation order."
           },
           {
@@ -1934,7 +1939,11 @@
           {
             "name": "daemon-layer-api",
             "from": ["daemon-api"],
-            "ignore": ["**/*.test.ts"],
+            "ignore": [
+              "**/*.test.ts",
+              // held by daemon-layer-api-server
+              "services/daemon/src/api/{build-api-listen-options,create-app,create-implementer,create-router,is-long-rpc-path,read-error-code,to-internal-error,to-orpc-error,with-internal-errors,with-retry-after}.ts"
+            ],
             "allow": [
               "daemon-operation-starter-parse",
               "daemon-open-captures",
@@ -1945,35 +1954,28 @@
             "reason": "An API handler contract shares only the core interfaces and platform primitives."
           },
           {
-            "name": "daemon-layer-surface",
-            "from": ["daemon-surface"],
+            "name": "daemon-api-server-imports",
+            "from": ["daemon-api"],
+            "to": ["daemon-api-server"],
             "ignore": [
-              "**/*.{test,e2e}.{ts,tsx}",
-              "**/{test-utils,smoke,mocks}/**",
-              "**/test-setup.ts"
+              "**/*.test.ts",
+              "services/daemon/src/api/{build-api-listen-options,create-app,create-implementer,create-router,is-long-rpc-path,read-error-code,to-internal-error,to-orpc-error,with-internal-errors,with-retry-after}.ts"
             ],
+            "reason": "The server is built from what api/ declares. Take what a part needs of it from api/types.ts."
+          },
+          {
+            "name": "daemon-layer-api-server",
+            "from": ["daemon-api-server"],
+            "ignore": ["**/*.test.ts"],
             "allow": [
-              "daemon-operation-starter-parse",
               "daemon-access-contract",
-              "daemon-access-surface-entries",
-              "daemon-platform",
-              "daemon-vm",
-              "daemon-imps",
-              "daemon-identity",
-              "daemon-surface",
-              "daemon-core-create",
-              "daemon-core-host-memory",
               "daemon-api",
-              "daemon-image-service",
               "daemon-part-contracts",
+              "daemon-platform",
               "daemon-stop-refusal",
-              "daemon-manifest",
-              "daemon-network-policy-entries",
-              "daemon-secret-types",
-              "daemon-sign-in-entries",
               "daemon-wake-proxy-peers"
             ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, vm, imps, identity, surface"
+            "reason": "The server of the API checks a caller through Access and serves the parts it is given. Pass any other call through create-parts.ts."
           },
           {
             "name": "daemon-vm-folder-config",
@@ -2266,12 +2268,11 @@
               "daemon-core-usage",
               "daemon-core-data",
               "daemon-core-files",
+              "daemon-core-startup-steps",
               "daemon-core-uses",
               "daemon-platform",
               "daemon-vm",
               "daemon-imps",
-              "daemon-identity",
-              "daemon-surface",
               "daemon-api",
               "daemon-drivers",
               "daemon-driver-contracts",
@@ -2311,16 +2312,16 @@
             "reason": "Use local imports so part boundaries apply to every internal dependency."
           },
           {
-            "name": "orpc-in-surface",
+            "name": "orpc-in-api-server",
             "modules": ["@orpc/server", "@orpc/client", "@orpc/openapi", "@orpc/openapi-client"],
-            "from": ["daemon-below-surface"],
+            "from": ["daemon-below-api-server"],
             "ignore": [
               "**/*.{test,e2e}.{ts,tsx}",
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts"
             ],
-            "allow": ["daemon-surface"],
-            "reason": "only surface speaks oRPC: a lower layer throws its own error, and surface maps it to an ORPCError"
+            "allow": ["daemon-api-server"],
+            "reason": "only the server in api/ speaks oRPC: a lower layer throws its own error, and the server maps it to an ORPCError"
           },
           {
             "name": "store-opener-module",
@@ -2517,7 +2518,7 @@
               "@impz/dashboard"
             ],
             "from": ["test-utils"],
-            "allow": ["daemon-surface"],
+            "allow": ["daemon-api-server"],
             "reason": "@impz/shared's test utils are a leaf: they import no other @impz package"
           }
         ]
@@ -2527,7 +2528,7 @@
   "overrides": [
     {
       "files": [
-        "services/daemon/src/{api,surface}/**/*.ts",
+        "services/daemon/src/api/**/*.ts",
         "services/daemon/src/{features,services}/**/*-route{,s}.ts"
       ],
       "excludeFiles": ["**/*.test.ts"],

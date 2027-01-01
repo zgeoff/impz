@@ -2,13 +2,13 @@
 
 A stand-in replaces, in tests, a boundary that impd, its clients or its scripts cross, such as a VM
 runner, a guest agent or a CLI that impd spawns. Give a new stand-in a test of its own beside it.
-Before you write one, search for an existing one. A stand-in kept in a file of its own has a name
-that starts with `build-stub-`, `start-stub-`, `create-stub-` or `make-stub-`, and ends with what it
-replaces. MSW handler sets, temporary directories and the clock have no such file, as
-[Kinds of stand-in](#kinds-of-stand-in) says. To find a stand-in file:
+Before you write one, search for an existing one. Most stand-in files have the prefix `build-stub-`,
+`start-stub-`, `create-stub-` or `make-stub-`, then the name of what they replace. `startTestGuest`,
+MSW handler sets, temporary directories and the clock have no file with such a name, so look for
+them in [Kinds of stand-in](#kinds-of-stand-in). Search for any other with this command:
 
 ```bash
-find packages scripts -name node_modules -prune -o -name '*-stub-*.ts' ! -name '*.test.ts' -print | grep -i <boundary>
+find adapters apps libs services testing scripts -name node_modules -prune -o -name '*-stub-*.ts' ! -name '*.test.ts' -print | grep -i <boundary>
 ```
 
 Read a stand-in's test to learn what it models and which calls it throws on.
@@ -38,9 +38,10 @@ Choose the kind by the boundary that the code under test reaches:
   replaces the VM runner, which starts and drives each Firecracker, under every impd test above the
   VM layer. Script each VM step to succeed, fail, die or hang. A hung step blocks until the test
   lets it go. Before you inspect a hung step, wait until the fake's `countHungCalls()` rises.
-- **Guest agent stand-ins**, the `start-stub-*-agent` files, listen on an imp's vsock socket and
-  speak the agent protocol. Pick the one for the protocol area the test drives, such as exec,
-  sessions, attach, services or dial. They write each answer through the generated schemas in
+- **The guest agent stand-in**,
+  [`startTestGuest`](../../../../testing/testing/src/stand-in/vm/start-test-guest.ts), listens on an
+  imp's vsock socket and speaks the agent protocol. Pass it a handler for each thing the test
+  drives, such as exec or dial. It writes each answer through the generated schemas in
   `@impz/agent-protocol`, as the Go agent does. Write plain JSON only for an older agent's answer
   that leaves out a field the schema always writes.
 - **Command fakes** answer a CLI that impd spawns, such as `zfs`, `nft`, `tailscale`, `restic` or

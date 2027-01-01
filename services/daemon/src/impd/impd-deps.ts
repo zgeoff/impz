@@ -1,5 +1,6 @@
 import type { OperationIdSource } from '@impz/durable';
 import type { BackgroundWork, Clock } from '@zgeoff/std';
+import type { AppDeps } from '../api/create-app';
 import type { Repeat } from '../api/run-image-op';
 import type { DiskOperations } from '../core/drivers/disk/types';
 import type { Ipv6Plan, NetnsDevices, TapDevices } from '../core/drivers/network/types';
@@ -23,7 +24,6 @@ import type { BuilderExecBackend } from '../services/images/types';
 import type { ReachBoundaries } from '../services/network-policy/create-reach-policy';
 import type { EgressDeps } from '../services/network-policy/egress-service';
 import type { ExecBackend } from '../services/programs/types';
-import type { AppDeps } from '../surface/create-app';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import type { VmRunner } from '../vm/backends/firecracker/vm-runner';
 import type { HostResources } from '../vm/host/host-resources';

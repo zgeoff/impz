@@ -75,7 +75,7 @@ export interface McpTransport {
 
 - `openClient` serves the procedures and the routes of every part, through the API server's own
   code. So `openExec` works too: the route gets one end of a pair of
-  [`RouteSocket`](../contract/api/api-part.ts) in memory, and the client the other.
+  [`RouteSocket`](../../../services/daemon/src/api/types.ts) in memory, and the client the other.
 - The server checks and audits each call of this client as it does a call from outside. It sets
   `inProcess` in the `RequestFacts` to the caller that `openClient` was given, and no request can
   set it.

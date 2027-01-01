@@ -78,7 +78,7 @@ await files.createFiles(
 // SavedFiles, or a Refused such as DISK_FULL
 ```
 
-The types are in [`contract/core/files.ts`](../contract/core/files.ts).
+The types are in [`core/files/types.ts`](../../../services/daemon/src/core/files/types.ts).
 
 - `id` and `digest` are for a fetch: it keeps the ID, and the core proves the digest.
 - `origin` and `wasPending` are for files that came from elsewhere. Pass on what their sender or the

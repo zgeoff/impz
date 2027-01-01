@@ -59,8 +59,9 @@ export interface DatabaseCopy {
 ```
 
 Each part declares its share of these answers on itself:
-[`SharedAnswers`](../contract/api/api-part.ts) has `readHostInfo`, `listWarnings`, `isReady`,
-`flags`, `checkFit` and `cleanUp`. The input and the answer of `system.fits` are in
+[`ApiPart`](../../../services/daemon/src/api/types.ts) has `readHostInfo`, `listWarnings`,
+`isReady`, `flags` and `checkFit`. The composition root hands this feature the clean-up that
+`system.gc` runs. The input and the answer of `system.fits` are in
 [`fit-schema.ts`](../../../libs/api/src/schemas/fit-schema.ts). `FitAsk`, the input of a `checkFit`,
 is in [`core/fits/types.ts`](../../../services/daemon/src/core/fits/types.ts).
 
@@ -162,8 +163,8 @@ const cleanUp = (by: HostCheck, request: CleanUp, startedBy: Owner) =>
 
 - `CLEAN_UP` has the kind `host.clean-up` and one step, `clean`, with the restart rule `rerun`. The
   step runs `files.sweep` and then each part's `cleanUp`, one after another, and gives
-  `{ files, <part>: … }`, each a [`Swept`](../contract/core/files.ts). When one throws, the result
-  names it with its error, and the others still run.
+  `{ files, <part>: … }`, each a [`Swept`](../../../services/daemon/src/core/drivers/disk/types.ts).
+  When one throws, the result names it with its error, and the others still run.
 - `waitForResult` waits with `follow` and `list({ id })` until the operation has ended.
 - A dry run removes nothing. The input `orphans` is `removesUnknown`: without it, a file or a disk
   that no row names is only listed. `removeSecretFiles` is `removesSecretFiles`, for the value files

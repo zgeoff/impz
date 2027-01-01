@@ -106,9 +106,10 @@ export type ChangeReason =
   | 'exposed';
 ```
 
-The word in the log is `StoredEvent.kind`, and the core's own are `CoreEventKind` in the
-[contract](../contract/core/core.ts). When it is one of the reasons, the event goes out as an
-`ImpChanged` with that reason, whichever part wrote it. Each fact gives one word:
+The word in the log is `StoredEvent.kind`, and the core's own are those that
+[`toCoreFact`](../../../services/daemon/src/core/events/to-core-fact.ts) gives. When it is one of
+the reasons, the event goes out as an `ImpChanged` with that reason, whichever part wrote it. Each
+fact gives one word:
 
 | Word                          | Who writes it, and when                                           |
 | ----------------------------- | ----------------------------------------------------------------- |
@@ -262,8 +263,8 @@ function pickChange(
 
 ## Waiting for work
 
-On the wire an operation is the core's [`StoredOperation`](../contract/core/core.ts), with the name
-and the state of each step.
+On the wire an operation is an [`Operation`](../../../libs/api/src/schemas/operation-schema.ts),
+with the name and the state of each step.
 
 ```ts
 // the caller sees the work when it sees the imp; without the imp, when it started the work

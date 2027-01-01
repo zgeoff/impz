@@ -66,6 +66,13 @@ through `repairImp`. The service sends no result for a dead VM.
 - [x] The answer is `skipped` when a turn began while the guest was asked:
       `it skips a reading when a turn starts during the request (answered: $answered)` in
       `services/guest-activity/create-guest-activity.test.ts`
+- [x] The answer counts when a repair overlaps the request and leaves the same VM running, because
+      the reading is still of that VM:
+      `it checks the VM after a repair still running when the guest replies` in
+      `services/guest-activity/create-guest-activity.test.ts`
+- [x] The answer is `skipped` when the repair outlasts the request's deadline:
+      `it skips the result if the repair outlives the guest deadline` in
+      `services/guest-activity/create-guest-activity.test.ts`
 - [x] The row of a dead VM is repaired, and no follower hears of a silence:
       `it repairs a dead VM without telling followers of a silence` in
       `services/guest-activity/create-guest-activity.test.ts`
@@ -85,6 +92,4 @@ through `repairImp`. The service sends no result for a dead VM.
       `it clears watchdog silence and saves newly seen sessions before idle sleep` in
       `features/sessions/create-sessions.test.ts`
 
-The loop can report `answered` after an overlapping repair that leaves the same VM running. That
-case is still open under the line about a turn that began while the guest was asked.
 [`create-activity-loop.ts`](../../impd/create-activity-loop.ts) lists the followers in order.

@@ -13,8 +13,9 @@ await policy.setPolicy(imp.id, by, { mode: 'box', allow: ['github.com', '*.npmjs
 // or refused: MOVING (the claim's own words), FIREWALL_REFUSED, POLICY_NOT_IN_FORCE
 ```
 
-The types are in [`contract/services/network-policy.ts`](../contract/services/network-policy.ts),
-and the driver's in
+The call is [`SetPolicy`](../../../services/daemon/src/services/network-policy/make-set-policy.ts),
+its answer is in [`types.ts`](../../../services/daemon/src/services/network-policy/types.ts), and
+the driver's types are in
 [`egress-enforcement.ts`](../../../services/daemon/src/services/network-policy/egress-enforcement.ts).
 
 - `networks` and `owed_flushes` are the service's `own` tables. The second lists connections to end.

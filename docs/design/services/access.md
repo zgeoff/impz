@@ -51,12 +51,10 @@ the core runs a `Check`.
 ## The contract
 
 [Current behaviour](../../../services/daemon/src/services/access/DESIGN.md) says what the service
-does now. The `Access` type that the other pages build on is in
-[`contract/services/access.ts`](../contract/services/access.ts). impd builds an
-[`Access` object](../../../services/daemon/src/services/access/types.ts) for the API server and for
-events and operations. Every other feature gets the functions it calls, one by one, from the
-composition root, so its deps show what it asks of this service. These functions do the work of the
-contract:
+does now. impd builds an [`Access` object](../../../services/daemon/src/services/access/types.ts)
+for the API server and for events and operations. Every other feature gets the functions it calls,
+one by one, from the composition root, so its deps show what it asks of this service. These
+functions do the work:
 
 | Call                                              | For                                                                                                         | Now                                                                                                                                                                                                                                                                                        |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -278,7 +276,7 @@ Look beside each tick for the check. See unticked items for what is missing. Eac
       `it refuses /mcp with a named imp token` in `api/public-listener.test.ts`
 - [x] A connection that opens after its token went ends:
       `it closes at once a socket that opens after its token is revoked` in
-      `surface/create-router.test.ts`
+      `api/create-router.test.ts`
 - [x] An event stream whose token loses a right ends:
       `it ends an event stream after a token loses $right and accepts the token again` in
       `features/events-and-operations/create-event-routes.test.ts`
@@ -288,7 +286,7 @@ Look beside each tick for the check. See unticked items for what is missing. Eac
 - [x] Only the imps of the owners that a grant names are reached: the owner rows of
       `#isGrantMatching $title` in `libs/api/src/schemas/is-grant-matching.test.ts`
 - [x] A caller limited to some imps gets an answer to a list:
-      `it lists a token limited to dev-* only its imps` in `surface/create-router.test.ts`
+      `it lists a token limited to dev-* only its imps` in `api/create-router.test.ts`
 - [x] A lost secret is taken from an imp that a move has claimed, through `revokeFor`:
       `it drops a withdrawn secret from an imp marked for a move` in
       `services/access/create-access-procedures.test.ts`
