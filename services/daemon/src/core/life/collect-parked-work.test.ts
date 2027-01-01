@@ -3,7 +3,7 @@ import { collectParkedWork } from './collect-parked-work';
 
 test.each([
   { name: 'the work of an imp', kind: 'imp.grow', params: {}, impIds: ['imp_1'] },
-  { name: 'a seal, whose target is a file', kind: 'artifact.seal', params: {}, impIds: [] },
+  { name: 'new files, which name no imp', kind: 'artifact-create', params: {}, impIds: [] },
   { name: 'a backup', kind: 'files.capture', params: { kind: 'backup' }, impIds: [] },
 ])('it names the imps that $name holds', (work) => {
   const [parked] = collectParkedWork(
@@ -21,7 +21,7 @@ test.each([
         isUnknown: false,
       },
     ],
-    ['artifact.seal'],
+    ['artifact-create'],
   );
 
   expect(parked?.impIds).toStrictEqual(work.impIds);

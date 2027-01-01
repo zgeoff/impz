@@ -16,6 +16,7 @@ import { createFirecrackerBackend } from '../vm/backends/firecracker/create-fire
 import { createUsageStarts } from '../vm/host/create-usage-starts';
 import { createVmRuntime } from '../vm/runtime/create-vm-runtime';
 import { readHostIdentity } from '../vm/sleep/vm-identity';
+import { writeDiskPart } from '../vm/storage/write-disk-part';
 import type { ImpdHost } from './create-impd-host';
 import { createImpdNetwork } from './create-impd-network';
 import type { ImpdStorage } from './create-impd-storage';
@@ -168,6 +169,7 @@ export function wireCore(config: Config, deps: Readonly<ImpdDeps>, parts: Readon
       identity,
       readings,
       writeImageTree,
+      writeDiskFiles: writeDiskPart,
       createTemplates: (shared) =>
         wireBootTemplates(config, deps, {
           ...shared,

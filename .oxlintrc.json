@@ -1811,13 +1811,7 @@
             "name": "daemon-core-wiring-imports",
             "from": ["daemon-core-wiring"],
             "to": ["daemon-parts"],
-            "allow": [
-              "daemon-access-entries",
-              "daemon-image-record",
-              "daemon-image-tar-writer",
-              "daemon-network-policy-entries",
-              "daemon-secret-types"
-            ],
+            "allow": ["daemon-image-record", "daemon-image-tar-writer"],
             "reason": "The composition root hands the core the row of an image's files and the writer of its disk. Take any other part from create-parts.ts."
           },
           {

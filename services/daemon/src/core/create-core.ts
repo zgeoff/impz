@@ -7,7 +7,6 @@ import type {
 } from '@impz/durable';
 import type { Clock } from '@zgeoff/std';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
-import { writeDiskPart } from '../vm/storage/write-disk-part';
 import type { MemoryCapture } from './capture/create-memory-capture';
 import { createHostMemory } from './create-host-memory';
 import type { HostMemory, MemoryReadings, MemorySettings } from './create-host-memory';
@@ -47,6 +46,9 @@ export interface CoreDrivers extends LifeDrivers {
 
   // writes the root filesystem of an image's tar into a folder
   readonly writeImageTree: Parameters<typeof createArtifactOperation>[0]['writeTree'];
+
+  // writes a folder to the disk part of some files
+  readonly writeDiskFiles: Parameters<typeof createArtifactOperation>[0]['writeFiles'];
 }
 
 // What the parts of impd bring to an imp's life
@@ -117,7 +119,7 @@ export function createCore(deps: Readonly<CoreDeps>): Core {
   const now = deps.clock.now;
   const settings = deps.settings;
   const parts = deps.parts;
-  const { readings, createTemplates, writeImageTree, ...drivers } = deps.drivers;
+  const { readings, createTemplates, writeImageTree, writeDiskFiles, ...drivers } = deps.drivers;
   const storage = drivers.storage;
 
   // the steps of the operations queue others, and the runner is built from all of them
@@ -127,7 +129,7 @@ export function createCore(deps: Readonly<CoreDeps>): Core {
     db,
     storage,
     writeTree: writeImageTree,
-    writeFiles: writeDiskPart,
+    writeFiles: writeDiskFiles,
     now,
   });
 
