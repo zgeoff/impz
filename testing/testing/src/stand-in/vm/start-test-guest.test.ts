@@ -497,19 +497,6 @@ test.each([
   });
 });
 
-test('it loses a service that the test removes', async () => {
-  const ctx = setupTest();
-
-  const guest = await ctx.startGuest();
-
-  await ctx.readReply({ op: 'services.add', def: { name: 'web', argv: ['serve'] } });
-  await guest.removeService('web');
-
-  const listed = await ctx.readReply({ op: 'services.list' });
-
-  expect(listed).toStrictEqual({ services: [], image_user: 'dev' });
-});
-
 test('it cuts its open connections, and takes new ones', async () => {
   const ctx = setupTest();
 

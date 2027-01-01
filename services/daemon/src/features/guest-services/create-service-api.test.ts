@@ -29,6 +29,7 @@ import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import type { TestGuestStartOptions } from '@impz/testing/stand-in/vm/start-test-guest';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { buildOperationKiller } from '@impz/testing/test-utils/build-operation-killer';
+import { readGuestReply } from '@impz/testing/test-utils/read-guest-reply';
 import { wireGuestServiceDeps } from '@impz/testing/test-utils/wire-guest-service-deps';
 import { ignoreRejection, toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
@@ -213,6 +214,10 @@ async function setupTest(
     stack,
     getVsockPath,
     startOwnGuest,
+
+    // the guest loses a service that impd knows nothing of losing
+    dropGuestService: (id: string, service: string) =>
+      readGuestReply(getVsockPath(id), { op: 'services.remove', service }),
     buildLog,
     closedLogs,
     createReads,
@@ -2124,7 +2129,8 @@ test('it takes the address away of a service that the guest no longer has', asyn
   ctx.fake.agent.version = '0.10.0';
 
   const imp = await createReadyImp(ctx.client, { name: 'dev' });
-  const guest = await ctx.startOwnGuest(imp.id);
+
+  await ctx.startOwnGuest(imp.id);
 
   await ctx.client.services.add({
     name: 'dev',
@@ -2132,7 +2138,7 @@ test('it takes the address away of a service that the guest no longer has', asyn
     port: 3000,
   });
 
-  await guest.removeService('web');
+  await ctx.dropGuestService(imp.id, 'web');
 
   const orphaned = await ctx.client.services.list({ name: 'dev' });
 
@@ -2572,7 +2578,7 @@ test('it keeps a coherent orphan observation across a portless add', async () =>
     port: 9090,
   });
 
-  await guest.removeService('web');
+  await ctx.dropGuestService(imp.id, 'web');
 
   const held = guest.holdNextAnswer('services.list');
   const listing = ctx.client.services.list({ name: imp.name });
