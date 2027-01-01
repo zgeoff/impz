@@ -7,7 +7,7 @@ test('it adds the peer columns to the tickets and sends of a database from befor
   const db = createUnmigratedDatabase();
 
   await runMigrationsTo(db, '060_add_trusted_issuers');
-  await runMigrations(db);
+  await runMigrationsTo(db, '061_add_signed_moves');
 
   const tickets = await runSql(db, `SELECT name FROM pragma_table_info('move_tickets')`);
   const sends = await runSql(db, `SELECT name FROM pragma_table_info('move_sends')`);

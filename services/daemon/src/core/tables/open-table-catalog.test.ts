@@ -7,12 +7,12 @@ async function setupTest() {
   const ctx = await createTestDatabase();
 
   const columns = {
-    checkpoints: {
+    imp_leases: {
       impID: 'imp_id',
-      id: 'id',
+      principal: 'principal',
       label: 'label',
-      diskBytes: 'disk_bytes',
-      sizeBytes: 'size_bytes',
+      display: 'display',
+      until: 'until',
       createdAtMs: 'created_at',
     },
   } as const;
@@ -25,19 +25,17 @@ async function setupTest() {
 test('it rejects a second owner of a table', async () => {
   const ctx = await setupTest();
 
-  ctx.catalog.register('checkpoints', {}, { checkpoints: 'stays' });
+  ctx.catalog.register('leases', {}, { imp_leases: 'stays' });
 
-  expect(() => ctx.catalog.register('other', {}, { checkpoints: 'right' })).toThrow(
-    'already owned',
-  );
+  expect(() => ctx.catalog.register('other', {}, { imp_leases: 'right' })).toThrow('already owned');
 });
 
 test('it rejects duplicate registrations even for different tables', async () => {
   const ctx = await setupTest();
 
-  ctx.catalog.register('checkpoints', {}, {});
+  ctx.catalog.register('leases', {}, {});
 
-  expect(() => ctx.catalog.register('checkpoints', {}, { checkpoints: 'stays' })).toThrow(
+  expect(() => ctx.catalog.register('leases', {}, { imp_leases: 'stays' })).toThrow(
     'already opened',
   );
 });
@@ -46,22 +44,22 @@ test('it rejects a table assigned to both groups without claiming it', async () 
   const ctx = await setupTest();
 
   expect(() =>
-    ctx.catalog.register('checkpoints', { checkpoints: 'outlives' }, { checkpoints: 'right' }),
+    ctx.catalog.register('leases', { imp_leases: 'outlives' }, { imp_leases: 'right' }),
   ).toThrow();
 
-  expect(ctx.catalog.register('checkpoints', {}, { checkpoints: 'stays' }).size).toBe(1);
+  expect(ctx.catalog.register('leases', {}, { imp_leases: 'stays' }).size).toBe(1);
 });
 
 test('it rejects ownership of a core table', async () => {
   const ctx = await setupTest();
 
-  expect(() => ctx.catalog.register('checkpoints', { imps: true }, {})).toThrow('already owned');
+  expect(() => ctx.catalog.register('leases', { imps: true }, {})).toThrow('already owned');
 });
 
 test('it refuses an existing owner before registering a feature', async () => {
   const ctx = await setupTest();
 
-  await expect(openTableCatalog(ctx.db, ctx.columns, ['checkpoints'])).rejects.toThrow(
+  await expect(openTableCatalog(ctx.db, ctx.columns, ['imp_leases'])).rejects.toThrow(
     'already registered',
   );
 });
@@ -79,23 +77,21 @@ test('it rejects multiple fields mapped to one column', async () => {
 
   const catalog = await openTableCatalog(
     ctx.db,
-    { checkpoints: { ...ctx.columns.checkpoints, alias: 'imp_id' } },
+    { imp_leases: { ...ctx.columns.imp_leases, alias: 'imp_id' } },
     [],
   );
 
-  expect(() => catalog.register('checkpoints', {}, { checkpoints: 'stays' })).toThrow(
-    'Invalid columns',
-  );
+  expect(() => catalog.register('leases', {}, { imp_leases: 'stays' })).toThrow('Invalid columns');
 });
 
 test('it refuses to scope a per-imp table without the impID mapping', async () => {
   const ctx = await setupTest();
 
-  const { impID, ...rest } = ctx.columns.checkpoints;
+  const { impID, ...rest } = ctx.columns.imp_leases;
 
-  const catalog = await openTableCatalog(ctx.db, { checkpoints: { ...rest, other: impID } }, []);
+  const catalog = await openTableCatalog(ctx.db, { imp_leases: { ...rest, other: impID } }, []);
 
-  expect(() => catalog.register('checkpoints', {}, { checkpoints: 'stays' })).toThrow('impID');
+  expect(() => catalog.register('leases', {}, { imp_leases: 'stays' })).toThrow('impID');
 });
 
 test('it checks the reference and cascade rather than accepting a field named impID', async () => {
@@ -103,18 +99,18 @@ test('it checks the reference and cascade rather than accepting a field named im
 
   const catalog = await openTableCatalog(
     ctx.db,
-    { checkpoints: { ...ctx.columns.checkpoints, impID: 'label', label: 'imp_id' } },
+    { imp_leases: { ...ctx.columns.imp_leases, impID: 'label', label: 'imp_id' } },
     [],
   );
 
-  expect(() => catalog.register('checkpoints', {}, { checkpoints: 'stays' })).toThrow('impID');
+  expect(() => catalog.register('leases', {}, { imp_leases: 'stays' })).toThrow('impID');
 });
 
 test('it rejects undeclared secret columns', async () => {
   const ctx = await setupTest();
 
   expect(() =>
-    ctx.catalog.register('checkpoints', {}, { checkpoints: 'stays' }, { checkpoints: ['missing'] }),
+    ctx.catalog.register('leases', {}, { imp_leases: 'stays' }, { imp_leases: ['missing'] }),
   ).toThrow('secret');
 });
 
@@ -129,7 +125,7 @@ test('it reserves cold boot history to the core', async () => {
 test('it refuses an owner that is not in the part list', async () => {
   const ctx = await setupTest();
 
-  ctx.catalog.register('scores', {}, { checkpoints: 'stays' });
+  ctx.catalog.register('scores', {}, { imp_leases: 'stays' });
 
   expect(() => {
     ctx.catalog.requireOwners(new Set(['awards']));
@@ -140,11 +136,11 @@ test('it refuses a claim by a different part even if the declared owner has yet 
   const ctx = await setupTest();
 
   const catalog = await openTableCatalog(ctx.db, ctx.columns, [], {
-    declaredOwners: { checkpoints: { feature: 'checkpoints', rule: 'stays' } },
+    declaredOwners: { imp_leases: { feature: 'leases', rule: 'stays' } },
   });
 
-  expect(() => catalog.register('costs', {}, { checkpoints: 'stays' })).toThrow(
-    'Wrong table owner: checkpoints',
+  expect(() => catalog.register('costs', {}, { imp_leases: 'stays' })).toThrow(
+    'Wrong table owner: imp_leases',
   );
 });
 
@@ -152,11 +148,11 @@ test('it refuses revocation rights when a part declares that its rows stay', asy
   const ctx = await setupTest();
 
   const catalog = await openTableCatalog(ctx.db, ctx.columns, [], {
-    declaredOwners: { checkpoints: { feature: 'checkpoints', rule: 'stays' } },
+    declaredOwners: { imp_leases: { feature: 'leases', rule: 'stays' } },
   });
 
-  expect(() => catalog.register('checkpoints', {}, { checkpoints: 'right' })).toThrow(
-    'Wrong table rule: checkpoints',
+  expect(() => catalog.register('leases', {}, { imp_leases: 'right' })).toThrow(
+    'Wrong table rule: imp_leases',
   );
 });
 
@@ -177,11 +173,11 @@ test('it refuses an unowned physical table even when running with no parts', asy
   const ctx = await setupTest();
   const layout = await readTableLayout(ctx.db, 'imps');
 
-  const existing = [...layout.keys()].filter((name) => name !== 'checkpoints');
+  const existing = [...layout.keys()].filter((name) => name !== 'imp_leases');
 
   const catalog = await openTableCatalog(ctx.db, ctx.columns, existing, { parts: 'none' });
 
   expect(() => {
     catalog.requireOwners(new Set());
-  }).toThrowWithMessage(Error, /: checkpoints\. .*drop it/v);
+  }).toThrowWithMessage(Error, /: imp_leases\. .*drop it/v);
 });

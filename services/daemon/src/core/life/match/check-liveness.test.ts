@@ -82,7 +82,6 @@ async function setupTest(options: TestImpdOptions = {}) {
     host: { cgroups: null },
     cgroups: buildStubCpuCgroups().cgroups,
     sleepMemory: createSleepMemory({ ...harness, disk: harness.impd.disk }),
-    adoptedHandles: new Map(),
     tracker: { endVm: () => {} },
     sightings: { readLastSeenAt: () => null },
     faults: createKernelFaultReader({

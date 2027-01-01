@@ -118,9 +118,6 @@ export interface AdoptedVm {
   // a stray of the imp's socket that the adoption could not stop is still running
   readonly hasLiveStrays: boolean;
 
-  // the VM is the one that a row an older impd wrote, with a pid and no VM ID, names
-  readonly isNamedByLegacyRow: boolean;
-
   // places the VM in its imp's cgroup, for an imp whose row lets a guest run
   readonly adoptCgroup: (placement: Pick<VmPlacement, 'cpu' | 'memoryMib'>) => void;
 
@@ -507,9 +504,6 @@ export interface KnownImp {
   // what logs show in place of the ID
   readonly name: string;
   readonly jailUid: number | null;
-
-  // the pid that an older impd kept for the imp's VM
-  readonly legacyPid: number | null;
 }
 
 // Runs VMs, and decides nothing about an imp. A call takes its plan again, because the step that

@@ -1333,11 +1333,7 @@ test('#runMigrations gives each send in flight the step its marks show in the mo
 
   await runMigrationsTo(db, '041_add_move_send_steps');
 
-  const rows = await db
-    .selectFrom('move_sends')
-    .select(['imp_id', 'step', 'halted'])
-    .orderBy('imp_id')
-    .execute();
+  const rows = await runSql(db, 'SELECT imp_id, step, halted FROM move_sends ORDER BY imp_id');
 
   expect(rows).toStrictEqual([
     { imp_id: 'a', step: 'prepared', halted: 0 },

@@ -35,10 +35,7 @@ export async function checkLiveness(
     (await context.sleepMemory.readLoaded(imp.id)) === null &&
     !(await probeOpenWake(context.db, imp.id));
 
-  const handle =
-    imp.vmId === null
-      ? (context.adoptedHandles.get(imp.id) ?? null)
-      : buildFirecrackerHandle(imp.vmId);
+  const handle = imp.vmId === null ? null : buildFirecrackerHandle(imp.vmId);
 
   if (imp.state === 'error' && handle !== null) {
     context.faults.sampleKernelFault(imp);

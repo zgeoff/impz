@@ -1,7 +1,7 @@
 // Written by kysely-codegen from the migrated database: run
 // `bun run render:db-schema` after a migration, never edit it by hand.
 
-import type { ImpKind, MoveSendStep, SendOutcome, SendPhase } from "./types";
+import type { SendOutcome, SendPhase } from "./types";
 import type { ApiActor, AuditRefusal, ColdBootCause, GuestArch, ImpState, Scope } from "@impz/api";
 import type { ColumnType } from "kysely";
 
@@ -109,15 +109,6 @@ export interface CheckpointPins {
   imp_id: string;
 }
 
-export interface Checkpoints {
-  created_at: number;
-  disk_bytes: Generated<number>;
-  id: string;
-  imp_id: string;
-  label: string | null;
-  size_bytes: number | null;
-}
-
 export interface EgressPolicies {
   allow: string;
   imp_id: string;
@@ -216,11 +207,6 @@ export interface ImpLeases {
   until: number | null;
 }
 
-export interface ImpLegacyVms {
-  imp_id: string;
-  pid: number;
-}
-
 export interface Imps {
   awake_ms: Generated<number>;
   awake_since: number | null;
@@ -236,8 +222,6 @@ export interface Imps {
   disk_bytes: Generated<ColumnType<number, number, never>>;
   disk_changed_at_ms: Generated<ColumnType<number, number, never>>;
   disk_grow_pending: Generated<ColumnType<number, number, never>>;
-  egress_allow: Generated<string>;
-  egress_policy: Generated<string>;
   error: string | null;
   firecracker_version: string | null;
   guest_link: string | null;
@@ -248,22 +232,18 @@ export interface Imps {
   identity_reset_pending: Generated<number>;
   image_artifact_id: string | null;
   image_digest: Generated<string>;
-  image_id: string | null;
   image_name: string | null;
   ip: string;
   jail_uid: number | null;
-  kind: Generated<ImpKind>;
   labels: Generated<string>;
   last_active_at: number;
   last_request_at: number | null;
   max_memory_mib: number | null;
-  memory_fork_pending: Generated<number>;
   memory_mib: number;
   move_state: string | null;
   move_ticket_id: string | null;
   name: string;
   next_boot_cause: ColdBootCause | null;
-  oops_boot_id: string | null;
   oops_hold: Generated<number>;
   owner_iss: string | null;
   owner_sub: string | null;
@@ -294,26 +274,6 @@ export interface MoveSendOutcomes {
   ticket_id: string;
 }
 
-export interface MoveSendReads {
-  digest: string;
-  ticket_id: string;
-}
-
-export interface MoveSends {
-  created_at: number;
-  error: string | null;
-  halted: Generated<number>;
-  imp_id: string;
-  mode: Generated<"files" | "zfs">;
-  peer_issuer: string | null;
-  peer_url: string | null;
-  receipt: string | null;
-  step: Generated<MoveSendStep>;
-  ticket: string | null;
-  total_bytes: number;
-  warm: Generated<number>;
-}
-
 export interface MoveSendTickets {
   done_at: number | null;
   done_requested_at: number | null;
@@ -327,33 +287,6 @@ export interface MoveSendTickets {
   phase: SendPhase;
   secret_sha256: string;
   set_name: string;
-}
-
-export interface MoveTickets {
-  bytes: number;
-  checkpoint_bytes: Generated<number>;
-  checkpoints: Generated<number>;
-  commit_until: number | null;
-  committed_at: number | null;
-  disk_bytes: number | null;
-  format: Generated<"disk" | "zfs-stream">;
-  id: string;
-  imp_id: string | null;
-  issued_at: number;
-  kind: Generated<"stream" | "set">;
-  max_checkpoint_disk_bytes: Generated<number>;
-  name: string;
-  peer_issuer: string | null;
-  project: string | null;
-  receipt: string | null;
-  reissued_from: string | null;
-  secret_sha256: string;
-  set_secret: string | null;
-  slot: number | null;
-  stream_by: number;
-  stream_bytes: number | null;
-  stream_used_at: number | null;
-  warm: string | null;
 }
 
 export interface NetworkMembers {
@@ -626,14 +559,6 @@ export interface SessionLogFolders {
   legacy: number;
 }
 
-export interface SetIndexes {
-  created_at: number;
-  digest: string;
-  holder: string;
-  index_json: string;
-  name: string;
-}
-
 export interface SlotLeases {
   attachment: string;
   imp_id: string;
@@ -719,7 +644,6 @@ export interface DB {
   broker_audit: BrokerAudit;
   broker_trust: BrokerTrust;
   checkpoint_pins: CheckpointPins;
-  checkpoints: Checkpoints;
   egress_policies: EgressPolicies;
   ended_sessions: EndedSessions;
   event_log: EventLog;
@@ -734,15 +658,11 @@ export interface DB {
   image_names: ImageNames;
   imp_cold_boots: ImpColdBoots;
   imp_leases: ImpLeases;
-  imp_legacy_vms: ImpLegacyVms;
   imps: Imps;
   move_handovers: MoveHandovers;
   move_lineage: MoveLineage;
   move_send_outcomes: MoveSendOutcomes;
-  move_send_reads: MoveSendReads;
   move_send_tickets: MoveSendTickets;
-  move_sends: MoveSends;
-  move_tickets: MoveTickets;
   network_members: NetworkMembers;
   networks: Networks;
   oauthAccessToken: OauthAccessToken;
@@ -766,7 +686,6 @@ export interface DB {
   send_tickets: SendTickets;
   session: Session;
   session_log_folders: SessionLogFolders;
-  set_indexes: SetIndexes;
   slot_leases: SlotLeases;
   token_ssh_keys: TokenSshKeys;
   tokens: Tokens;

@@ -74,7 +74,7 @@ test('it runs again after a run that failed to rebuild the artifacts left nothin
   await expect(failed).rejects.toThrow('artifacts_rebuilt already exists');
 
   await runSql(db, 'DROP TABLE artifacts_rebuilt');
-  await runMigrations(db);
+  await runMigrationsTo(db, '076_add_set_move_checkpoints');
 
   const tickets = await runSql(db, 'SELECT checkpoints FROM move_tickets');
 
@@ -84,7 +84,7 @@ test('it runs again after a run that failed to rebuild the artifacts left nothin
 test('it refuses a ticket with a negative count of checkpoints', async () => {
   const db = createUnmigratedDatabase();
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '076_add_set_move_checkpoints');
 
   const insert = runSql(
     db,

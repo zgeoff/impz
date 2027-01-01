@@ -3,12 +3,7 @@ import type { Imps } from '../../platform/db/db';
 import type { Imp } from './imp';
 
 test("it doesn't compile when a column of the imp row has no place", () => {
-  type Place =
-    | keyof Imp
-    | 'the core only'
-    | 'the slot lease, the saved memory or the VM driver'
-    | 'network policy'
-    | 'dropped';
+  type Place = keyof Imp | 'the core only' | 'the slot lease, the saved memory or the VM driver';
 
   type Places<Row> = Readonly<Record<keyof Row, Place>>;
 
@@ -41,7 +36,6 @@ test("it doesn't compile when a column of the imp row has no place", () => {
     claim_refusal: 'claim',
     claim_owner_may: 'claim',
     claim_hidden: 'claim',
-    kind: 'claim',
     move_state: 'claim',
     move_ticket_id: 'claim',
     created_at: 'createdAtMs',
@@ -56,16 +50,11 @@ test("it doesn't compile when a column of the imp row has no place", () => {
     awake_since: 'the core only',
     next_boot_cause: 'the core only',
     oops_hold: 'hasHostFaultHold',
-    oops_boot_id: 'the core only',
     host_fault_boot_id: 'hostFaultBootID',
     ip: 'the slot lease, the saved memory or the VM driver',
     guest_link: 'the slot lease, the saved memory or the VM driver',
     jail_uid: 'the slot lease, the saved memory or the VM driver',
-    egress_policy: 'network policy',
-    egress_allow: 'network policy',
-    image_artifact_id: 'dropped',
-    image_id: 'dropped',
-    memory_fork_pending: 'dropped',
+    image_artifact_id: 'the core only',
   } as const satisfies Places<Imps>;
 
   type NewColumn = Imps & { later: string };

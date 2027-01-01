@@ -16,13 +16,13 @@ import { createTurns } from '../turns/create-turns';
 async function setupTest() {
   const database = await createTestDatabase();
 
-  const checkpointColumns = {
-    checkpoints: {
+  const leaseColumns = {
+    imp_leases: {
       impID: 'imp_id',
-      id: 'id',
+      principal: 'principal',
       label: 'label',
-      diskBytes: 'disk_bytes',
-      sizeBytes: 'size_bytes',
+      display: 'display',
+      until: 'until',
       createdAtMs: 'created_at',
     },
   } as const;
@@ -47,19 +47,17 @@ async function setupTest() {
   const busy = new Set<string>();
 
   const core = await openTableCore(database.db, {
-    columns: { ...columns, ...checkpointColumns },
+    columns: { ...columns, ...leaseColumns },
     existing: [],
     reservedLabels: ['held', 'admin--bay'],
     activity: { isBusy: (id) => busy.has(id), uses: () => ({ proxy: 1 }) },
   });
 
-  const checkpoints = core.openTables<{ own: object; perImp: TableRows<typeof checkpointColumns> }>(
-    {
-      feature: 'checkpoints',
-      own: {},
-      perImp: { checkpoints: 'stays' },
-    },
-  );
+  const leases = core.openTables<{ own: object; perImp: TableRows<typeof leaseColumns> }>({
+    feature: 'leases',
+    own: {},
+    perImp: { imp_leases: 'stays' },
+  });
 
   const tickets = core.openTables<{ own: TableRows<typeof columns>; perImp: object }>({
     feature: 'moves',
@@ -69,7 +67,7 @@ async function setupTest() {
 
   const moves = createMoveClaims(core);
 
-  return { ...database, core, checkpoints, tickets, moves, busy };
+  return { ...database, core, leases, tickets, moves, busy };
 }
 
 test('it checks the live imp without acquiring a turn or writing an event', async () => {
@@ -185,9 +183,7 @@ test('it expires write proofs as a claim starts, changes token, and becomes remo
 
         invariant(!isRefused(claimed));
 
-        await expect(ctx.checkpoints.removeFor(trx, free, 'checkpoints', {})).rejects.toThrow(
-          'proof',
-        );
+        await expect(ctx.leases.removeFor(trx, free, 'imp_leases', {})).rejects.toThrow('proof');
 
         const ask = { id, by: 'impd', token: first } as const;
 
@@ -198,10 +194,7 @@ test('it expires write proofs as a claim starts, changes token, and becomes remo
         invariant(!isRefused(removed));
 
         await expect(ctx.core.imps.writeImp(trx, claimed, {})).rejects.toThrow('proof');
-
-        await expect(ctx.checkpoints.removeFor(trx, removed, 'checkpoints', {})).rejects.toThrow(
-          'proof',
-        );
+        await expect(ctx.leases.removeFor(trx, removed, 'imp_leases', {})).rejects.toThrow('proof');
 
         const stale = await ctx.core.imps.writeImp(trx, ask, {});
 
@@ -315,7 +308,7 @@ test('it expires a receiving proof before a pending write can cross claim releas
     invariant(!isRefused(proof));
 
     const release = ctx.core.imps.writeImp(trx, ask, { claim: null });
-    const stale = ctx.checkpoints.removeFor(trx, proof, 'checkpoints', {});
+    const stale = ctx.leases.removeFor(trx, proof, 'imp_leases', {});
 
     const freed = await release;
 
@@ -323,11 +316,11 @@ test('it expires a receiving proof before a pending write can cross claim releas
 
     await expect(stale).rejects.toThrow('proof');
 
-    await ctx.checkpoints.putFor(trx, freed, 'checkpoints', {
-      id: 'first',
+    await ctx.leases.putFor(trx, freed, 'imp_leases', {
+      principal: 'first',
       label: 'queue',
-      diskBytes: 24,
-      sizeBytes: 15,
+      display: 'first',
+      until: 15,
       createdAtMs: 5,
     });
 
@@ -336,7 +329,7 @@ test('it expires a receiving proof before a pending write can cross claim releas
 
   expect(result).toMatchObject({ code: 'CLAIM_ENDED' });
 
-  const rows = await ctx.checkpoints.select().from('checkpoints').list();
+  const rows = await ctx.leases.select().from('imp_leases').list();
 
   expect(rows).toStrictEqual([]);
 });
@@ -385,11 +378,11 @@ test('it expires both proofs after handing an imp over, before any further SQL',
 
     invariant(!isRefused(moved));
 
-    const row = { id: 'first', diskBytes: 24, label: 'once', sizeBytes: null, createdAtMs: 5 };
+    const row = { principal: 'a', label: 'once', display: 'a', until: null, createdAtMs: 5 };
     const log = buildStatementLog(ctx.db);
 
-    await expect(ctx.checkpoints.putFor(trx, proof, 'checkpoints', row)).rejects.toThrow('proof');
-    await expect(ctx.checkpoints.putFor(trx, moved, 'checkpoints', row)).rejects.toThrow('proof');
+    await expect(ctx.leases.putFor(trx, proof, 'imp_leases', row)).rejects.toThrow('proof');
+    await expect(ctx.leases.putFor(trx, moved, 'imp_leases', row)).rejects.toThrow('proof');
     await expect(ctx.core.imps.writeImp(trx, proof, {})).rejects.toThrow('proof');
     await expect(ctx.core.imps.writeImp(trx, moved, {})).rejects.toThrow('proof');
 
@@ -569,7 +562,7 @@ test('it expires a sending proof when replacing the claim as the ticket changes'
 
     const log = buildStatementLog(ctx.db);
 
-    await expect(ctx.checkpoints.removeFor(trx, proof, 'checkpoints', {})).rejects.toThrow('proof');
+    await expect(ctx.leases.removeFor(trx, proof, 'imp_leases', {})).rejects.toThrow('proof');
     await expect(ctx.core.imps.writeImp(trx, proof, {})).rejects.toThrow('proof');
 
     expect(log.statements).toStrictEqual([]);

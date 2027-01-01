@@ -155,27 +155,27 @@ test('it keeps the rows that point a foreign key at an imp, still pointing at it
   await ctx.insertImp(1);
   await ctx.insertDependentRows('imp-1');
 
-  await runMigrations(ctx.db);
+  await runMigrationsTo(ctx.db, '057_add_imp_owner_project_labels');
 
   const result = await sql`
     SELECT 'checkpoints' AS table_name, imp_id FROM checkpoints
+    UNION ALL SELECT 'broker_sessions', imp_id FROM broker_sessions
     UNION ALL SELECT 'grants', imp_id FROM grants
     UNION ALL SELECT 'network_members', imp_id FROM network_members
     UNION ALL SELECT 'imp_leases', imp_id FROM imp_leases
     UNION ALL SELECT 'imp_cold_boots', imp_id FROM imp_cold_boots
-    UNION ALL SELECT 'prepared_sessions', imp_id FROM prepared_sessions
     UNION ALL SELECT 'imp_legacy_vms', imp_id FROM imp_legacy_vms
     ORDER BY table_name
   `.execute(ctx.db);
 
   expect(result.rows).toStrictEqual([
+    { table_name: 'broker_sessions', imp_id: 'imp-1' },
     { table_name: 'checkpoints', imp_id: 'imp-1' },
     { table_name: 'grants', imp_id: 'imp-1' },
     { table_name: 'imp_cold_boots', imp_id: 'imp-1' },
     { table_name: 'imp_leases', imp_id: 'imp-1' },
     { table_name: 'imp_legacy_vms', imp_id: 'imp-1' },
     { table_name: 'network_members', imp_id: 'imp-1' },
-    { table_name: 'prepared_sessions', imp_id: 'imp-1' },
   ]);
 });
 

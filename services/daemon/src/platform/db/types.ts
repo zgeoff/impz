@@ -17,8 +17,6 @@ export type SendPhase = 'open' | 'fetched' | 'accepted' | 'committed';
 
 export type SendOutcome = 'moved' | 'aborted';
 
-export type MoveSendStep = 'prepared' | 'streaming' | 'sent';
-
 type DiskColumn = 'disk_bytes' | 'disk_changed_at_ms' | 'disk_grow_pending';
 
 // Only writeImpFact opens this view of imps on its transaction.

@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 import { sql } from 'kysely';
-import { readLegacyVmPids } from '../../../core/life/match/read-legacy-vm-pids';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { readImpById } from '../list-imps';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
@@ -69,9 +68,9 @@ test('it keeps the pid of each running imp with no vm_id for the startup adoptio
       ('imp-asleep', 'asleep', 'img-old', 'sha256:aaaa', 'sleeping', 1, 256, 3, '10.66.0.4', 1, 1, 6262, NULL)
   `.execute(db);
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '050_drop_imp_pid');
 
-  const legacyPids = await readLegacyVmPids(db);
+  const kept = await sql`SELECT imp_id, pid FROM imp_legacy_vms`.execute(db);
 
-  expect(legacyPids).toStrictEqual(new Map([['imp-legacy', 4242]]));
+  expect(kept.rows).toStrictEqual([{ imp_id: 'imp-legacy', pid: 4242 }]);
 });

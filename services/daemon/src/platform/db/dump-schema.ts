@@ -18,9 +18,7 @@ const CUSTOM_IMPORTS = {
   AuditRefusal: '@impz/api',
   ColdBootCause: '@impz/api',
   GuestArch: '@impz/api',
-  ImpKind: './types',
   ImpState: '@impz/api',
-  MoveSendStep: './types',
   SendOutcome: './types',
   SendPhase: './types',
   Scope: '@impz/api',
@@ -62,21 +60,10 @@ const COLUMN_OVERRIDES = {
   'imps.disk_bytes': IMP_DISK_COLUMN,
   'imps.disk_changed_at_ms': IMP_DISK_COLUMN,
   'imps.disk_grow_pending': IMP_DISK_COLUMN,
-  'imps.kind': new GenericExpressionNode('Generated', [new IdentifierNode('ImpKind')]),
   'imps.next_boot_cause': new IdentifierNode('ColdBootCause'),
   'imps.state': new IdentifierNode('ImpState'),
-  'move_sends.mode': new GenericExpressionNode('Generated', [
-    new UnionExpressionNode([new LiteralNode('files'), new LiteralNode('zfs')]),
-  ]),
-  'move_sends.step': new GenericExpressionNode('Generated', [new IdentifierNode('MoveSendStep')]),
   'move_send_outcomes.outcome': new IdentifierNode('SendOutcome'),
   'move_send_tickets.phase': new IdentifierNode('SendPhase'),
-  'move_tickets.kind': new GenericExpressionNode('Generated', [
-    new UnionExpressionNode([new LiteralNode('stream'), new LiteralNode('set')]),
-  ]),
-  'move_tickets.format': new GenericExpressionNode('Generated', [
-    new UnionExpressionNode([new LiteralNode('disk'), new LiteralNode('zfs-stream')]),
-  ]),
   'receive_tickets.phase': new UnionExpressionNode(
     ['fetching', 'asking', 'here', 'done', 'dropping', 'dropped'].map(
       (phase) => new LiteralNode(phase),

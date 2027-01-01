@@ -23,7 +23,7 @@ test('it adds part digests that an existing artifact leaves empty', async () => 
 test('it adds a table of set indexes keyed by the set name', async () => {
   const db = createUnmigratedDatabase();
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '065_add_set_indexes_and_part_digests');
 
   await sql`
     INSERT INTO set_indexes (name, index_json, digest, holder, created_at)

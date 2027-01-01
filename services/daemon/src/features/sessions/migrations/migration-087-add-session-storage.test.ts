@@ -195,18 +195,24 @@ test.each([
       ? [{ imp_id: 'old', folder: expect.stringMatching(/^[0-9a-f]{32}$/u), legacy: 1 }]
       : recorded;
 
-  const movedColumns = new Set([
+  const goneColumns = new Set([
+    'egress_allow',
+    'egress_policy',
     'exposure',
+    'image_id',
+    'kind',
+    'memory_fork_pending',
+    'oops_boot_id',
     'public_auth',
-    'public_user',
     'public_hash',
+    'public_user',
     'trust_pending',
   ]);
 
   const oldImps = z.array(z.record(z.string(), z.unknown())).parse(before.predecessor.imps);
 
   const keptImps = oldImps.map((imp) =>
-    Object.fromEntries(Object.entries(imp).filter(([column]) => !movedColumns.has(column))),
+    Object.fromEntries(Object.entries(imp).filter(([column]) => !goneColumns.has(column))),
   );
 
   expect(recovered).toStrictEqual({

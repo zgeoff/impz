@@ -326,9 +326,9 @@ test('#createImp throws when every jail uid is taken', async () => {
   const image = await createImage(ctx.db, buildMockNewImage());
 
   await sql`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ${JAIL_UIDS.count})
-    INSERT INTO imps (id, name, image_id, state, vcpus, memory_mib, slot, ip, created_at,
+    INSERT INTO imps (id, name, state, vcpus, memory_mib, slot, ip, created_at,
       last_active_at, jail_uid)
-    SELECT 'imp-' || i, 'imp-' || i, ${image.id}, 'stopped', 1, 512, i, 'ip-' || i, 0, 0,
+    SELECT 'imp-' || i, 'imp-' || i, 'stopped', 1, 512, i, 'ip-' || i, 0, 0,
       ${JAIL_UIDS.first} + i
     FROM n`.execute(ctx.db);
 

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { sql } from 'kysely';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
-import { runMigrations, runMigrationsTo } from '../run-migrations';
+import { runMigrationsTo } from '../run-migrations';
 
 test('it adds a memory fork flag that an existing imp leaves off', async () => {
   const db = createUnmigratedDatabase();
@@ -13,7 +13,7 @@ test('it adds a memory fork flag that an existing imp leaves off', async () => {
     VALUES ('i_old', 'old', 1, 256, 1, '10.0.0.1', 1, 1, 'sleeping')
   `.execute(db);
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '063_add_imp_memory_fork_pending');
 
   const rows = await sql`
     SELECT memory_fork_pending FROM imps WHERE name = 'old'
