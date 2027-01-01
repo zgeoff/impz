@@ -33,7 +33,9 @@ export function buildOperationTrace(db: DirectImpDatabase) {
   const cursor = { committed: 0 };
 
   hookSQLiteStatements(db.sqlite, (statement) => {
-    if (!/^(?:commit|rollback)\b/iu.test(statement)) {
+    const isRollback = /^rollback\b(?!\s+(?:transaction\s+)?to\b)/iu.test(statement);
+
+    if (!isRollback && !/^commit\b/iu.test(statement)) {
       return;
     }
 
@@ -45,7 +47,7 @@ export function buildOperationTrace(db: DirectImpDatabase) {
 
     writes.push(effects.map((row) => row.effect).join(', '));
 
-    if (/^rollback\b/iu.test(statement)) {
+    if (isRollback) {
       rolledBack.push(writes.length);
     } else {
       cursor.committed += effects.length;
