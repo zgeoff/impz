@@ -1,6 +1,7 @@
 import type { OperationIdSource, OperationRunner } from '@impz/durable';
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import type { NewImps } from '../core/create/create-new-imps';
 import { defineCreateOperation } from '../core/create/define-create-operation';
 import type { CreateOperation } from '../core/create/types';
 import { createGrowOperation } from '../core/life/grow/create-grow-operation';
@@ -9,8 +10,7 @@ import { createRestartOperation } from '../core/life/restart/create-restart-oper
 import { createRestoreOperation } from '../core/life/restore/create-restore-operation';
 import { createStoredStops } from '../core/life/stop/create-stored-stops';
 import type { StopPart } from '../core/life/stop/types';
-import type { ImpCreateOperations, ImpCreates } from '../imps/imps/create-imp-creates';
-import type { Imps } from '../imps/imps/imp-service';
+import type { ImpWork, Imps } from '../imps/imps/imp-service';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 
@@ -30,10 +30,10 @@ interface CreatesLink {
     ReturnType<typeof createParkedRemovals>['definition'],
   ];
 
-  readonly work: ImpCreateOperations;
+  readonly work: ImpWork;
 
   // gives the operations the steps that the imp service has
-  readonly connect: (imps: Pick<Imps, 'creates' | 'observeStop' | 'readStopGuest'>) => ImpCreates;
+  readonly connect: (imps: Pick<Imps, 'creates' | 'observeStop' | 'readStopGuest'>) => NewImps;
 }
 
 // The steps of a create run in the imp service, which is built from the runner that runs them
@@ -45,13 +45,13 @@ export function createCreatesLink(
   }>,
   capture: Readonly<{
     abandoned: Parameters<typeof createParkedRemovals>[0]['abandonedCaptures'];
-    canUndoStage: ImpCreateOperations['canUndoCaptureStage'];
+    canUndoStage: ImpWork['canUndoCaptureStage'];
   }>,
 ): CreatesLink {
   const deps = { ids: source.operationIds, findRunner };
 
   const holder: {
-    creates: ImpCreates | null;
+    creates: NewImps | null;
     stop?: Imps['observeStop'];
     guest?: Imps['readStopGuest'];
   } = { creates: null };

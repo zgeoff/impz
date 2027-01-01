@@ -34,7 +34,7 @@ export function createImpdServices(
     beginner: Pick<Beginner, 'begin' | 'runApart' | 'noteStored'>;
     capture: ReturnType<ImpdStorage['createCapture']>;
     templateOperation: ReturnType<typeof createTemplateOperation>;
-    creates: Pick<Imps['creates'], 'startRestore' | 'runCreate' | 'requireCreatable'>;
+    creates: Pick<Imps['creates'], 'runCreate' | 'requireCreatable'>;
     saved: Awaited<ReturnType<typeof createImpdFiles>>;
     core: CheckpointCore;
   }>,
@@ -94,7 +94,7 @@ export function createImpdServices(
     begin: work.beginner.begin,
     withImp: parts.imps.withImp,
     captureDisk: capture.captureDisk,
-    startRestore: work.creates.startRestore,
+    startRestore: parts.imps.startRestore,
     storage,
     diskBudget: parts.storage.diskBudget,
     readRetention: parts.storage.readRetention,

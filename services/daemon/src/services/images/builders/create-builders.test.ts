@@ -1631,7 +1631,7 @@ test('it removes the builder of a failed boot once its VM can be stopped', async
 
   ctx.fake.setOwner(pid, { uid: process.getuid?.() ?? 0, cgroup: null });
 
-  await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+  await ctx.imps.retryParked(new AbortController().signal);
 
   await waitFor(() => {
     expect(ctx.impd.governed.operations.listParked()).toBeEmpty();
@@ -1862,7 +1862,7 @@ test.each([
     expect(readFailures()).toHaveLength(2);
   });
 
-  await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+  await ctx.imps.retryParked(new AbortController().signal);
   await ctx.imps.createImp({ id: imp.id, name: 'mine', image: 'base' });
   await scenario.prepare(ctx, imp.id);
 

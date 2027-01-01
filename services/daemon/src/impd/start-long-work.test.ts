@@ -19,8 +19,8 @@ test('it hands claims to their owners only once the cut work has the turns of it
       stopping: new AbortController().signal,
     },
     {
-      creates: {
-        resumeCreates: () => {
+      imps: {
+        resumeOpenWork: () => {
           calls.push('- resume the cut work');
 
           return turns.promise;

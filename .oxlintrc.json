@@ -513,6 +513,15 @@
             "services/daemon/src/vm/sleep/vm-identity.ts",
             "services/daemon/src/vm/storage/build-imp-paths.ts"
           ],
+          "daemon-core-recovery": ["services/daemon/src/core/life/recovery/**"],
+          // what each kind of cut or parked work stored, and what its retry leaves to settle
+          "daemon-recovery-dependencies": [
+            "services/daemon/src/core/capture/memory-capture-params.ts",
+            "services/daemon/src/core/life/remove/{read-open-removals,types}.ts",
+            "services/daemon/src/core/life/sleep/{create-paused-guests,sleep-params}.ts",
+            "services/daemon/src/core/life/stop/create-stored-stops.ts",
+            "services/daemon/src/core/uses/create-use-tracker.ts"
+          ],
           "daemon-core-wake": ["services/daemon/src/core/life/wake/**"],
           "daemon-restore-dependencies": [
             "services/daemon/src/core/files/build-sleep-tag.ts",
@@ -1453,14 +1462,33 @@
               "daemon-core-hooks",
               "daemon-core-boot",
               "daemon-core-restore",
+              "daemon-operation-starter-format",
               "daemon-restore-dependencies",
               "daemon-platform",
               "daemon-disk-contract",
               "daemon-driver-types",
               "daemon-state-input",
-              "daemon-held-record"
+              "daemon-held-record",
+              "daemon-target-check"
             ],
             "reason": "Pass the VM and artifact services to the restore under the held turn."
+          },
+          {
+            "name": "daemon-layer-core-recovery",
+            "from": ["daemon-core-recovery"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-claim-contract",
+              "daemon-core-recovery",
+              "daemon-held-record",
+              "daemon-imp-operation-kinds",
+              "daemon-platform",
+              "daemon-recovery-dependencies",
+              "daemon-state-input",
+              "daemon-turn-entry",
+              "daemon-vm-contract"
+            ],
+            "reason": "Pass in what goes on with each kind of work. The recovery only takes the imp's turn for it."
           },
           {
             "name": "daemon-layer-imps",
@@ -1506,6 +1534,7 @@
               "daemon-core-vms",
               "daemon-core-wake",
               "daemon-core-grow",
+              "daemon-core-recovery",
               "daemon-core-restart",
               "daemon-core-restore",
               "daemon-core-saved-memory",
@@ -2286,6 +2315,7 @@
               "daemon-core-vms",
               "daemon-core-wake",
               "daemon-core-grow",
+              "daemon-core-recovery",
               "daemon-core-restart",
               "daemon-core-restore",
               "daemon-core-saved-memory",

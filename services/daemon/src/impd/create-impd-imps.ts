@@ -2,6 +2,7 @@ import type { OperationRunner } from '@impz/durable';
 import { formatSubnet } from '@impz/shared/addresses/parse-ipv4';
 import invariant from 'tiny-invariant';
 import type { Config } from '../config';
+import type { NewImps } from '../core/create/create-new-imps';
 import type { Ipv6Plan } from '../core/drivers/network/types';
 import { findImpHandle } from '../core/drivers/vm/find-imp-handle';
 import type { VmDriver } from '../core/drivers/vm/types';
@@ -22,7 +23,6 @@ import type { StartHookCalls } from '../core/life/hooks/types';
 import type { MemoryLoads } from '../core/life/load/types';
 import { getPoolChargeMib } from '../core/life/start/get-pool-charge-mib';
 import type { Boots } from '../core/life/start/types';
-import type { ImpCreates } from '../imps/imps/create-imp-creates';
 import { createImpService } from '../imps/imps/imp-service';
 import type { ImpServiceDeps, Imps } from '../imps/imps/imp-service';
 import { listImps } from '../platform/db/list-imps';
@@ -75,7 +75,7 @@ export interface GovernedParts extends Pick<ImpServiceDeps, 'impParts' | 'inners
 
 export interface GovernedImps {
   readonly imps: Imps;
-  readonly creates: ImpCreates;
+  readonly creates: NewImps;
 
   // the boots, the loads and the VM runtime, for the composition root's tests: only impd's own
   // layers call them

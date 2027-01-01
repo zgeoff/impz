@@ -1,10 +1,14 @@
 import type { JsonValue } from '@bufbuild/protobuf';
 import type { ServicesList } from '@impz/agent-protocol';
+import type { Operation, OperationIdSource, OperationRunner } from '@impz/durable';
 import type { TryResult } from '@impz/shared/limits/keyed-mutex';
 import invariant from 'tiny-invariant';
 import { createNewImps } from '../../core/create/create-new-imps';
-import type { NewImpDeps } from '../../core/create/types';
+import type { NewImps } from '../../core/create/create-new-imps';
+import type { CreateOperation, NewImpDeps } from '../../core/create/types';
 import type { AgentDial } from '../../core/drivers/vm/types';
+import { CREATE_KIND, GROW_KIND, RESTART_KIND, RESTORE_KIND } from '../../core/events/constants';
+import type { createGrowOperation } from '../../core/life/grow/create-grow-operation';
 import { createResizes } from '../../core/life/grow/create-resizes';
 import type { Resizes } from '../../core/life/grow/create-resizes';
 import { restoreNetwork } from '../../core/life/leases/restore-network';
@@ -14,8 +18,18 @@ import { createMatching } from '../../core/life/match/create-matching';
 import { lookAtRunningVMs } from '../../core/life/match/look-at-running-vms';
 import { readOpenWakes } from '../../core/life/match/read-open-wakes';
 import type { Matching } from '../../core/life/match/types';
+import { createRecovery } from '../../core/life/recovery/create-recovery';
+import type { Recovery } from '../../core/life/recovery/create-recovery';
+import type { createParkedRemovals } from '../../core/life/remove/create-parked-removals';
 import { createRemovals } from '../../core/life/remove/create-removals';
 import type { Removals } from '../../core/life/remove/create-removals';
+import { REMOVE_KIND } from '../../core/life/remove/read-open-removals';
+import type { createRestartOperation } from '../../core/life/restart/create-restart-operation';
+import { createRestarts } from '../../core/life/restart/create-restarts';
+import type { Restarts } from '../../core/life/restart/create-restarts';
+import type { createRestoreOperation } from '../../core/life/restore/create-restore-operation';
+import { createRestores } from '../../core/life/restore/create-restores';
+import type { Restores } from '../../core/life/restore/create-restores';
 import { createShutdownSleeps } from '../../core/life/sleep/create-shutdown-sleeps';
 import type { ShutdownSleeps } from '../../core/life/sleep/create-shutdown-sleeps';
 import { createSleepAttempts } from '../../core/life/sleep/create-sleep-attempts';
@@ -23,6 +37,7 @@ import type { SleepAttempts } from '../../core/life/sleep/create-sleep-attempts'
 import { createStops } from '../../core/life/stop/create-stops';
 import type { Stops } from '../../core/life/stop/create-stops';
 import type { StoredStops } from '../../core/life/stop/create-stored-stops';
+import { prepareRestart } from '../../core/life/stop/prepare-restart';
 import { readStopGuest } from '../../core/life/stop/read-stop-guest';
 import type {
   MoveOmission,
@@ -46,12 +61,11 @@ import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { MemoryWarm } from '../../vm/runtime';
 import { readBootStatus } from './boot-status';
 import type { BootStatus } from './boot-status';
-import { createImpCreates } from './create-imp-creates';
-import type { ImpCreateOperations, ImpCreates } from './create-imp-creates';
 import { createWakeDependencies } from './create-wake-dependencies';
 import { createImpCommands } from './imp-commands';
 import type { ImpCommands } from './imp-commands';
@@ -60,6 +74,17 @@ import type { ImpVms, ImpServiceDeps as ServiceDeps } from './imp-context';
 import { createImpVmOps } from './imp-vm-ops';
 import type { ImpVmOps } from './imp-vm-ops';
 
+export interface ImpWork {
+  readonly definition: CreateOperation;
+  readonly grows: ReturnType<typeof createGrowOperation>;
+  readonly restarts: ReturnType<typeof createRestartOperation>;
+  readonly restores: ReturnType<typeof createRestoreOperation>;
+  readonly removals: ReturnType<typeof createParkedRemovals>;
+  readonly canUndoCaptureStage: (operation: Operation | null) => boolean;
+  readonly ids: OperationIdSource;
+  readonly findRunner: () => OperationRunner<ImpTransaction>;
+}
+
 export interface ImpServiceDeps extends ServiceDeps {
   readonly encodeClaim: (claim: Claim) => ImpClaimColumns;
   readonly readClaimToken: (imp: ImpRecord) => ClaimToken | undefined;
@@ -67,7 +92,7 @@ export interface ImpServiceDeps extends ServiceDeps {
     readonly stop: readonly StopPart[];
   };
   readonly storedStops: StoredStops;
-  readonly work: ImpCreateOperations;
+  readonly work: ImpWork;
   readonly writeImageUse: NewImpDeps['writeImageUse'];
 }
 
@@ -108,7 +133,7 @@ interface ImpCheckpointHooks {
 
   readonly pausedGuests: ImpVmOps['pausedGuests'];
   readonly dialImp: (imp: Pick<ImpRecord, 'name' | 'vmId'>) => AgentDial;
-  readonly creates: ImpCreates;
+  readonly creates: NewImps;
 }
 
 interface ImpRuntime extends Omit<SleepAttempts, 'sleepForShutdown'>, ShutdownSleeps {
@@ -161,12 +186,14 @@ export type ImpService = ImpCommands &
 export type Imps = ImpService &
   ImpRuntime &
   Matching &
+  Recovery &
+  Pick<Restarts, 'startRestart'> &
+  Pick<Restores, 'startRestore'> &
   ImpCheckpointHooks & {
     // with namespaces on, gives every imp its lease and every lease its devices, before any
     // operation resumes; with them off, only checks that no lease holds a namespace
     readonly restoreNetwork: () => Promise<void>;
     readonly probeAgent: ImpVms['vms']['probeAgent'];
-    readonly startRestart: ImpCreates['startRestart'];
     readonly readStopGuest: (imp: ImpRecord, signal: AbortSignal) => Promise<StopNotice['guest']>;
     readonly readSleptServices: (imp: Pick<ImpRecord, 'id'>) => Promise<ServicesList | undefined>;
     readonly observeStop: ImpVmOps['observeStop'];
@@ -204,24 +231,40 @@ export function createImpService(deps: ImpServiceDeps): Imps {
   const stops = createStops({ ...context, turns, storedStops: deps.storedStops });
   const resizes = createResizes({ ...context, ...deps.work, turns });
 
-  const creates = createImpCreates({
-    creates: createNewImps({
-      ...context,
-      ...deps.work,
-      turns,
-      encodeClaim: deps.encodeClaim,
-      writeImageUse: deps.writeImageUse,
-      bootImp: ops.startNewImp,
-      updateState: ops.updateState,
-    }),
-    readClaimToken: deps.readClaimToken,
-    registered: parts,
-    context,
+  const creates = createNewImps({
+    ...context,
+    ...deps.work,
     turns,
+    encodeClaim: deps.encodeClaim,
+    writeImageUse: deps.writeImageUse,
+    bootImp: ops.startNewImp,
+    updateState: ops.updateState,
+  });
+
+  const rebootDeps = {
+    ...context,
+    ...deps.work,
     ops,
-    operations: deps.work,
-    resumeGrow: resizes.resumeGrow,
-    resumeRemoval: removals.resumeRemoval,
+    prepareRestart: (imp: HeldRecord) => prepareRestart(imp, parts, context.clock.schedule),
+  };
+
+  const restarts = createRestarts(rebootDeps);
+  const restores = createRestores(rebootDeps);
+
+  const recovery = createRecovery({
+    ...context,
+    ...deps.work,
+    turns,
+    readClaimToken: deps.readClaimToken,
+    pausedGuests: ops.pausedGuests,
+    updateState: ops.updateState,
+    resume: new Map([
+      [GROW_KIND, resizes.resumeGrow],
+      [REMOVE_KIND, removals.resumeRemoval],
+      [RESTART_KIND, restarts.resumeRestart],
+      [RESTORE_KIND, restores.resumeRestore],
+      [CREATE_KIND, creates.resumeCreate],
+    ]),
   });
 
   const commands = createImpCommands({ context, turns, ops });
@@ -319,6 +362,9 @@ export function createImpService(deps: ImpServiceDeps): Imps {
     readRebootReason: () => (context.kernelOops.isOopsed() ? 'a kernel oops' : null),
     wakeDependencies: createWakeDependencies(context),
     probeAgent: context.vms.probeAgent,
-    startRestart: creates.startRestart,
+    startRestart: restarts.startRestart,
+    startRestore: restores.startRestore,
+    resumeOpenWork: recovery.resumeOpenWork,
+    retryParked: recovery.retryParked,
   };
 }

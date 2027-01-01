@@ -332,7 +332,7 @@ test('it retries a parked backup stage without blocking or taking the source imp
     keys: [arrival.stage_key],
   });
 
-  await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+  await ctx.imps.retryParked(new AbortController().signal);
 
   await waitFor(async () => {
     const [operation] = await readOperationsOfKind(ctx.db, CAPTURE_KIND);
@@ -374,7 +374,7 @@ test('it lets impd maintenance discard a cut stage during an active use', async 
   invariant(parked?.canRetry === true && parked.step === 'stage');
 
   await ctx.parkOnDaemon(parked);
-  await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+  await ctx.imps.retryParked(new AbortController().signal);
 
   await waitFor(
     async () => {
