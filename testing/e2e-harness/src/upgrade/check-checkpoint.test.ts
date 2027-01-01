@@ -7,6 +7,8 @@ import {
   checkNewCreate,
   checkSteps,
   readCreate,
+  readOpenTicket,
+  readSentTickets,
 } from './check-checkpoint';
 
 function setupTest() {
@@ -23,19 +25,19 @@ function setupTest() {
     CREATE TABLE operation_steps(operation_id,position,name,state);
     CREATE TABLE operations(id,kind,target_id,state,current_step);
     CREATE TABLE imps(id,name,kind);
-    CREATE TABLE move_send_tickets(id,imp_id,done_at);
+    CREATE TABLE move_send_tickets(id,imp_id,imp_name,phase,done_at);
     CREATE TABLE move_send_outcomes(ticket_id,outcome);
   `);
 
   return { db };
 }
 
-test('#readCreate distinguishes the operation kind from the imp kind', () => {
+test.each(['imp.create', 'imp.new'])('#readCreate finds a create stored as %s', (kind) => {
   const ctx = setupTest();
 
   ctx.db.run(`
  INSERT INTO imps VALUES ('reed','fern','user');
- INSERT INTO operations VALUES ('plant','imp.create','reed','running','boot');
+ INSERT INTO operations VALUES ('plant','${kind}','reed','running','boot');
  `);
 
   expect(readCreate(ctx.db, 'fern', 'running')).toStrictEqual({ id: 'plant', target_id: 'reed' });
@@ -147,6 +149,7 @@ test.each([
   const ctx = setupTest();
 
   ctx.db.run(`
+    INSERT INTO operations VALUES ('plant','imp.create','reed','running','boot');
     INSERT INTO operation_steps VALUES ('plant',0,'network','succeeded'),('plant',1,'disk','succeeded'),('plant',2,'boot','running');
   `);
 
@@ -160,9 +163,44 @@ test.each([
 });
 
 test.each([
+  "UPDATE operation_steps SET name='launch' WHERE position=1",
+  "UPDATE operation_steps SET state='running' WHERE position=2",
+  'DELETE FROM operation_steps WHERE position=2',
+  "UPDATE operations SET kind='imp.create'",
+])('#checkSteps rejects changed progress of an imp.new after %s', (mutation) => {
+  const ctx = setupTest();
+
+  ctx.db.run(`
+    INSERT INTO operations VALUES ('plant','imp.new','reed','running','boot');
+    INSERT INTO operation_steps VALUES ('plant',0,'disk','succeeded'),('plant',1,'boot','running'),('plant',2,'finish','queued');
+  `);
+
+  checkSteps(ctx.db, 'plant', 'running');
+
+  ctx.db.run(mutation);
+
+  expect(() => {
+    checkSteps(ctx.db, 'plant', 'running');
+  }).toThrow('Changed create steps');
+});
+
+test('#checkNewCreate rejects a create under the kind of the old release', () => {
+  const ctx = setupTest();
+
+  ctx.db.run(`
+    INSERT INTO imps VALUES ('reed','fern','user');
+    INSERT INTO operations VALUES ('plant','imp.create','reed','succeeded','boot');
+    INSERT INTO operation_steps VALUES ('plant',0,'network','succeeded'),('plant',1,'disk','succeeded'),('plant',2,'boot','succeeded');
+  `);
+
+  expect(() => {
+    checkNewCreate(ctx.db, 'fern');
+  }).toThrow('under the kind of v9.0.0-rc.16');
+});
+
+test.each([
   "UPDATE operation_steps SET name='network' WHERE position=0",
   "UPDATE operation_steps SET state='running' WHERE position=2",
-  "UPDATE operations SET kind='imp.create'",
 ])('#checkNewCreate rejects a create of the candidate after %s', (mutation) => {
   const ctx = setupTest();
 
@@ -178,7 +216,87 @@ test.each([
 
   expect(() => {
     checkNewCreate(ctx.db, 'fern');
-  }).toThrow('Changed steps of a new create');
+  }).toThrow('Changed create steps');
+});
+
+test('#readOpenTicket finds the one move under way in the tables of v9.0.0-rc.16', () => {
+  const ctx = setupTest();
+
+  ctx.db.run(`
+    INSERT INTO move_send_tickets VALUES
+      ('crossing','reed','fern','asked',NULL),('return','reed','fern','asked',23),
+      ('other','moss','ash','asked',NULL);
+    INSERT INTO move_send_outcomes VALUES ('return','aborted');
+  `);
+
+  expect(readOpenTicket(ctx.db, 'fern')).toStrictEqual({ id: 'crossing', imp_id: 'reed' });
+});
+
+test('#readOpenTicket finds the one move under way in the phases of a later release', () => {
+  const ctx = setupTest();
+
+  ctx.db.run(`
+    CREATE TABLE send_tickets(id,imp_id,imp_name,phase);
+    INSERT INTO send_tickets VALUES
+      ('crossing','reed','fern','offered'),('return','reed','fern','aborted'),
+      ('other','moss','ash','offered');
+  `);
+
+  expect(readOpenTicket(ctx.db, 'fern')).toStrictEqual({ id: 'crossing', imp_id: 'reed' });
+});
+
+test('#readSentTickets lists the tickets of v9.0.0-rc.16 with their outcome', () => {
+  const ctx = setupTest();
+
+  ctx.db.run(`
+    INSERT INTO move_send_tickets VALUES ('crossing','reed','fern','asked',23);
+    INSERT INTO move_send_outcomes VALUES ('crossing','moved');
+  `);
+
+  expect(readSentTickets(ctx.db)).toStrictEqual([
+    { id: 'crossing', imp_id: 'reed', phase: 'asked', outcome: 'moved', done_at: 23 },
+  ]);
+});
+
+test('#readSentTickets lists the tickets of a later release with their phase', () => {
+  const ctx = setupTest();
+
+  ctx.db.run(`
+    CREATE TABLE send_tickets(id,imp_id,imp_name,phase);
+    INSERT INTO send_tickets VALUES ('crossing','reed','fern','removed');
+  `);
+
+  expect(readSentTickets(ctx.db)).toStrictEqual([
+    { id: 'crossing', imp_id: 'reed', phase: 'removed' },
+  ]);
+});
+
+test('#checkHandover rejects a copy of a later release that holds a ticket of the imp', () => {
+  const ctx = setupTest();
+
+  ctx.db.run(`
+    INSERT INTO imps VALUES ('reed','fern','user');
+    CREATE TABLE send_tickets(id,imp_id,imp_name,phase);
+  `);
+
+  const current = Database.deserialize(ctx.db.serialize());
+
+  onTestFinished(() => {
+    current.close();
+  });
+
+  current.run(`
+    DELETE FROM imps;
+    INSERT INTO send_tickets VALUES ('crossing','reed','fern','removed');
+  `);
+
+  checkHandover(ctx.db, current, 'reed', 'crossing');
+
+  ctx.db.run("INSERT INTO send_tickets VALUES ('crossing','reed','fern','offered')");
+
+  expect(() => {
+    checkHandover(ctx.db, current, 'reed', 'crossing');
+  }).toThrow('Expected the copy to predate the move');
 });
 
 test('#checkHandover requires the same ticket after the sender removes its imp', () => {
@@ -193,7 +311,7 @@ test('#checkHandover requires the same ticket after the sender removes its imp',
   });
 
   current.run(`
-    INSERT INTO move_send_tickets VALUES ('crossing','reed',23);
+    INSERT INTO move_send_tickets VALUES ('crossing','reed','fern','asked',23);
     INSERT INTO move_send_outcomes VALUES ('crossing','moved');
   `);
 

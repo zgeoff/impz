@@ -38,6 +38,20 @@ function setupTest() {
     { mode: 0o755 },
   );
 
+  mkdirSync(join(tempDirectory, 'deploy'));
+
+  writeFileSync(
+    join(tempDirectory, 'deploy/upgrade.sh'),
+    `[ "$#" = 0 ] || exit 2
+copy=/var/lib/imp/db-copies/imp-1.sqlite
+echo unit > "$IMP_HOST_UNIT_FILE"
+echo profile > "$IMP_HOST_SECCOMP_FILE"
+podman exec imp-host impz sleep active
+systemctl stop imp-host
+systemctl restart imp-host
+`,
+  );
+
   createStubBin(stubDirectory, 'git', {
     answers: [{ args: ['rev-parse', 'HEAD'], stdout: 'local\n' }],
   });
@@ -47,7 +61,9 @@ function setupTest() {
   });
 
   createStubBin(stubDirectory, 'mountpoint', { answers: [{ args: ['-q'], exitCode: 1 }] });
-  createStubBin(stubDirectory, 'sudo');
+
+  const sudo = createStubBin(stubDirectory, 'sudo');
+
   createStubBin(stubDirectory, 'truncate');
   createStubBin(stubDirectory, 'sha256sum');
   createStubBin(stubDirectory, 'rm');
@@ -86,7 +102,6 @@ case "$*" in
   'exec '*" impz checkpoints create "*) echo '{"id":"point"}' ;;
   'exec '*" impz checkpoints list "*) echo '[{"id":"point","label":"saved"}]' ;;
   'exec '*" impz checkpoints restore "*) touch "$TMPDIR/restored" ;;
-  'exec '*" impz system copy-database "*) echo '{"integrity":"ok","path":"/var/lib/imp/db-copies/rehearsal.sqlite"}' ;;
   'exec '*boot_id) echo 1667fa74-198e-4001-a1d6-ff41705b22d0 ;;
   'exec '*" -- cat /dev/shm/fork-marker") echo resident ;;
   'exec '*" -- cat /var/lib/rehearsal-marker")
@@ -101,6 +116,8 @@ esac
 
   return {
     docker,
+    sudo,
+    trial: join(tempDirectory, 'tmp', 'trial'),
     run: (fault: Readonly<Record<string, string>>) =>
       runBashScript({
         script: join(import.meta.dir, 'upgrade.sh'),
@@ -189,4 +206,30 @@ test('it refuses a candidate that the container engine killed during shutdown', 
     stdout: expect.stringContaining('Restore the release image'),
     stderr: expect.stringContaining('exit status 137'),
   });
+});
+
+test('it keeps each host in the dataset that the run names for it', async () => {
+  const ctx = setupTest();
+
+  await ctx.run({
+    IMP_STORAGE_BACKEND: 'zfs',
+    IMP_ZFS_ROOT: 'first/imp',
+    IMP_ZFS_RECEIVER_ROOT: 'second/imp',
+    DISK_STATE: 'sleeping',
+  });
+
+  const mounts = ctx.sudo.readCalls().filter((call) => call.argv[0] === 'mount');
+  const starts = ctx.docker.readCalls().filter((call) => call.argv.includes('-d'));
+
+  expect(mounts.map((call) => call.argv.join(' '))).toStrictEqual([
+    `mount -t zfs first/imp ${join(ctx.trial, 'trial-a')}`,
+    `mount -t zfs second/imp ${join(ctx.trial, 'trial-b')}`,
+  ]);
+
+  expect(
+    starts.map((call) => call.argv.filter((argument) => /^IMP_(?:STORAGE|ZFS)_/v.test(argument))),
+  ).toStrictEqual([
+    ['IMP_STORAGE_BACKEND=zfs', 'IMP_ZFS_ROOT=first/imp', 'IMP_ZFS_ALLOW_UIOMOVE_BUG=1'],
+    ['IMP_STORAGE_BACKEND=zfs', 'IMP_ZFS_ROOT=first/imp', 'IMP_ZFS_ALLOW_UIOMOVE_BUG=1'],
+  ]);
 });
