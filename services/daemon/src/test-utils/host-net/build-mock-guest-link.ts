@@ -1,4 +1,4 @@
-import type { GuestLink } from '../../host-net/leases/types';
+import type { GuestLink } from '../../core/drivers/network/slot-lease';
 
 // The link of slot 0 of the default subnet, with IPv6 on a fixed prefix.
 export function buildMockGuestLink(overrides: Partial<GuestLink> = {}): GuestLink {

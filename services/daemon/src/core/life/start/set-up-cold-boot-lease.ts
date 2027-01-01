@@ -1,9 +1,9 @@
-import { pickColdBootSetup } from '../../../host-net/leases/pick-cold-boot-setup';
-import { pickTemplateSetup } from '../../../host-net/leases/pick-template-setup';
 import { updateImpAddress } from '../../../platform/db/list-imps';
 import type { SlotAddress } from '../../drivers/network/derive-slot-address';
 import type { GuestLink, SlotLease } from '../../drivers/network/slot-lease';
 import type { HeldRecord } from '../../turns/types';
+import { pickColdBootSetup } from './pick-cold-boot-setup';
+import { pickTemplateSetup } from './pick-template-setup';
 import type { ColdBootLeasePurpose, StartDependencies } from './types';
 
 // Makes the imp's slot ready for a cold boot and returns the lease that the boot's VM attaches to.

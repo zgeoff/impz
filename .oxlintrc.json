@@ -462,7 +462,6 @@
             "services/daemon/src/core/host-memory/build-uffd-device-error.ts",
             "services/daemon/src/core/host-memory/memory-admission.ts",
             "services/daemon/src/core/host-memory/{ram-budget-error,types}.ts",
-            "services/daemon/src/host-net/leases/{pick-cold-boot-setup,pick-template-setup,types}.ts",
             "services/daemon/src/vm/{vm-config,host/host-resources}.ts",
             "services/daemon/src/vm/runtime/{find-survivor,index}.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
@@ -492,9 +491,6 @@
             "services/daemon/src/vm/storage/build-imp-paths.ts"
           ],
           "daemon-core-wake": ["services/daemon/src/core/life/wake/**"],
-          "daemon-wake-dependencies": [
-            "services/daemon/src/host-net/leases/{pick-wake-link,should-replace-wake-lease,should-set-up-slot}.ts"
-          ],
           "daemon-restore-dependencies": [
             "services/daemon/src/core/files/build-sleep-tag.ts",
             "services/daemon/src/core/files/artifacts/{types,read-held-artifacts}.ts"
@@ -597,6 +593,7 @@
             "services/daemon/src/services/network-policy/build-allow-rules.ts"
           ],
           "daemon-network-policy-inputs": [
+            "services/daemon/src/core/life/leases/types.ts",
             "services/daemon/src/host-net/**",
             "services/daemon/src/platform/db/open-database.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
@@ -847,8 +844,8 @@
           // the broker's folders from the bottom up, with broker-service.ts above them all
           "daemon-broker": ["services/daemon/src/features/credential-broker/**"],
           "daemon-broker-inputs": [
-            "services/daemon/src/host-net/leases/types.ts",
-            "services/daemon/src/core/drivers/network/derive-slot-address.ts",
+            "services/daemon/src/core/drivers/network/{derive-slot-address,slot-lease}.ts",
+            "services/daemon/src/core/life/leases/types.ts",
             "services/daemon/src/host-net/net/{reach-policy,resolve-tunnel-target}.ts",
             "services/daemon/src/platform/db/{list-imps,list-visible-rows,open-database,to-imp-owner,types}.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
@@ -1332,7 +1329,6 @@
               "daemon-core-hooks",
               "daemon-core-leases",
               "daemon-platform",
-              "daemon-host-net",
               "daemon-network-contract"
             ],
             "reason": "Keep the lease of each slot, and reach its device through the network driver."
@@ -1428,7 +1424,7 @@
             "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-cold-boots",
-              "daemon-slot-lease",
+              "daemon-network-contract",
               "daemon-guest-link-read",
               "daemon-core-boot",
               "daemon-core-saved-memory",
@@ -1436,7 +1432,6 @@
               "daemon-core-start",
               "daemon-core-wake",
               "daemon-start-dependencies",
-              "daemon-wake-dependencies",
               "daemon-platform",
               "daemon-state-input",
               "daemon-held-record",

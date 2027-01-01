@@ -1,4 +1,4 @@
-import type { SlotLease } from '../../host-net/leases/types';
+import type { SlotLease } from '../../core/drivers/network/slot-lease';
 
 // Slot 0 of the default subnet, 10.66.0.0/16, has the guest address 10.66.0.2, so the two go
 // together.

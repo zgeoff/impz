@@ -1,5 +1,5 @@
-import type { SlotAddress } from '../../core/drivers/network/derive-slot-address';
-import type { SlotLease } from './types';
+import type { SlotAddress } from '../../drivers/network/derive-slot-address';
+import type { SlotLease } from '../../drivers/network/slot-lease';
 
 // With namespaces on, the guest's memory holds only the inside link, so a lease that an
 // IMP_SUBNET change left behind moves to the slot's addresses. With them off, the memory holds the

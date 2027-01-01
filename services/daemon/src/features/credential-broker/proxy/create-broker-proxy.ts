@@ -4,10 +4,10 @@ import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { EgressMode, EgressPolicy } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection, toTagged } from '@zgeoff/std';
+import type { GuestNetwork } from '../../../core/life/leases/types';
 import type { Refused } from '../../../core/tables/refused';
 import type { ImpID } from '../../../core/tables/types';
 import type { Imp } from '../../../core/write-imp/imp';
-import type { GuestNetwork } from '../../../host-net/leases/types';
 import type { ReachPolicy } from '../../../host-net/net/reach-policy';
 import {
   requireUplinkRoute,

@@ -1,5 +1,5 @@
 import { match } from 'ts-pattern';
-import type { NetAttachment } from './types';
+import type { NetAttachment } from '../../drivers/network/slot-lease';
 
 export type NamespaceAction = 'keep' | 'build' | 'move';
 
