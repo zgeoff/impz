@@ -8,10 +8,10 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { runChecked } from '@impz/shared/commands/run-checked';
 import { requireArtifactPublication } from '../../core/drivers/disk/build-arrival-keys';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { runChecked } from '../../platform/process/run-checked';
 import { writeToDisk } from '../../platform/process/write-file-durably';
 import {
   buildArtifactsDir,

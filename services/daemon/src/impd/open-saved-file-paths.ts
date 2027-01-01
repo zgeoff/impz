@@ -1,8 +1,8 @@
 import { mkdir, mkdtemp, open, rm, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { runChecked } from '@impz/shared/commands/run-checked';
 import type { FilePaths } from '../core/files/types';
 import type { CommandRunner } from '../platform/process/command-runner';
-import { runChecked } from '../platform/process/run-checked';
 
 interface ReadDeps {
   readonly dataDir: string;

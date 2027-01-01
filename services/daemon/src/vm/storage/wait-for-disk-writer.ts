@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { runChecked } from '@impz/shared/commands/run-checked';
 import type { CommandRunner } from '../../platform/process/command-runner';
-import { runChecked } from '../../platform/process/run-checked';
 
 // The turn dies with impd. A resize2fs that outlives it holds this directory lock until exit.
 // Open an existing directory through a descriptor because flock with a path can create a file.

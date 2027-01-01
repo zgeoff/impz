@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
-import { runChecked } from '../../platform/process/run-checked';
+import { runChecked } from '@impz/shared/commands/run-checked';
 import { buildMockELFHeader } from './build-mock-elf-header';
 
 export interface SquashfsDriveOptions {

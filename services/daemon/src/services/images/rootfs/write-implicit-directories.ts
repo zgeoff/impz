@@ -1,7 +1,7 @@
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { runChecked } from '@impz/shared/commands/run-checked';
 import type { CommandRunner } from '../../../platform/process/command-runner';
-import { runChecked } from '../../../platform/process/run-checked';
 
 // mke2fs fails on an entry whose parent directory comes later in the archive, or never. This puts
 // an entry for each missing directory in front of the archive; a later entry of the same name still

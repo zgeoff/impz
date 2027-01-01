@@ -1,4 +1,5 @@
 import type { ImpAddress } from '@impz/api';
+import { runChecked } from '@impz/shared/commands/run-checked';
 import { countSlots } from '../core/drivers/network/derive-slot-address';
 import { createTailnetNames } from '../features/tailnet-names/create-tailnet-names';
 import type { TailnetNamesDeps } from '../features/tailnet-names/create-tailnet-names';
@@ -8,7 +9,6 @@ import { parseServeStatus } from '../features/tailnet-names/read-serve-ports';
 import { serveTailnetSockets } from '../features/tailnet-names/serve-tailnet-sockets';
 import { createServiceServe } from '../features/tailnet-names/service-serve';
 import { createServicesApi } from '../features/tailnet-names/services-api';
-import { runChecked } from '../platform/process/run-checked';
 import { waitWithin } from '../platform/process/wait-within';
 import type { ProxyIngress } from '../services/wake-proxy/types';
 import { buildImpdLog } from './build-impd-log';

@@ -12,12 +12,12 @@ import {
 import { dirname, join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
+import { runChecked } from '@impz/shared/commands/run-checked';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { createImp, readImpByName } from '../../../platform/db/list-imps';
-import { runChecked } from '../../../platform/process/run-checked';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { buildStubDiskTools } from '../../../test-utils/imps/build-stub-disk-tools';
 import { getStubPid } from '../../../test-utils/imps/get-stub-pid';

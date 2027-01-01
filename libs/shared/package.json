@@ -14,6 +14,7 @@
     "./addresses/parse-ipv6": "./src/addresses/parse-ipv6.ts",
     "./addresses/parse-source-address": "./src/addresses/parse-source-address.ts",
     "./caches/create-ttl-cache": "./src/caches/create-ttl-cache.ts",
+    "./commands/*": "./src/commands/*.ts",
     "./limits/*": "./src/limits/*.ts",
     "./sockets/*": "./src/sockets/*.ts",
     "./streams/tap-stream": "./src/streams/tap-stream.ts",

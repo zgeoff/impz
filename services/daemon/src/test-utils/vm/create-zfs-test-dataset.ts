@@ -1,7 +1,7 @@
 import { mkdtempSync, rmdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
-import { buildExitError } from '../../platform/process/build-exit-error';
+import { buildExitError } from '@impz/shared/commands/build-exit-error';
 import type { CommandRunner } from '../../platform/process/command-runner';
 
 export interface ZfsTestDatasetOptions {

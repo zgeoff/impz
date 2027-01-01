@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { createOperationRunner } from '@impz/durable';
 import type { JsonValue, OperationDefinition, OperationRunner } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
+import { runChecked } from '@impz/shared/commands/run-checked';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -29,7 +30,6 @@ import type {
   CreateArtifactResult,
 } from '../../core/files/artifacts/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { runChecked } from '../../platform/process/run-checked';
 import { writeTarRootfs } from '../../services/images/rootfs/write-tar-rootfs';
 import { buildArtifactsDir } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';

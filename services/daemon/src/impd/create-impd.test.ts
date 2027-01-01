@@ -16,6 +16,7 @@ import {
 } from '@impz/durable';
 import { buildStubRepeat } from '@impz/mcp/test-utils/build-stub-repeat';
 import { runCommand, runStreamed } from '@impz/process-bun';
+import { runChecked } from '@impz/shared/commands/run-checked';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
@@ -46,7 +47,6 @@ import { createImp, listImps, readImpByName } from '../platform/db/list-imps';
 import type { DirectImpDatabase, ImpDatabase } from '../platform/db/open-database';
 import { CORE_MIGRATIONS, runMigrations } from '../platform/db/run-migrations';
 import { ImpdError } from '../platform/errors/impd-error';
-import { runChecked } from '../platform/process/run-checked';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
 import { createImage } from '../services/images/storage/create-image';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';

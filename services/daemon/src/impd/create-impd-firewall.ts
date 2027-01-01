@@ -2,6 +2,7 @@ import { lookup } from 'node:dns/promises';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseIpv4 } from '@impz/shared/addresses/parse-ipv4';
+import { runChecked } from '@impz/shared/commands/run-checked';
 import type { Config } from '../config';
 import { deriveGuestIp6 } from '../core/drivers/network/derive-guest-ip6';
 import type { Ipv6Plan } from '../core/drivers/network/types';
@@ -25,7 +26,6 @@ import { createUpstreamResolver } from '../features/credential-broker/create-ups
 import { resolvePublicUpstream } from '../features/credential-broker/tls/resolve-public-upstream';
 import { listImps } from '../platform/db/list-imps';
 import { createSendWithCA } from '../platform/http/send-with-ca';
-import { runChecked } from '../platform/process/run-checked';
 import { startInterval } from '../platform/process/start-interval';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { resolveTestRegistry } from '../resolve-test-registry';

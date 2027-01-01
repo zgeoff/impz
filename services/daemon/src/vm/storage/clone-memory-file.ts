@@ -1,5 +1,5 @@
+import { runChecked } from '@impz/shared/commands/run-checked';
 import type { CommandRunner } from '../../platform/process/command-runner';
-import { runChecked } from '../../platform/process/run-checked';
 
 // the copy runs under the imp's lock: a hung one costs the sleep a Full snapshot
 const CLONE_TIMEOUT_MS = 120_000;

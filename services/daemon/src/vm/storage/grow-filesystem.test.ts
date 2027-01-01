@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, statSync, truncateSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
-import { runChecked } from '../../platform/process/run-checked';
+import { runChecked } from '@impz/shared/commands/run-checked';
 import { growFilesystem } from './grow-filesystem';
 
 function setupTest() {

@@ -1,4 +1,4 @@
-import type { CommandResult } from './command-runner';
+import type { CommandResult } from './types';
 
 export function buildExitError(
   argv: readonly string[],

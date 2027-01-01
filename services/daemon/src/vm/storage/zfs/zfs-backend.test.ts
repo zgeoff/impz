@@ -17,12 +17,12 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
+import { runChecked } from '@impz/shared/commands/run-checked';
 import { toSettledResult, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { WorkID } from '../../../core/drivers/disk/types';
 import type { FilesID, ImpID } from '../../../core/tables/types';
 import type { CommandRunner } from '../../../platform/process/command-runner';
-import { runChecked } from '../../../platform/process/run-checked';
 import { writeToDiskAsync } from '../../../platform/process/write-to-disk-async';
 import { diskContract } from '../../../test-utils/disk/disk-contract';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';

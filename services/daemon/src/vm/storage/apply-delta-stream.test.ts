@@ -3,8 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { runCommand } from '@impz/process-bun';
+import { runChecked } from '@impz/shared/commands/run-checked';
 import invariant from 'tiny-invariant';
-import { runChecked } from '../../platform/process/run-checked';
 import { createZfsTestDataset } from '../../test-utils/vm/create-zfs-test-dataset';
 import { readZfsTestPool } from '../../test-utils/vm/read-zfs-test-pool';
 import { applyDeltaStream } from './apply-delta-stream';

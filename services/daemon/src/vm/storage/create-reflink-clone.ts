@@ -1,5 +1,5 @@
+import { runChecked } from '@impz/shared/commands/run-checked';
 import type { CommandRunner } from '../../platform/process/command-runner';
-import { runChecked } from '../../platform/process/run-checked';
 import { createDiskCommand } from './create-disk-command';
 
 export async function createReflinkClone(

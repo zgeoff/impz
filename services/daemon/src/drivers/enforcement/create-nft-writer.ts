@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
+import { buildExitError } from '@impz/shared/commands/build-exit-error';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
-import { buildExitError } from '../../platform/process/build-exit-error';
 import type { SpawnProcess } from '../../platform/process/types';
 
 export type NftRunner = (script: string) => Promise<void>;
