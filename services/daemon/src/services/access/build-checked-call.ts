@@ -22,6 +22,7 @@ import { findField } from './find-field';
 import { makeCredentialCheck } from './make-credential-check';
 import { pickHiddenRefusal } from './pick-hidden-refusal';
 import { requireAllowed } from './principal/require-allowed';
+import { readCreateTarget } from './read-create-target';
 import { readBecomes } from './read-placement';
 import type { CallAccessRequest, ResolvedImps, Target } from './types';
 
@@ -52,18 +53,19 @@ export function buildCheckedCall(
     now: options.now,
   });
 
-  if (access.on === 'host' || access.on === 'any') {
-    const target = { on: access.on };
+  if (access.on === 'host' || access.on === 'any' || access.on === 'create') {
+    const on = access.on;
+    const readTarget = (): Target => (on === 'create' ? readCreateTarget(input, null) : { on });
 
     return {
       ...common,
-      by: (trx: Trx) => check(trx, target),
+      by: (trx: Trx) => check(trx, readTarget()),
       recordImp: options.recordImp,
       recordDetail: options.recordDetail,
       readCaller: async () => {
         const live = await options.readLive();
 
-        requireAllowed(live, access.scope, target);
+        requireAllowed(live, access.scope, readTarget());
 
         return {
           caller: {

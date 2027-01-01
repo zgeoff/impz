@@ -29,7 +29,8 @@ export function checkProcedureTargets(
   schemas: TargetSchemas,
 ): void {
   const access = procedure.rules.access;
-  const targets = access.on === 'imp' || access.on === 'grant' ? access.fields : [];
+  const named = access.on === 'imp' || access.on === 'grant' ? access.fields : [];
+  const targets = access.on === 'create' ? ['name'] : named;
   const filter = access.on === 'any' ? access.filter : undefined;
 
   const declared = new Set([...targets, ...(filter === undefined ? [] : [filter])]);
@@ -53,7 +54,7 @@ export function checkProcedureTargets(
     }
 
     const placement =
-      (path === 'imps.create' || path === 'imps.fork') &&
+      (access.on === 'create' || path === 'imps.fork') &&
       field === 'name' &&
       schema === schemas.NameSchema;
 
@@ -64,7 +65,10 @@ export function checkProcedureTargets(
     }
 
     if (schema === schemas.ImpRefSchema || placement) {
-      invariant(declared.has(field), `Hidden imp in ${path}: ${field}`);
+      // a call that makes an imp names a new one, so no field of it may refer to an imp
+      const mayName = access.on !== 'create' || placement;
+
+      invariant(declared.has(field) && mayName, `Hidden imp in ${path}: ${field}`);
       invariant(canRead, `Unreadable imp field ${field} in ${path}`);
 
       if (field === filter) {

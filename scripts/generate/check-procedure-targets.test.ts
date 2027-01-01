@@ -27,13 +27,14 @@ function setupTest() {
   });
 
   const image = procedure({ ...rules, access: { on: 'image', scope: 'manage' } });
+  const create = procedure({ ...rules, access: { on: 'create', scope: 'manage' } });
 
-  return { host, guest, filtered, fork, image };
+  return { host, guest, filtered, fork, image, create };
 }
 
 test('it accepts a new imp name without widening the target to an existing reference', () => {
   const ctx = setupTest();
-  const create = ctx.guest.input(z.strictObject({ name: NameSchema.optional() })).output('imp');
+  const create = ctx.create.input(z.strictObject({ name: NameSchema.optional() })).output('imp');
 
   expect(() => {
     checkProcedureTargets('imps.create', create, { ImpRefSchema, NameSchema });
@@ -42,6 +43,15 @@ test('it accepts a new imp name without widening the target to an existing refer
   expect(create.input.safeParse({ name: 'project/spruce' }).error?.issues).toPartiallyContain({
     path: ['name'],
   });
+});
+
+test('it rejects a reference to an existing imp as the name of a new one', () => {
+  const ctx = setupTest();
+  const create = ctx.create.input(z.strictObject({ name: ImpRefSchema })).output('imp');
+
+  expect(() => {
+    checkProcedureTargets('imps.create', create, { ImpRefSchema, NameSchema });
+  }).toThrow('Hidden imp');
 });
 
 test('it recognizes both the source reference and the plain destination name in a fork', () => {

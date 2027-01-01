@@ -16,7 +16,7 @@ const AUDIT_TARGETS = new Map(
     const path = item.path;
     const access = item.access;
 
-    if (path === 'imps.create' || path === 'imps.fork' || path === 'backups.restore') {
+    if (access?.on === 'create' || path === 'imps.fork' || path === 'backups.restore') {
       return [path, 'name'] as const;
     }
 
@@ -79,9 +79,7 @@ export function findImpName(
   access?: CallerAccess | null,
 ): string | null {
   const field =
-    (access?.on === 'imp' || access?.on === 'grant') &&
-    procedure !== 'imps.fork' &&
-    procedure !== 'imps.create'
+    (access?.on === 'imp' || access?.on === 'grant') && procedure !== 'imps.fork'
       ? access.fields[0]
       : AUDIT_TARGETS.get(procedure);
 

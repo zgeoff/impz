@@ -18,6 +18,12 @@ const ImpAccessSchema = z.object({
   audit: z.union([z.literal(false), z.literal('refusals')]).optional(),
 });
 
+const CreateAccessSchema = z.object({
+  scope: z.literal('manage'),
+  on: z.literal('create'),
+  audit: z.union([z.literal(false), z.literal('refusals')]).optional(),
+});
+
 const GrantAccessSchema = z.object({
   scope: ScopeSchema,
   on: z.literal('grant'),
@@ -44,6 +50,7 @@ export const ProcedureAccessSchema = z.discriminatedUnion('on', [
   NoSessionAccessSchema,
   HostAccessSchema,
   ImpAccessSchema,
+  CreateAccessSchema,
   GrantAccessSchema,
   ImageAccessSchema,
   AnyAccessSchema,

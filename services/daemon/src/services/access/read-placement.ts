@@ -10,7 +10,7 @@ const PlacementSchema = z.object({
   labels: LabelsSchema.optional(),
 });
 
-export type Placement = z.infer<typeof PlacementSchema>;
+type Placement = z.infer<typeof PlacementSchema>;
 
 // An input that does not parse names no placement; the contract refuses it afterwards.
 export function readPlacement(input: unknown): Placement {

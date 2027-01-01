@@ -13,8 +13,8 @@ import { buildUnknownImp } from './build-unknown-imp';
 import { findField } from './find-field';
 import { isMoveNamed } from './is-move-named';
 import { decide } from './principal/decide';
-import { readBecomes, readPlacement } from './read-placement';
-import type { Placement } from './read-placement';
+import { readCreateTarget } from './read-create-target';
+import { readBecomes } from './read-placement';
 import type { CallAccessReaders, CallAccessRequest, ResolvedImps, Target } from './types';
 
 // Resolve the targets once so a credential refresh cannot follow a name to a different imp.
@@ -113,11 +113,8 @@ async function readCallTargets(
     return readGrantTargets(access.fields, access.secretField, input, deps);
   }
 
-  if (procedure === 'imps.create') {
-    return {
-      named: [],
-      targets: [buildCreateTarget(findField(input, 'name'), readPlacement(input), null)],
-    };
+  if (access.on === 'create') {
+    return { named: [], targets: [readCreateTarget(input, null)] };
   }
 
   if (procedure === 'imps.fork') {
@@ -203,34 +200,10 @@ async function readGrantTargets(
   };
 }
 
-// A create that names no imp gets a name from impd, which no name pattern is promised to reach,
-// so it is checked as the empty name, which only a grant on everything reaches. A fork takes the
-// source's project and labels for each the input leaves out; a null project is not left out.
-function buildCreateTarget(
-  name: string | null,
-  placement: Readonly<Placement>,
-  source: Readonly<ImpAttributes> | null,
-): Target {
-  return {
-    on: 'create',
-    creates: {
-      name: name ?? '',
-      project: placement.project === undefined ? (source?.project ?? null) : placement.project,
-      labels: placement.labels ?? source?.labels ?? {},
-    },
-  };
-}
-
 async function readForkTargets(input: unknown, deps: CallAccessReaders): Promise<CallTargets> {
   const sources = await readNamedImps(['source'], input, deps);
 
   const [source] = sources;
-
-  const created = buildCreateTarget(
-    findField(input, 'name'),
-    readPlacement(input),
-    source?.attributes ?? null,
-  );
 
   return {
     named: sources,
@@ -240,7 +213,7 @@ async function readForkTargets(input: unknown, deps: CallAccessReaders): Promise
         true,
         null,
       ),
-      created,
+      readCreateTarget(input, source?.attributes ?? null),
     ],
   };
 }
