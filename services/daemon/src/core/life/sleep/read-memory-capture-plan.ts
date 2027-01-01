@@ -1,7 +1,6 @@
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { JsonValue } from '@bufbuild/protobuf';
-import { buildAgentOutdatedApiError } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { isAgentError } from '../../../vm/agent-client/is-agent-error';
 import { requireFeature } from '../../../vm/sleep/require-feature';
@@ -59,7 +58,9 @@ export async function readMemoryCapturePlan(
   try {
     requireFeature(paths, 'reidentify');
   } catch (error) {
-    throw isAgentError(error, 'AGENT_OUTDATED') ? buildAgentOutdatedApiError(error.message) : error;
+    throw isAgentError(error, 'AGENT_OUTDATED')
+      ? new ImpdError('AGENT_OUTDATED', { message: error.message })
+      : error;
   }
 
   const guestMetadata = await source.readSnapshotMetadata();

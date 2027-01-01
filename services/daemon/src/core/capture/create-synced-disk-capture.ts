@@ -1,6 +1,6 @@
 import invariant from 'tiny-invariant';
-import { buildInvalidStateError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
+import { buildInvalidStateError } from '../state/build-invalid-state-error';
 import { isHeldRecord } from '../turns/is-held-record';
 import type { HeldRecord } from '../turns/types';
 import type { CaptureDiskRequest, createCaptureOperation } from './create-capture-operation';

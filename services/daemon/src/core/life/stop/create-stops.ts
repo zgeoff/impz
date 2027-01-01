@@ -1,6 +1,6 @@
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import { buildInvalidStateError } from '../../../platform/errors/build-not-found-error';
+import { buildInvalidStateError } from '../../state/build-invalid-state-error';
 import { requireTransition } from '../../state/require-transition';
 import type { ImpTurns } from '../../turns/create-imp-turns';
 import type { CheckedTarget, RequireCheck } from '../../write-imp/ask';

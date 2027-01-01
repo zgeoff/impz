@@ -1,5 +1,5 @@
 import { formatImpRef } from '@impz/api';
-import { buildIdChangedError } from '../../../platform/errors/build-not-found-error';
+import { ImpdError } from '../../../platform/errors/impd-error';
 import type { ImpTurns } from '../../turns/create-imp-turns';
 import type { CheckedTarget, RequireCheck } from '../../write-imp/ask';
 import { buildWorkCaller } from '../../write-imp/build-work-caller';
@@ -35,7 +35,7 @@ export function createRemovals(deps: RemovalsDeps): Removals {
         name,
         async (imp) => {
           if (options.id !== undefined && imp.id !== options.id) {
-            throw buildIdChangedError(formatImpRef(imp), options.id);
+            throw buildIDChangedError(formatImpRef(imp), options.id);
           }
 
           await stored.remove(imp, buildWorkCaller(deps, name, imp));
@@ -56,4 +56,11 @@ export function createRemovals(deps: RemovalsDeps): Removals {
     },
     resumeRemoval: stored.resume,
   };
+}
+
+function buildIDChangedError(name: string, id: string): ImpdError {
+  return new ImpdError('CONFLICT', {
+    message: `imp ${name} is no longer the imp with id ${id}`,
+    data: { kind: 'imp', name, reason: 'id_changed' },
+  });
 }

@@ -6,11 +6,10 @@ import { toCopyFields } from '../../core/definition/to-copy-fields';
 import { isRefused } from '../../core/tables/refused';
 import { BackupManifestSchema } from '../../features/backups/backup-manifest';
 import type { BackupManifest } from '../../features/backups/backup-manifest';
-import { ABSENT_IMAGE } from '../../features/backups/constants';
+import { ABSENT_IMAGE, NOT_BACKED_UP_REASON } from '../../features/backups/constants';
 import { LegacyManifestSchema } from '../../features/backups/legacy-manifest';
 import type { LegacyManifest } from '../../features/backups/legacy-manifest';
 import { exposureCopyPart } from '../../features/public-exposure/exposure-copy-part';
-import { NOT_BACKED_UP_REASON } from '../../platform/errors/build-not-found-error';
 import { SavedImagesSchema } from '../../services/images/saved-images-schema';
 import { BACKUP_TREE } from '../../vm/storage/build-imp-paths';
 

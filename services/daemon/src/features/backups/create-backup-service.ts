@@ -16,7 +16,6 @@ import type { HeldRecord } from '../../core/turns/types';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase, OpenImpDatabase } from '../../platform/db/open-database';
-import { NOT_BACKED_UP_REASON } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -25,6 +24,7 @@ import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { BackupConfig } from './backup-config';
 import type { BackupManifest } from './backup-manifest';
 import { buildOverdueWarning } from './build-overdue-warning';
+import { NOT_BACKED_UP_REASON } from './constants';
 import {
   createBackupState,
   readBackupDiskRevision,

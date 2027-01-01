@@ -1,9 +1,9 @@
 import { formatImpRef } from '@impz/api';
+import { MOVING_RETRY_AFTER_S } from '../api/constants';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused } from '../core/tables/refused';
 import type { Claim } from '../core/write-imp/claim';
 import type { Imp } from '../core/write-imp/imp';
-import { MOVING_RETRY_AFTER_S } from '../platform/errors/build-not-found-error';
 
 // The claims that a move puts on its imp. Each names its ticket: `leaving/` while the imp is on
 // offer, `gone/` once another host owns it, and `arriving/` where it comes in.

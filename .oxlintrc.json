@@ -346,12 +346,12 @@
           // the imp as an update leaves it, which the access check and the write both read
           "daemon-imp-change": ["services/daemon/src/core/write-imp/resolve-imp-becomes.ts"],
           "daemon-state-input": [
-            "services/daemon/src/core/state/{types,write-imp-fact,require-transition,constants,decide-imp-change,create-kernel-fault-reader}.ts"
+            "services/daemon/src/core/state/{types,build-invalid-state-error,write-imp-fact,require-transition,constants,decide-imp-change,create-kernel-fault-reader}.ts"
           ],
           "daemon-state-writer": ["services/daemon/src/core/state/write-imp-fact.ts"],
           "daemon-core-uses": ["services/daemon/src/core/uses/**"],
           "daemon-use-dependencies": [
-            "services/daemon/src/core/state/list-cold-boots.ts",
+            "services/daemon/src/core/state/{build-invalid-state-error,list-cold-boots}.ts",
             "services/daemon/src/core/tables/refused.ts"
           ],
           "daemon-core-repair": ["services/daemon/src/core/repair/**"],

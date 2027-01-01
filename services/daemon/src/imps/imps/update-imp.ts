@@ -4,6 +4,7 @@ import { buildImpClashError } from '../../core/create/build-imp-clash-error';
 import { requireFreeName } from '../../core/create/require-free-name';
 import { requireProjectImpName } from '../../core/create/require-project-imp-name';
 import { resolveCpuSettings } from '../../core/create/resolve-cpu-settings';
+import { buildInvalidStateError } from '../../core/state/build-invalid-state-error';
 import type { ImpID } from '../../core/tables/types';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
@@ -14,7 +15,6 @@ import type { CpuSettings, ImpRecord } from '../../platform/db/list-imps';
 import { formatImpTarget } from '../../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { updateImpSettings } from '../../platform/db/update-imp-settings';
-import { buildInvalidStateError } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ImpHost, ImpVms } from './imp-context';
 
