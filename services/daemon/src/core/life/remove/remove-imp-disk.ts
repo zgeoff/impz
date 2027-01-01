@@ -2,7 +2,6 @@ import { rmSync } from 'node:fs';
 import type { ImpQueries } from '../../../platform/db/open-database';
 import type { DiskRemovalCalls } from './types';
 
-// Removes the disk, the folders and the checkpoints of an imp that has no VM
 export async function removeImpDisk(calls: DiskRemovalCalls, id: string): Promise<void> {
   const checkpoints = await readCheckpointDisks(calls.db, id);
 
@@ -18,7 +17,6 @@ export async function removeImpDisk(calls: DiskRemovalCalls, id: string): Promis
   calls.priorityNames.delete(id);
 }
 
-// The checkpoints of the imp, each with whether anything but the imp holds its files
 async function readCheckpointDisks(db: ImpQueries, impId: string) {
   const records = await db
     .selectFrom('artifacts')
