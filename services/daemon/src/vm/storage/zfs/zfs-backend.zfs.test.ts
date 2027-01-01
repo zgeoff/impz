@@ -478,7 +478,6 @@ test.skipIf(readZfsTestPool() === null)(
     );
 
     expect(replayed.equals(current)).toBeTrue();
-    expect(Number(written.trim())).toBeGreaterThan(0);
-    expect(Number(written.trim())).toBeLessThanOrEqual(deltaBytes + 512 * 1024);
+    expect(Number(written.trim())).toBeWithin(1, deltaBytes + 512 * 1024 + 1);
   },
 );
