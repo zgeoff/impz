@@ -45,3 +45,30 @@ test('it keeps each hold that the views showed, and drops the views with their t
     views: [],
   });
 });
+
+test.each([
+  { name: 'a second file under one label', hold: "('sl-elm', 'imp:i-ash', 'sleep')" },
+  { name: 'a repeat of a plain hold', hold: "('sl-ash', 'imp:i-ash', NULL)" },
+  { name: 'a hold on a file that is gone', hold: "('sl-gone', 'imp:i-ash', NULL)" },
+])('it refuses $name once the views are gone', async (row) => {
+  const ctx = await setupTest();
+
+  await runMigrations(ctx.db);
+
+  await runSql(
+    ctx.db,
+    `INSERT INTO artifacts (id, kind, storage_key, state, parts, size_bytes, created_at, last_used_at)
+     VALUES ('sl-ash', 'sleep', 'sl-ash', 'ready', '["mem"]', 10, 1, 1),
+       ('sl-elm', 'sleep', 'sl-elm', 'ready', '["mem"]', 10, 1, 1)`,
+  );
+
+  await runSql(
+    ctx.db,
+    `INSERT INTO file_holds (artifact_id, holder, label)
+     VALUES ('sl-ash', 'imp:i-ash', 'sleep'), ('sl-ash', 'imp:i-ash', NULL)`,
+  );
+
+  await expect(
+    runSql(ctx.db, `INSERT INTO file_holds (artifact_id, holder, label) VALUES ${row.hold}`),
+  ).rejects.toThrow('constraint failed');
+});
