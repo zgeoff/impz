@@ -370,7 +370,8 @@ It knows nothing about imps, and imports no layer above it.
   moves. A query that reads one part's tables is that part's too.
 - A lint rule fails an import from `platform` of any layer above it. The rule `impz/platform-names`
   fails when `platform` names one of the tables, types or operations of an imp or a part, or a
-  command to run on one. The migrations and the row types that they generate are exempt.
+  command to run on one. It fails an import of a JSON file too, because it can't read the names in
+  it. The migrations and the row types that they generate are exempt.
 
 `platform` still holds the old record of an imp, `ImpRecord`, and the files that read and write it.
 The schema of its service ports stays too, because those files parse the column with it. The

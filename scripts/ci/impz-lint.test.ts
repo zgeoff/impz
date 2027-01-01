@@ -123,6 +123,16 @@ test.each([
     named: 'imp.resize',
   },
   {
+    title: "the kind of a part's operation, written with a hyphen",
+    source: "export const SWEEP_KIND = 'artifact-sweep';\n",
+    named: 'artifact-sweep',
+  },
+  {
+    title: 'a key that is the kind of an operation, once',
+    source: "export const LIMITS = { 'imp.resize': 2 };\n",
+    named: 'imp.resize',
+  },
+  {
     title: 'a hint to run a command on an imp',
     source: "export const HINT = 'run impz sleep first';\n",
     named: 'the command impz sleep',
@@ -162,6 +172,21 @@ test('#platformNames refuses a filename naming an imp', () => {
   });
 });
 
+test('#platformNames refuses a JSON file, whose names it can’t read', () => {
+  const ctx = setupTest();
+
+  ctx.runRule('platform-names', {
+    valid: [],
+    invalid: [
+      {
+        filename: join(ctx.platform, 'probe.ts'),
+        code: "import limits from './limits.json' with { type: 'json' };\n",
+        errors: [{ messageId: 'json' }],
+      },
+    ],
+  });
+});
+
 test('#platformNames allows the database, a migrator table and the guest architecture', () => {
   const ctx = setupTest();
 
@@ -169,7 +194,7 @@ test('#platformNames allows the database, a migrator table and the guest archite
     valid: [
       {
         filename: join(ctx.platform, 'probe.ts'),
-        code: "import type { ImpQueries } from './open-database';\n\nexport const read = (db: ImpQueries) => db.selectFrom('kysely_migration');\n\nexport const guestArch = Buffer.from('parcels');\nexport const title = 'an answer from parcels';\n",
+        code: "import type { ImpQueries } from './open-database';\n\nexport const read = (db: ImpQueries) => db.selectFrom('kysely_migration');\n\nexport const guestArch = Buffer.from('parcels');\nexport const title = 'an answer from parcels';\n\nexport const text = (parts: TemplateStringsArray) => parts;\n",
       },
     ],
     invalid: [],

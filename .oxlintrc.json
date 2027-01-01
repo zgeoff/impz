@@ -1676,7 +1676,6 @@
               "daemon-secret-inputs",
               "daemon-part-contracts",
               "daemon-copy-part-contract",
-              "daemon-grant-formats",
               "daemon-standalone-access-tables"
             ],
             "reason": "Secrets and grants reads its rows through the platform tables, and keeps its values in files of its own. The composition root passes the calls to a provider in."
