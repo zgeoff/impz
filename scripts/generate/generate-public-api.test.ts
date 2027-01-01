@@ -23,6 +23,8 @@ import {
 import type { PublicPart } from '@impz/api/public';
 import { buildMockSystemInfo } from '@impz/api/test-utils/build-mock-system-info';
 import { isRecord } from '@zgeoff/std';
+import { run as runChild } from '@zgeoff/testing/process';
+import { startStubServer } from '@zgeoff/testing/server';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { checkPublicContract } from '../src/test-utils/check-public-contract';
@@ -449,6 +451,39 @@ test('it removes Commands RPCs and the upgrade after deleting its registration a
   expect({ exit: probe.exitCode, error: probe.stderr.toString() }).toStrictEqual({
     exit: 0,
     error: '',
+  });
+});
+
+test.each([
+  { feature: 'events-and-operations', command: 'events', args: [] },
+  { feature: 'leases', command: 'hold', args: ['dev', '2h'] },
+])('it reports that the local build lacks $command before contacting impd', async (row) => {
+  const ctx = setupTest();
+
+  ctx.generateWithout(row.feature);
+
+  const host = startStubServer(() => new Response('unexpected request', { status: 500 }));
+  const preload = join(import.meta.dir, '../src/test-utils/preload-omitted-cli.ts');
+  const cli = join(import.meta.dir, '../../apps/cli/src/main.ts');
+
+  const result = await runChild(
+    [process.execPath, '--preload', preload, cli, row.command, ...row.args],
+    {
+      cwd: ctx.root,
+      env: {
+        XDG_CONFIG_HOME: ctx.root,
+        IMP_URL: host.url,
+        IMP_TOKEN: 'fixture',
+        OMITTED_FEATURE: row.feature,
+      },
+    },
+  );
+
+  expect({ ...result, requests: host.requests }).toStrictEqual({
+    stdout: '',
+    stderr: `{"error":{"kind":"refused","code":"MISSING_FEATURE","message":"This impz build does not support ${row.command}."}}\n`,
+    exitCode: 1,
+    requests: [],
   });
 });
 
