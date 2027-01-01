@@ -369,8 +369,11 @@ test('it tells a follower nothing when the row of an event fails and the rest of
   );
 
   const follower = mock();
+  const stop = ctx.core.events.follow(follower);
 
-  onTestFinished(ctx.core.events.follow(follower));
+  onTestFinished(() => {
+    stop();
+  });
 
   await withImpTransaction(ctx.db, async (trx, atMs) => {
     await expect(appendImpChange(trx, atMs, imp, { reason: 'held' })).rejects.toThrow(
