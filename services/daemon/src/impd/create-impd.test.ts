@@ -2013,13 +2013,131 @@ test('it parks an unknown operation before reconciling imps at startup', async (
   });
 });
 
+test.each(
+  (
+    [
+      { moment: 'before-commit', netns: 'false' },
+      { moment: 'after-commit', netns: 'false' },
+      { moment: 'before-commit', netns: 'true' },
+      { moment: 'after-commit', netns: 'true' },
+    ] as const
+  ).flatMap((setting) => {
+    const moment = setting.moment;
+
+    const writes = [
+      'imp.new queued',
+      'imp.new running, disk running',
+      'disk succeeded, boot running',
+      'vm.boot queued',
+      'vm.boot running, launch running',
+      'launch undo',
+      'launch succeeded, configureBoot running',
+      'configureBoot succeeded, resume running',
+      'resume succeeded, waitForGuest running',
+      'waitForGuest succeeded',
+      'vm.boot succeeded',
+      'boot succeeded',
+      'finish running',
+      'finish succeeded',
+      'imp.new succeeded',
+    ];
+
+    return Array.from({ length: 15 }, (_, index) => {
+      const stop = index + 1;
+      const committed = writes[moment === 'before-commit' ? index - 1 : index];
+      const queued = committed !== undefined;
+      const state = queued ? 'running' : 'missing';
+
+      return {
+        moment,
+        netns: setting.netns,
+        stop,
+        state,
+        writes: writes.slice(0, stop),
+        rolledBack: moment === 'before-commit' ? [stop] : [],
+        recovery: {
+          state,
+          operation: queued ? 'succeeded' : 'missing',
+          vms: queued ? 2 : 1,
+          attached: queued ? ['dev', 'other'] : ['other'],
+          matching: true,
+          leases: queued ? 2 : 1,
+          broken: [],
+        },
+      };
+    });
+  }),
+)(
+  'it leaves the new imp $state after an interruption at create write $stop ($moment, namespaces $netns)',
+  async (row) => {
+    await using stack = new AsyncDisposableStack();
+
+    const killer = buildOperationKiller({ stopAt: 'unarmed', moment: row.moment });
+
+    const ctx = await startTestImpd(stack, {
+      env: { ...readImpEnv(), IMP_GUEST_NETNS: row.netns },
+      frozenClockMs: Date.UTC(2026, 0, 1),
+      wrapDatabase: killer.wrap,
+    });
+
+    await ctx.createTestImage('ubuntu');
+
+    await createReadyImp(ctx.client, { name: 'other' });
+
+    const trace = buildOperationTrace(ctx.db);
+
+    killer.arm(row.stop);
+
+    const creating = createReadyImp(ctx.client, { name: 'dev' });
+
+    const result = await Promise.race([
+      creating.then(() => 'created'),
+      killer.stopped.then(() => 'killed'),
+    ]);
+
+    expect({ result, ...trace.read() }).toStrictEqual({
+      result: 'killed',
+      writes: row.writes,
+      rolledBack: row.rolledBack,
+    });
+
+    await ctx.restartImpd();
+
+    const operations = await ctx.client.operations.list();
+
+    const ended = await Promise.all(
+      operations.map((operation) => waitForOperation(ctx.client, operation.id)),
+    );
+
+    const imp = await readImpByName(ctx.db, 'dev');
+    const nics = await readAttachedNics(ctx);
+
+    expect({
+      state: imp?.state ?? 'missing',
+      operation: ended.find((operation) => operation.impID === imp?.id)?.state ?? 'missing',
+      vms: ctx.fake.alive.size,
+      broken: await readBrokenInvariants(ctx, true),
+      attached: nics.map((nic) => nic.name),
+      matching: nics.every(
+        (nic) =>
+          nic.observed !== null &&
+          nic.leased !== null &&
+          (nic.observed.netns !== null) === (row.netns === 'true') &&
+          nic.observed.netns === nic.leased.netns &&
+          nic.observed.tap === nic.leased.tap,
+      ),
+      leases: new Set(nics.map((nic) => `${nic.leased?.netns}/${nic.leased?.tap}`)).size,
+    }).toStrictEqual(row.recovery);
+  },
+);
+
 test.each([
   { moment: 'before-commit', netns: 'false' },
   { moment: 'after-commit', netns: 'false' },
   { moment: 'before-commit', netns: 'true' },
   { moment: 'after-commit', netns: 'true' },
 ] as const)(
-  'it finishes a create that a restart cut, or leaves nothing of it, wherever impd dies $moment with namespaces $netns',
+  'it creates the new imp without a restart when armed past the last write ($moment, namespaces $netns)',
   async (row) => {
     const writes = [
       'imp.new queued',
@@ -2039,83 +2157,154 @@ test.each([
       'imp.new succeeded',
     ];
 
-    // Interrupt every write in a fresh daemon. The next trial must finish without a restart.
-    const trials = await Array.fromAsync([...writes, 'complete'], async (_, index) => {
-      await using stack = new AsyncDisposableStack();
+    await using stack = new AsyncDisposableStack();
 
-      const killer = buildOperationKiller({ stopAt: 'unarmed', moment: row.moment });
+    const killer = buildOperationKiller({ stopAt: 'unarmed', moment: row.moment });
 
-      const ctx = await startTestImpd(stack, {
-        env: { ...readImpEnv(), IMP_GUEST_NETNS: row.netns },
-        frozenClockMs: Date.UTC(2026, 0, 1),
-        wrapDatabase: killer.wrap,
-      });
-
-      await ctx.createTestImage('ubuntu');
-
-      await createReadyImp(ctx.client, { name: 'other' });
-
-      const trace = buildOperationTrace(ctx.db);
-
-      killer.arm(index + 1);
-
-      const creating = createReadyImp(ctx.client, { name: 'dev' });
-
-      const result = await Promise.race([
-        creating.then(() => 'created'),
-        killer.stopped.then(() => 'killed'),
-      ]);
-
-      const observed = trace.read();
-
-      if (result === 'created') {
-        return { result, observed, outcome: null };
-      }
-
-      await ctx.restartImpd();
-
-      const operations = await ctx.client.operations.list();
-
-      const ended = await Promise.all(
-        operations.map((operation) => waitForOperation(ctx.client, operation.id)),
-      );
-
-      const imp = await readImpByName(ctx.db, 'dev');
-
-      const outcome = {
-        state: imp?.state ?? 'missing',
-        operation: ended.find((operation) => operation.impID === imp?.id)?.state ?? 'missing',
-        vms: ctx.fake.alive.size,
-        broken: await readBrokenInvariants(ctx, true),
-        nics: await readAttachedNics(ctx),
-      };
-
-      return { result, observed, outcome };
+    const ctx = await startTestImpd(stack, {
+      env: { ...readImpEnv(), IMP_GUEST_NETNS: row.netns },
+      frozenClockMs: Date.UTC(2026, 0, 1),
+      wrapDatabase: killer.wrap,
     });
 
-    expect(trials.map((trial) => ({ result: trial.result, ...trial.observed }))).toStrictEqual([
-      ...writes.map((_, index) => ({
-        result: 'killed',
-        writes: writes.slice(0, index + 1),
-        rolledBack: row.moment === 'before-commit' ? [index + 1] : [],
-      })),
-      { result: 'created', writes, rolledBack: [] },
+    await ctx.createTestImage('ubuntu');
+
+    await createReadyImp(ctx.client, { name: 'other' });
+
+    const trace = buildOperationTrace(ctx.db);
+
+    killer.arm(writes.length + 1);
+
+    const creating = createReadyImp(ctx.client, { name: 'dev' });
+
+    const result = await Promise.race([
+      creating.then(() => 'created'),
+      killer.stopped.then(() => 'killed'),
     ]);
 
-    const outcomes = trials.map((trial) => trial.outcome).filter((outcome) => outcome !== null);
+    expect({ result, ...trace.read() }).toStrictEqual({
+      result: 'created',
+      writes,
+      rolledBack: [],
+    });
+  },
+);
 
-    // the other imp keeps its VM, and the cut create ends with an imp that runs or with none
-    expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) =>
-      outcome.state === 'running'
-        ? outcome.vms === 2 && outcome.operation === 'succeeded'
-        : outcome.vms === 1 && outcome.state === 'missing',
-    );
+test.each(
+  (
+    [
+      { moment: 'before-commit', netns: 'false' },
+      { moment: 'after-commit', netns: 'false' },
+      { moment: 'before-commit', netns: 'true' },
+      { moment: 'after-commit', netns: 'true' },
+    ] as const
+  ).flatMap((setting) => {
+    const moment = setting.moment;
 
-    expect(outcomes.flatMap((outcome) => outcome.broken)).toBeEmpty();
+    const writes = [
+      'vm.wake queued',
+      'vm.wake running, launch running',
+      'launch undo',
+      'launch succeeded, loadMemory running',
+      'loadMemory undo',
+      'loadMemory succeeded, resume running',
+      'resume succeeded, waitForGuest running',
+      'waitForGuest succeeded',
+      'vm.wake succeeded',
+    ];
 
-    // each VM attached to the tap and the namespace that its own lease names, and the two leases differ
-    expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) =>
-      outcome.nics.every(
+    return Array.from({ length: 9 }, (_, index) => {
+      const stop = index + 1;
+      const committed = writes[moment === 'before-commit' ? index - 1 : index];
+      const queued = committed !== undefined;
+      const state: 'running' | 'sleeping' = queued ? 'running' : 'sleeping';
+
+      return {
+        moment,
+        netns: setting.netns,
+        stop,
+        state,
+        writes: writes.slice(0, stop),
+        rolledBack: moment === 'before-commit' ? [stop] : [],
+        recovery: {
+          state,
+          cutResume: committed === 'loadMemory succeeded, resume running',
+          vms: queued ? 2 : 1,
+          loads: queued ? 1 : 0,
+          resumed: queued ? 1 : 0,
+          isSpentMemoryKept: false,
+          attached: queued ? ['dev', 'other'] : ['other'],
+          matching: true,
+          leases: queued ? 2 : 1,
+          broken: [],
+        },
+      };
+    });
+  }),
+)(
+  'it leaves the imp $state after an interruption at wake write $stop ($moment, namespaces $netns)',
+  async (row) => {
+    await using stack = new AsyncDisposableStack();
+
+    const killer = buildOperationKiller({ stopAt: 'unarmed', moment: row.moment });
+
+    const ctx = await startTestImpd(stack, {
+      env: { ...readImpEnv(), IMP_GUEST_NETNS: row.netns },
+      frozenClockMs: Date.UTC(2026, 0, 1),
+      wrapDatabase: killer.wrap,
+    });
+
+    await ctx.createTestImage('ubuntu');
+
+    await createReadyImp(ctx.client, { name: 'other' });
+    await createReadyImp(ctx.client, { name: 'dev' });
+
+    await ctx.client.imps.sleep({ name: 'dev' });
+
+    const trace = buildOperationTrace(ctx.db);
+
+    killer.arm(row.stop);
+
+    const waking = ctx.client.imps.wake({ name: 'dev' });
+
+    const result = await Promise.race([
+      waking.then(() => 'woke'),
+      killer.stopped.then(() => 'killed'),
+    ]);
+
+    expect({ result, ...trace.read() }).toStrictEqual({
+      result: 'killed',
+      writes: row.writes,
+      rolledBack: row.rolledBack,
+    });
+
+    const [wake] = await readOperationsOfKind(ctx.db, WAKE_KIND);
+
+    const resume = wake?.steps.find((step) => step.name === 'resume');
+
+    await ctx.restartImpd();
+
+    const imp = await readImpByName(ctx.db, 'dev');
+
+    invariant(imp);
+
+    const tagged = await readTaggedArtifact(ctx.db, buildSleepTag(imp.id));
+
+    const taggedMemory =
+      tagged === undefined ? null : await ctx.storage.openPart(tagged.storageKey, 'mem');
+
+    const nics = await readAttachedNics(ctx);
+
+    expect({
+      state: imp.state,
+      vms: ctx.fake.alive.size,
+      isSpentMemoryKept: taggedMemory !== null && ctx.fake.usedSnapshots.has(dirname(taggedMemory)),
+      loads: ctx.fake.loads.length,
+      resumed: ctx.fake.usedSnapshots.size,
+      cutResume: resume?.state === 'running',
+      broken: await readBrokenInvariants(ctx, true),
+      attached: nics.map((nic) => nic.name),
+      matching: nics.every(
         (nic) =>
           nic.observed !== null &&
           nic.leased !== null &&
@@ -2123,15 +2312,8 @@ test.each([
           nic.observed.netns === nic.leased.netns &&
           nic.observed.tap === nic.leased.tap,
       ),
-    );
-
-    expect(outcomes).toSatisfyAll(
-      (outcome: (typeof outcomes)[number]) =>
-        new Set(outcome.nics.map((nic) => `${nic.leased?.netns}/${nic.leased?.tap}`)).size ===
-        outcome.nics.length,
-    );
-
-    expect(outcomes.map((outcome) => outcome.state)).toContain('running');
+      leases: new Set(nics.map((nic) => `${nic.leased?.netns}/${nic.leased?.tap}`)).size,
+    }).toStrictEqual(row.recovery);
   },
 );
 
@@ -2141,7 +2323,7 @@ test.each([
   { moment: 'before-commit', netns: 'true' },
   { moment: 'after-commit', netns: 'true' },
 ] as const)(
-  'it leaves every imp one VM or none, restores no memory that a guest resumed from, and finishes a wake cut in its resume, wherever impd dies $moment with namespaces $netns',
+  'it wakes the imp without a restart when armed past the last write ($moment, namespaces $netns)',
   async (row) => {
     const writes = [
       'vm.wake queued',
@@ -2155,125 +2337,35 @@ test.each([
       'vm.wake succeeded',
     ];
 
-    // Interrupt every write in a fresh daemon. The next trial must finish without a restart.
-    const trials = await Array.fromAsync([...writes, 'complete'], async (_, index) => {
-      await using stack = new AsyncDisposableStack();
+    await using stack = new AsyncDisposableStack();
 
-      const killer = buildOperationKiller({ stopAt: 'unarmed', moment: row.moment });
+    const killer = buildOperationKiller({ stopAt: 'unarmed', moment: row.moment });
 
-      const ctx = await startTestImpd(stack, {
-        env: { ...readImpEnv(), IMP_GUEST_NETNS: row.netns },
-        frozenClockMs: Date.UTC(2026, 0, 1),
-        wrapDatabase: killer.wrap,
-      });
-
-      await ctx.createTestImage('ubuntu');
-
-      await createReadyImp(ctx.client, { name: 'other' });
-      await createReadyImp(ctx.client, { name: 'dev' });
-
-      await ctx.client.imps.sleep({ name: 'dev' });
-
-      const trace = buildOperationTrace(ctx.db);
-
-      killer.arm(index + 1);
-
-      const waking = ctx.client.imps.wake({ name: 'dev' });
-
-      const result = await Promise.race([
-        waking.then(() => 'woke'),
-        killer.stopped.then(() => 'killed'),
-      ]);
-
-      const observed = trace.read();
-
-      if (result === 'woke') {
-        return { result, observed, outcome: null };
-      }
-
-      const [wake] = await readOperationsOfKind(ctx.db, WAKE_KIND);
-
-      const resume = wake?.steps.find((step) => step.name === 'resume');
-
-      await ctx.restartImpd();
-
-      const imp = await readImpByName(ctx.db, 'dev');
-
-      invariant(imp);
-
-      const tagged = await readTaggedArtifact(ctx.db, buildSleepTag(imp.id));
-
-      const taggedMemory =
-        tagged === undefined ? null : await ctx.storage.openPart(tagged.storageKey, 'mem');
-
-      const outcome = {
-        state: imp.state,
-        vms: ctx.fake.alive.size,
-        isSpentMemoryKept:
-          taggedMemory !== null && ctx.fake.usedSnapshots.has(dirname(taggedMemory)),
-        loads: ctx.fake.loads.length,
-        resumed: ctx.fake.usedSnapshots.size,
-        cutResume: resume?.state === 'running',
-        broken: await readBrokenInvariants(ctx, true),
-        nics: await readAttachedNics(ctx),
-      };
-
-      return { result, observed, outcome };
+    const ctx = await startTestImpd(stack, {
+      env: { ...readImpEnv(), IMP_GUEST_NETNS: row.netns },
+      frozenClockMs: Date.UTC(2026, 0, 1),
+      wrapDatabase: killer.wrap,
     });
 
-    expect(trials.map((trial) => ({ result: trial.result, ...trial.observed }))).toStrictEqual([
-      ...writes.map((_, index) => ({
-        result: 'killed',
-        writes: writes.slice(0, index + 1),
-        rolledBack: row.moment === 'before-commit' ? [index + 1] : [],
-      })),
-      { result: 'woke', writes, rolledBack: [] },
+    await ctx.createTestImage('ubuntu');
+
+    await createReadyImp(ctx.client, { name: 'other' });
+    await createReadyImp(ctx.client, { name: 'dev' });
+
+    await ctx.client.imps.sleep({ name: 'dev' });
+
+    const trace = buildOperationTrace(ctx.db);
+
+    killer.arm(writes.length + 1);
+
+    const waking = ctx.client.imps.wake({ name: 'dev' });
+
+    const result = await Promise.race([
+      waking.then(() => 'woke'),
+      killer.stopped.then(() => 'killed'),
     ]);
 
-    const outcomes = trials.map((trial) => trial.outcome).filter((outcome) => outcome !== null);
-
-    expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) =>
-      outcome.state === 'running' ? outcome.vms === 2 : outcome.vms === 1,
-    );
-
-    // each VM attached to the namespace and the tap that its own lease names, and the leases differ
-    expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) =>
-      outcome.nics.every(
-        (nic) =>
-          nic.observed !== null &&
-          nic.leased !== null &&
-          (nic.observed.netns !== null) === (row.netns === 'true') &&
-          nic.observed.netns === nic.leased.netns &&
-          nic.observed.tap === nic.leased.tap,
-      ),
-    );
-
-    expect(outcomes).toSatisfyAll(
-      (outcome: (typeof outcomes)[number]) =>
-        new Set(outcome.nics.map((nic) => `${nic.leased?.netns}/${nic.leased?.tap}`)).size ===
-        outcome.nics.length,
-    );
-
-    expect(outcomes).toSatisfyAll(
-      (outcome: (typeof outcomes)[number]) => !outcome.isSpentMemoryKept,
-    );
-
-    // no memory that a guest resumed from keeps its sleep tag, and no staging outlives its operation
-    expect(outcomes.flatMap((outcome) => outcome.broken)).toBeEmpty();
-
-    // a restart resumes a loaded VM, and never loads the same memory a second time
-    expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) => outcome.loads <= 1);
-
-    // a running imp has a guest that resumed, so a recovery that skips the resume call fails here
-    expect(outcomes.filter((outcome) => outcome.state === 'running')).toSatisfyAll(
-      (outcome: (typeof outcomes)[number]) => outcome.resumed === 1,
-    );
-
-    expect(outcomes.filter((outcome) => outcome.cutResume)).toSatisfyAll(
-      (outcome: (typeof outcomes)[number]) => outcome.state === 'running',
-    );
-
-    expect(outcomes.map((outcome) => outcome.cutResume)).toContain(true);
+    expect({ result, ...trace.read() }).toStrictEqual({ result: 'woke', writes, rolledBack: [] });
   },
 );
 
@@ -2488,8 +2580,105 @@ test.each([
   });
 });
 
+test.each(
+  (['before-commit', 'after-commit'] as const).flatMap((moment) => {
+    const writes = [
+      { write: 'vm.sleep queued', step: null },
+      { write: 'vm.sleep running, checkMemory running', step: 'checkMemory' },
+      { write: 'checkMemory succeeded, copyMemoryBase running', step: 'copyMemoryBase' },
+      { write: 'copyMemoryBase undo', step: 'copyMemoryBase' },
+      { write: 'copyMemoryBase succeeded, pause running', step: 'pause' },
+      { write: 'pause undo', step: 'pause' },
+      { write: 'pause succeeded, writeMemory running', step: 'writeMemory' },
+      { write: 'writeMemory undo', step: 'writeMemory' },
+      { write: 'writeMemory succeeded, stop running', step: 'stop' },
+      { write: 'stop undo', step: 'stop' },
+      { write: 'stop succeeded, commitMemory running', step: 'commitMemory' },
+      { write: 'commitMemory succeeded', step: null },
+      { write: 'removeGroup running', step: 'removeGroup' },
+      { write: 'removeGroup succeeded, vm.sleep succeeded', step: null },
+    ];
+
+    return Array.from({ length: 14 }, (_, index) => {
+      const stop = index + 1;
+      const committed = writes[moment === 'before-commit' ? index - 1 : index];
+      const cutStep = committed?.step ?? null;
+      const running = committed === undefined || cutStep === 'writeMemory';
+      const state: 'running' | 'sleeping' = running ? 'running' : 'sleeping';
+
+      return {
+        moment,
+        stop,
+        state,
+        writes: writes.slice(0, stop).map((entry) => entry.write),
+        rolledBack: moment === 'before-commit' ? [stop] : [],
+        recovery: {
+          state,
+          cutStep,
+          vms: running ? 1 : 0,
+          isMetaWhole: !running,
+          groups: running ? 1 : 0,
+          broken: [],
+        },
+      };
+    });
+  }),
+)('it leaves the imp $state after an interruption at sleep write $stop ($moment)', async (row) => {
+  await using stack = new AsyncDisposableStack();
+
+  const killer = buildOperationKiller({ stopAt: 'unarmed', moment: row.moment });
+
+  const ctx = await startTestImpd(stack, {
+    env: readImpEnv(),
+    frozenClockMs: Date.UTC(2026, 0, 1),
+    wrapDatabase: killer.wrap,
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const trace = buildOperationTrace(ctx.db);
+
+  killer.arm(row.stop);
+
+  const sleeping = ctx.client.imps.sleep({ name: 'dev' });
+
+  const result = await Promise.race([
+    sleeping.then(() => 'slept'),
+    killer.stopped.then(() => 'killed'),
+  ]);
+
+  expect({ result, ...trace.read() }).toStrictEqual({
+    result: 'killed',
+    writes: row.writes,
+    rolledBack: row.rolledBack,
+  });
+
+  const [sleep] = await readOperationsOfKind(ctx.db, SLEEP_KIND);
+
+  const cut = sleep?.steps.find((step) => step.state === 'running' || step.state === 'queued');
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(imp);
+
+  const paths = buildImpPaths(ctx.dataDir, imp.id);
+
+  expect({
+    state: imp.state,
+    vms: ctx.fake.alive.size,
+    isMetaWhole: (await readSleepMeta(ctx.db, paths.impId)) !== null,
+    groups: readGroupRecord(buildImpVmPaths(paths)) === null ? 0 : 1,
+    cutStep: cut?.state === 'running' ? cut.name : null,
+    broken: await readBrokenInvariants(ctx, true),
+  }).toStrictEqual(row.recovery);
+});
+
 test.each(['before-commit', 'after-commit'] as const)(
-  'it leaves every imp running with its VM or asleep with whole memory, and rolls back only a sleep cut in its memory write, wherever impd dies %s',
+  'it puts the imp to sleep without a restart when armed past the last write (%s)',
   async (moment) => {
     const writes = [
       'vm.sleep queued',
@@ -2508,108 +2697,32 @@ test.each(['before-commit', 'after-commit'] as const)(
       'removeGroup succeeded, vm.sleep succeeded',
     ];
 
-    // Interrupt every write in a fresh daemon. The next trial must finish without a restart.
-    const trials = await Array.fromAsync([...writes, 'complete'], async (_, index) => {
-      await using stack = new AsyncDisposableStack();
+    await using stack = new AsyncDisposableStack();
 
-      const killer = buildOperationKiller({ stopAt: 'unarmed', moment });
+    const killer = buildOperationKiller({ stopAt: 'unarmed', moment });
 
-      const ctx = await startTestImpd(stack, {
-        env: readImpEnv(),
-        frozenClockMs: Date.UTC(2026, 0, 1),
-        wrapDatabase: killer.wrap,
-      });
-
-      await ctx.createTestImage('ubuntu');
-
-      await createReadyImp(ctx.client, { name: 'dev' });
-
-      const trace = buildOperationTrace(ctx.db);
-
-      killer.arm(index + 1);
-
-      const sleeping = ctx.client.imps.sleep({ name: 'dev' });
-
-      const result = await Promise.race([
-        sleeping.then(() => 'slept'),
-        killer.stopped.then(() => 'killed'),
-      ]);
-
-      const observed = trace.read();
-
-      if (result === 'slept') {
-        return { result, observed, outcome: null };
-      }
-
-      const [sleep] = await readOperationsOfKind(ctx.db, SLEEP_KIND);
-
-      const cut = sleep?.steps.find((step) => step.state === 'running' || step.state === 'queued');
-
-      await ctx.restartImpd();
-
-      const imp = await readImpByName(ctx.db, 'dev');
-
-      invariant(imp);
-
-      const paths = buildImpPaths(ctx.dataDir, imp.id);
-
-      const outcome = {
-        state: imp.state,
-        vms: ctx.fake.alive.size,
-        isMetaWhole: (await readSleepMeta(ctx.db, paths.impId)) !== null,
-        groups: readGroupRecord(buildImpVmPaths(paths)) === null ? 0 : 1,
-        cutStep: cut?.state === 'running' ? cut.name : undefined,
-        broken: await readBrokenInvariants(ctx, true),
-      };
-
-      return { result, observed, outcome };
+    const ctx = await startTestImpd(stack, {
+      env: readImpEnv(),
+      frozenClockMs: Date.UTC(2026, 0, 1),
+      wrapDatabase: killer.wrap,
     });
 
-    expect(trials.map((trial) => ({ result: trial.result, ...trial.observed }))).toStrictEqual([
-      ...writes.map((_, index) => ({
-        result: 'killed',
-        writes: writes.slice(0, index + 1),
-        rolledBack: moment === 'before-commit' ? [index + 1] : [],
-      })),
-      { result: 'slept', writes, rolledBack: [] },
+    await ctx.createTestImage('ubuntu');
+
+    await createReadyImp(ctx.client, { name: 'dev' });
+
+    const trace = buildOperationTrace(ctx.db);
+
+    killer.arm(writes.length + 1);
+
+    const sleeping = ctx.client.imps.sleep({ name: 'dev' });
+
+    const result = await Promise.race([
+      sleeping.then(() => 'slept'),
+      killer.stopped.then(() => 'killed'),
     ]);
 
-    const outcomes = trials.map((trial) => trial.outcome).filter((outcome) => outcome !== null);
-
-    expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) =>
-      outcome.state === 'running'
-        ? outcome.vms === 1 && outcome.groups === 1
-        : outcome.state === 'sleeping' &&
-          outcome.vms === 0 &&
-          outcome.isMetaWhole &&
-          outcome.groups === 0,
-    );
-
-    // every imp has one process group or none, and no staging outlives its sleep
-    expect(outcomes.flatMap((outcome) => outcome.broken)).toBeEmpty();
-
-    // a sleep cut in its memory write rolls back, and one cut in any other step finishes
-    expect(outcomes.filter((outcome) => outcome.cutStep === 'writeMemory')).toSatisfyAll(
-      (outcome: (typeof outcomes)[number]) => outcome.state === 'running',
-    );
-
-    expect(
-      outcomes.filter(
-        (outcome) => outcome.cutStep !== undefined && outcome.cutStep !== 'writeMemory',
-      ),
-    ).toSatisfyAll((outcome: (typeof outcomes)[number]) => outcome.state === 'sleeping');
-
-    expect(outcomes.map((outcome) => outcome.cutStep)).toIncludeAllMembers([
-      'checkMemory',
-      'copyMemoryBase',
-      'pause',
-      'writeMemory',
-      'stop',
-      'commitMemory',
-      'removeGroup',
-    ]);
-
-    expect(outcomes.map((outcome) => outcome.state)).toIncludeAllMembers(['running', 'sleeping']);
+    expect({ result, ...trace.read() }).toStrictEqual({ result: 'slept', writes, rolledBack: [] });
   },
 );
 
