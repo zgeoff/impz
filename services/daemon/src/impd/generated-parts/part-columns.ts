@@ -52,6 +52,7 @@ export const PART_COLUMNS = {
     secret_name: 'secret_name',
     status: 'status',
   },
+  broker_trust: { impID: 'imp_id', certificate: 'certificate' },
   saved_services: { impID: 'imp_id', run: 'run', services: 'services' },
   unsettled_addresses: {
     impID: 'imp_id',
@@ -157,6 +158,7 @@ export const TABLE_OWNERS = {
   api_audit: { feature: 'access', rule: 'outlives' },
   checkpoint_pins: { feature: 'checkpoints', rule: 'outlives' },
   broker_audit: { feature: 'credential-broker', rule: 'outlives' },
+  broker_trust: { feature: 'credential-broker', rule: 'stays' },
   saved_services: { feature: 'guest-services', rule: 'stays' },
   unsettled_addresses: { feature: 'guest-services', rule: 'stays' },
   image_file_metadata: { feature: 'images', rule: true },

@@ -24,7 +24,8 @@ export type SeenEvent =
   | LoggedEvent<'CheckpointAdded' | 'CheckpointRemoved'>
   | LoggedEvent<'GovernorDecision'>
   | LoggedEvent<'AgentExec'>
-  | LoggedEvent<'MoveStarted' | 'MoveAborted'>;
+  | LoggedEvent<'MoveStarted' | 'MoveAborted'>
+  | LoggedEvent<'broker.setup-failed'>;
 
 interface Sight {
   readonly isImpSeen: (imp: ImpRecord) => boolean;
@@ -54,6 +55,7 @@ export function pickSeenEvent(event: Readonly<LoggedImpEvent>, sight: Sight): Se
           'AgentExec',
           'MoveStarted',
           'MoveAborted',
+          'broker.setup-failed',
         ),
       },
       (named) => {

@@ -1,11 +1,10 @@
 import type { AgentDial } from '../core/drivers/vm/types';
-import type { StartPart } from '../core/life/hooks/types';
+import type { StartPart, StartedGuest } from '../core/life/hooks/types';
 import type { Refused } from '../core/tables/refused';
-import { readImpById, removeTrustPending } from '../platform/db/list-imps';
+import { readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { SlotLease } from '../platform/db/slot-lease';
-import type { ReadBrokerExecEnv } from '../services/programs/broker-exec-env';
 
 interface NetworkStartDeps {
   readonly db: ImpDatabase;
@@ -16,7 +15,11 @@ interface NetworkStartDeps {
     readonly drainResolver: (lease: SlotLease) => Promise<void>;
   };
   readonly broker: {
-    readonly readExecEnv: ReadBrokerExecEnv;
+    readonly setUpGuest: (
+      guest: StartedGuest,
+      dial: AgentDial,
+      signal: AbortSignal,
+    ) => Promise<void>;
     readonly closeGuest: (impID: string) => void;
     readonly endLease: (lease: SlotLease) => Promise<void>;
   };
@@ -56,21 +59,12 @@ export function buildNetworkStartParts(deps: Readonly<NetworkStartDeps>): readon
           return Promise.resolve(null);
         },
 
-        // the first start of an imp that a move brought, whose memory trusts another host
         afterStart: async (guest, signal) => {
           const imp = await readImpById(deps.db, guest.id);
 
-          if (imp?.isTrustPending !== true || imp.vmId !== guest.vmId) {
-            return;
+          if (imp?.vmId === guest.vmId) {
+            await broker.setUpGuest(guest, deps.dialImp(imp), signal);
           }
-
-          const env = await broker.readExecEnv(imp, deps.dialImp(imp), signal);
-
-          if (env.kind === 'untrusted') {
-            throw new Error(env.detail);
-          }
-
-          await removeTrustPending(deps.db, imp.id);
         },
         afterSlotFreed: (lease) => broker.endLease(lease),
       },

@@ -8,7 +8,6 @@ test("it doesn't compile when a column of the imp row has no place", () => {
     | 'the core only'
     | 'the slot lease, the saved memory or the VM driver'
     | 'network policy'
-    | 'the credential broker'
     | 'dropped';
 
   type Places<Row> = Readonly<Record<keyof Row, Place>>;
@@ -64,7 +63,6 @@ test("it doesn't compile when a column of the imp row has no place", () => {
     jail_uid: 'the slot lease, the saved memory or the VM driver',
     egress_policy: 'network policy',
     egress_allow: 'network policy',
-    trust_pending: 'the credential broker',
     image_artifact_id: 'dropped',
     image_id: 'dropped',
     memory_fork_pending: 'dropped',

@@ -349,7 +349,7 @@ test('it logs one CA warning and keeps the requested environment for an optional
 
   expect({ logs, env: agent.readExecs().at(0)?.env }).toStrictEqual({
     logs: [
-      'WARNING impd.imps imp=dev broker CA not installed, so this exec gets no broker variables: no /bin/sh',
+      'WARNING impd.imps imp=dev broker CA not installed, so programs get no broker variables until it is: no /bin/sh',
     ],
     env: ['KEEP=yes'],
   });

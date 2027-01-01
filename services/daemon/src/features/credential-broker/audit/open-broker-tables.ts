@@ -5,8 +5,8 @@ import { GENERATED_TABLES } from '../generated-tables';
 import type { Rows } from '../generated-tables';
 
 interface BrokerTableCore {
-  readonly openTables: OpenTables<Rows['own']>;
-  readonly transact: <T>(work: (trx: Trx) => Promise<T>) => Promise<T | Refused>;
+  readonly openTables: OpenTables<Rows['own'] & Rows['perImp']>;
+  readonly transact: <T>(work: (trx: Trx) => Promise<T | Refused>) => Promise<T | Refused>;
 }
 
 export function openBrokerTables(core: BrokerTableCore) {

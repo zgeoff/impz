@@ -1,11 +1,8 @@
 import { expect, test } from 'bun:test';
 import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
-import { readImpById } from '../platform/db/list-imps';
-import type { BrokerExecEnv } from '../services/programs/broker-exec-env';
 import { buildMockSlotLease } from '../test-utils/host-net/build-mock-slot-lease';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
-import { seedImpTrustPending } from '../test-utils/platform/seed-imp-trust-pending';
 import { seedRunningImp } from '../test-utils/platform/seed-running-imp';
 import { buildNetworkStartParts } from './build-network-start-parts';
 
@@ -13,11 +10,8 @@ async function setupTest() {
   const database = await createTestDatabase();
 
   const calls: string[] = [];
-
-  const answers: { env: BrokerExecEnv; prepare: Refused | null } = {
-    env: { kind: 'ungranted' },
-    prepare: null,
-  };
+  const signals: AbortSignal[] = [];
+  const answers: { prepare: Refused | null } = { prepare: null };
 
   const parts = buildNetworkStartParts({
     db: database.db,
@@ -40,7 +34,12 @@ async function setupTest() {
       },
     },
     broker: {
-      readExecEnv: () => Promise.resolve(answers.env),
+      setUpGuest: (guest, _dial, signal) => {
+        calls.push(`set-up of ${guest.id} in ${guest.vmId}`);
+        signals.push(signal);
+
+        return Promise.resolve();
+      },
       closeGuest: (impID) => {
         calls.push(`connections of ${impID}`);
       },
@@ -56,6 +55,7 @@ async function setupTest() {
   return {
     db: database.db,
     calls,
+    signals,
     answers,
     findPart: (name: string) => parts.find((part) => part.name === name),
   };
@@ -92,51 +92,23 @@ test('it closes the connections of an earlier guest before a start, and lets the
   });
 });
 
-test('it clears the pending trust of a guest once the broker’s CA is in it', async () => {
+test('it sets up a guest that has just started, with the signal of the hook', async () => {
   const ctx = await setupTest();
   const imp = await seedRunningImp(ctx, { name: 'ash' });
 
-  await seedImpTrustPending(ctx, imp.id);
+  const signal = new AbortController().signal;
 
   await ctx
     .findPart('broker')
-    ?.hooks?.afterStart?.(
-      { id: imp.id, name: imp.name, vmId: 'v_active' },
-      new AbortController().signal,
-    );
+    ?.hooks?.afterStart?.({ id: imp.id, name: imp.name, vmId: 'v_active' }, signal);
 
-  const after = await readImpById(ctx.db, imp.id);
-
-  expect(after?.isTrustPending).toBe(false);
+  expect(ctx.calls).toStrictEqual([`set-up of ${imp.id} in v_active`]);
+  expect(ctx.signals[0]).toBe(signal);
 });
 
-test('it keeps the trust pending when the broker’s CA does not get into the guest', async () => {
+test('it leaves out the set-up of a guest that a later one replaced', async () => {
   const ctx = await setupTest();
   const imp = await seedRunningImp(ctx, { name: 'ash' });
-
-  await seedImpTrustPending(ctx, imp.id);
-
-  ctx.answers.env = { kind: 'untrusted', detail: 'exited 127' };
-
-  const told = ctx
-    .findPart('broker')
-    ?.hooks?.afterStart?.(
-      { id: imp.id, name: imp.name, vmId: 'v_active' },
-      new AbortController().signal,
-    );
-
-  await expect(told).rejects.toThrow('exited 127');
-
-  const after = await readImpById(ctx.db, imp.id);
-
-  expect(after?.isTrustPending).toBe(true);
-});
-
-test('it keeps the trust pending for a guest that a later one replaced', async () => {
-  const ctx = await setupTest();
-  const imp = await seedRunningImp(ctx, { name: 'ash' });
-
-  await seedImpTrustPending(ctx, imp.id);
 
   await ctx
     .findPart('broker')
@@ -145,9 +117,7 @@ test('it keeps the trust pending for a guest that a later one replaced', async (
       new AbortController().signal,
     );
 
-  const after = await readImpById(ctx.db, imp.id);
-
-  expect(after?.isTrustPending).toBe(true);
+  expect(ctx.calls).toStrictEqual([]);
 });
 
 test.each([

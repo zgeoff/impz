@@ -23,7 +23,6 @@ import {
   readImpByName,
   removeIdentityReset,
   removeImp,
-  removeTrustPending,
   updateImpActivity,
   updateImpAddress,
   updateImpRequest,
@@ -89,7 +88,6 @@ test('#createImp returns a creating imp with the defaults for what it leaves out
     awakeSince: null,
     isIdentityResetPending: false,
     isBackedUp: true,
-    isTrustPending: false,
     moveState: null,
     moveTicketId: null,
     owner: null,
@@ -619,22 +617,6 @@ test('#updateImpActivity ignores a stale sample that lands after more recent act
   const active = await readImpById(ctx.db, imp.id);
 
   expect(active?.lastActiveAt).toStrictEqual(latest);
-});
-
-test('#removeTrustPending clears a pending trust install', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  await ctx.db.updateTable('imps').set({ trust_pending: 1 }).where('id', '=', imp.id).execute();
-
-  const removed = await removeTrustPending(ctx.db, imp.id);
-
-  expect(removed.isTrustPending).toBeFalse();
 });
 
 test('#removeIdentityReset clears a pending identity reset', async () => {

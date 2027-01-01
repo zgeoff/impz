@@ -70,6 +70,7 @@ export type { Fallback, UnusableMemory } from './schemas/fallback-schema';
 
 export {
   AGENT_EXEC_FIELDS,
+  BROKER_SETUP_FAILED_FIELDS,
   EVENT_VERSION,
   EventCursorSchema,
   EventPageSchema,

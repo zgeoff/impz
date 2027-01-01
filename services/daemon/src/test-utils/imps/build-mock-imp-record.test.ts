@@ -37,7 +37,6 @@ test('it builds a default imp record', () => {
     awakeSince: expect.toBeValidDate(),
     isIdentityResetPending: false,
     isBackedUp: true,
-    isTrustPending: false,
     moveState: null,
     moveTicketId: null,
     owner: null,

@@ -61,11 +61,15 @@ test.each([
   expect(event).toStrictEqual({ kind: 'Unreadable', imp: null, body: {} });
 });
 
-test.each(['CheckpointAdded', 'CheckpointRemoved', 'AgentExec', 'core.event', 'operation.started'])(
-  'it leaves out %s',
-  (kind) => {
-    const event = toLifeEvent({ kind, payload: {} });
+test.each([
+  'CheckpointAdded',
+  'CheckpointRemoved',
+  'AgentExec',
+  'broker.setup-failed',
+  'core.event',
+  'operation.started',
+])('it leaves out %s', (kind) => {
+  const event = toLifeEvent({ kind, payload: {} });
 
-    expect(event).toBeNull();
-  },
-);
+  expect(event).toBeNull();
+});

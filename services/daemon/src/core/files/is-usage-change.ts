@@ -18,7 +18,15 @@ export function isUsageChange(event: Readonly<ImpLogEntry>): boolean {
     )
     .with({ ev: 'ImpChanged' }, (changed) => CHANGES_USAGE.has(changed.reason))
     .with(
-      { ev: P.union('GovernorDecision', 'AgentExec', 'MoveStarted', 'MoveAborted') },
+      {
+        ev: P.union(
+          'GovernorDecision',
+          'AgentExec',
+          'MoveStarted',
+          'MoveAborted',
+          'broker.setup-failed',
+        ),
+      },
       () => false,
     )
     .exhaustive();

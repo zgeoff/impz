@@ -42,7 +42,6 @@ export function buildMockImpRecord(overrides: ImpRecordOverrides = {}): ImpRecor
     awakeSince: faker.date.recent(),
     isIdentityResetPending: false,
     isBackedUp: true,
-    isTrustPending: false,
     moveState: null,
     moveTicketId: null,
     owner: null,

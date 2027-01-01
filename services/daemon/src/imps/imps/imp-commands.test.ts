@@ -344,7 +344,7 @@ test('it removes the tap and the lease of an imp when a refusal comes after its 
   expect([ctx.taps, ctx.removedTaps]).toStrictEqual([['imp0'], ['imp0']]);
 });
 
-test('it lets the egress rules, connections and broker state go when it releases a lease, and keeps the port of the imp', async () => {
+test('it lets the egress rules and connections go when it releases a lease, and keeps the port and the certificate of the imp', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -392,7 +392,7 @@ test('it lets the egress rules, connections and broker state go when it releases
     lastTable?.includes('slot0'),
     ctx.bundleInstalls,
     ctx.impd.proxy.readImpPort(imp.id),
-  ]).toStrictEqual([[lease.outsideIp], false, [expect.any(String), expect.any(String)], port]);
+  ]).toStrictEqual([[lease.outsideIp], false, [expect.any(String)], port]);
 });
 
 test.each([

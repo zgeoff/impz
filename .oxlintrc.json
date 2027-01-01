@@ -847,7 +847,7 @@
           "daemon-broker-test-users": [
             "services/daemon/src/imp-ops/moves/read-warm-header.test.ts",
             "services/daemon/src/test-utils/network/{run-cut-broker-stream,send-stub-broker-raw-request.test,start-stub-broker-socket-upstream,start-stub-broker-tls-upstream,start-stub-broker-tls-upstream.test}.ts",
-            "services/daemon/src/test-utils/network/open-test-broker-tables.ts",
+            "services/daemon/src/test-utils/network/create-test-broker-core.ts",
             "services/daemon/src/test-utils/platform/build-mock-new-audit-entry.ts"
           ],
           "daemon-broker-identity": ["services/daemon/src/features/credential-broker/identity/**"],
@@ -1833,7 +1833,7 @@
               "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts",
               // may import only the broker, by daemon-broker-test-imports
               "services/daemon/src/test-utils/network/{run-cut-broker-stream,send-stub-broker-raw-request.test,start-stub-broker-socket-upstream,start-stub-broker-tls-upstream}.ts",
-              "services/daemon/src/test-utils/network/{open-test-broker-tables,start-stub-broker-tls-upstream.test}.ts",
+              "services/daemon/src/test-utils/network/{create-test-broker-core,start-stub-broker-tls-upstream.test}.ts",
               "services/daemon/src/test-utils/platform/build-mock-new-audit-entry.ts",
               "services/daemon/src/impd/create-move-{claims,file-holds}.ts",
               "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-impd-tables,create-parts}.ts",
@@ -2265,7 +2265,7 @@
               "**/test-setup.ts"
             ],
             "to": ["daemon-broker"],
-            "allow": ["daemon-broker-guest"],
+            "allow": ["daemon-broker-audit", "daemon-broker-guest"],
             "reason": "a broker folder imports only itself and the folders below it: audit, identity, guest, tls, proxy"
           },
           {

@@ -3,7 +3,7 @@ import type { TableRows } from '../../core/tables/tables';
 export const GENERATED_TABLES = {
   feature: 'credential-broker',
   own: { broker_audit: 'outlives' },
-  perImp: {},
+  perImp: { broker_trust: 'stays' },
 } as const;
 
 export interface Rows {
@@ -29,5 +29,5 @@ export interface Rows {
       status: 'status';
     };
   }>;
-  readonly perImp: object;
+  readonly perImp: TableRows<{ broker_trust: { impID: 'imp_id'; certificate: 'certificate' } }>;
 }

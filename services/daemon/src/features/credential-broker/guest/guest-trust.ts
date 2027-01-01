@@ -1,13 +1,13 @@
-import { randomUUID } from 'node:crypto';
 import { rootCertificates } from 'node:tls';
 import { getErrorMessage } from '@impz/shared';
 import type { AgentDial } from '../../../core/drivers/vm/types';
-import { buildExitError } from '../../../platform/process/build-exit-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import type { StartTimer } from '../../../platform/process/start-timer';
 import { PROXY_VARIABLE } from '../../../services/programs/broker-exec-env';
 import { openExecStream } from '../../../vm/agent-client/exec-stream';
+import type { ExecEvent } from '../../../vm/agent-client/exec-stream';
+import type { CertificateRows } from './create-certificate-rows';
 import installScript from './install-broker-ca.sh' with { type: 'text' };
 
 const GUEST_BUNDLE_PATH = '/etc/imp/broker-ca.pem';
@@ -72,10 +72,11 @@ export function buildInstallArgv(
 export interface TrustedImp {
   readonly id: string;
   readonly name: string;
-
-  readonly vmId: string | null;
+  readonly vmId: string;
 }
 
+// An error's message goes into impd's log, an event and the answer to a caller, so an install throws
+// only text of its own, and none that the guest wrote.
 export type InstallBundle = (dial: AgentDial, input: string, imp: TrustedImp) => Promise<void>;
 
 type TrustOutcome =
@@ -83,114 +84,90 @@ type TrustOutcome =
   | { readonly installed: false; readonly detail: string };
 
 export interface GuestTrust {
+  // One install for each VM, whoever asks. A failed one is forgotten, so the next caller tries again.
   readonly ensure: (imp: TrustedImp, dial: AgentDial) => Promise<TrustOutcome>;
 
-  readonly observe: (imp: Readonly<TrustedImp & { readonly state: string }>) => void;
-
-  readonly forgetExcept: (impIds: ReadonlySet<string>) => void;
-  readonly forget: (impId: string) => void;
+  // for a VM that has gone; no later VM has its ID
+  readonly forget: (vmID: string) => void;
 }
 
-interface Boot {
-  readonly vmId: string | null;
-  readonly id: string;
+interface GuestTrustDeps {
+  readonly input: string;
+  readonly install: InstallBundle;
+  readonly rows: Pick<CertificateRows, 'write'>;
 }
 
-export function createGuestTrust(input: string, install: InstallBundle): GuestTrust {
-  // a boot is an ID impd mints for each launch, so a new VM is a new boot
-  const boots = new Map<string, Boot>();
-  const installs = new Map<string, { readonly boot: string; done: Promise<TrustOutcome> }>();
+export function createGuestTrust(deps: GuestTrustDeps): GuestTrust {
+  // by VM ID
+  const installs = new Map<string, Promise<TrustOutcome>>();
 
-  const readBoot = (imp: TrustedImp): Boot => {
-    const known = boots.get(imp.id);
+  const runInstall = async (imp: TrustedImp, dial: AgentDial): Promise<TrustOutcome> => {
+    try {
+      await deps.install(dial, deps.input, imp);
 
-    if (known !== undefined && known.vmId === imp.vmId) {
-      return known;
+      await writeRow(deps.rows, imp);
+
+      return { installed: true };
+    } catch (error) {
+      const detail = getErrorMessage(error);
+
+      getImpdLogger('imps')
+        .with({ imp: imp.name })
+        .warning(
+          'broker CA not installed, so programs get no broker variables until it is: {detail}',
+          { detail },
+        );
+
+      return { installed: false, detail };
     }
-
-    const boot = { vmId: imp.vmId, id: randomUUID() };
-
-    boots.set(imp.id, boot);
-
-    return boot;
-  };
-
-  const removeImp = (impId: string): void => {
-    boots.delete(impId);
-    installs.delete(impId);
   };
 
   return {
-    ensure: (imp, dial) => {
-      const boot = readBoot(imp);
-      const known = installs.get(imp.id);
+    ensure: async (imp, dial) => {
+      const known = installs.get(imp.vmId);
 
-      if (known?.boot === boot.id) {
-        return known.done;
+      if (known !== undefined) {
+        return known;
       }
 
-      const entry = {
-        boot: boot.id,
-        done: Promise.resolve<TrustOutcome>({
-          installed: false,
-          detail: 'the install has not run',
-        }),
-      };
+      const running = runInstall(imp, dial);
 
-      const runInstall = async (): Promise<TrustOutcome> => {
-        try {
-          await install(dial, input, imp);
+      installs.set(imp.vmId, running);
 
-          return { installed: true };
-        } catch (error) {
-          const detail = getErrorMessage(error);
+      const outcome = await running;
 
-          getImpdLogger('imps')
-            .with({ imp: imp.name })
-            .warning('broker CA not installed, so this exec gets no broker variables: {detail}', {
-              detail,
-            });
+      if (!outcome.installed) {
+        installs.delete(imp.vmId);
+      }
 
-          if (installs.get(imp.id) === entry) {
-            installs.delete(imp.id);
-          }
-
-          return { installed: false, detail };
-        }
-      };
-
-      entry.done = runInstall();
-
-      installs.set(imp.id, entry);
-
-      return entry.done;
+      return outcome;
     },
-    observe: (imp) => {
-      if (imp.vmId === null || imp.state !== 'running') {
-        removeImp(imp.id);
-
-        return;
-      }
-
-      readBoot(imp);
-    },
-    forget: (impId) => {
-      removeImp(impId);
-    },
-    forgetExcept: (impIds) => {
-      for (const id of boots.keys()) {
-        if (!impIds.has(id)) {
-          removeImp(id);
-        }
-      }
-
-      for (const id of installs.keys()) {
-        if (!impIds.has(id)) {
-          removeImp(id);
-        }
-      }
+    forget: (vmID) => {
+      installs.delete(vmID);
     },
   };
+}
+
+// The guest has the certificate whether or not its row is written, and a row that isn't written costs
+// one more install at the next start, so the install counts as done.
+async function writeRow(rows: GuestTrustDeps['rows'], imp: TrustedImp): Promise<void> {
+  try {
+    const refused = await rows.write(imp.id);
+
+    if (refused !== null) {
+      getImpdLogger('imps')
+        .with({ imp: imp.name })
+        .debug('the broker CA is installed, and its row is refused: {code}', {
+          code: refused.code,
+        });
+    }
+  } catch (error) {
+    getImpdLogger('imps')
+      .with({ imp: imp.name })
+      .warning('the broker CA is installed, and its row is not written: {error}', {
+        error: getErrorMessage(error),
+      });
+  }
 }
 
 interface BundleInstallOptions {
@@ -213,36 +190,58 @@ export async function runBundleInstall(
     stop.abort(new Error(`the install did not finish within ${String(timeoutMs)} ms`));
   }, timeoutMs);
 
-  let stream: Awaited<ReturnType<typeof openExecStream>> | undefined;
+  let exit: InstallExit | null;
 
   try {
-    stream = await openExecStream(
-      dial,
-      { argv: buildInstallArgv(), tty: false, user: '0' },
-      { signal: stop.signal },
-    );
+    exit = await readInstallExit(dial, input, stop.signal);
+  } catch {
+    stop.signal.throwIfAborted();
 
+    // the error that it replaces may quote what the guest's agent sent
+    throw new Error("the guest's agent did not run the install");
+  } finally {
+    cancelTimer();
+  }
+
+  if (exit === null) {
+    stop.signal.throwIfAborted();
+    throw new Error('the install ended without an exit');
+  }
+
+  if (exit.signal !== 0) {
+    throw new Error(`signal ${String(exit.signal)} ended the install`);
+  }
+
+  if (exit.code !== 0) {
+    throw new Error(`the install exited ${String(exit.code)}`);
+  }
+}
+
+type InstallExit = Extract<ExecEvent, { readonly type: 'exit' }>;
+
+async function readInstallExit(
+  dial: AgentDial,
+  input: string,
+  signal: AbortSignal,
+): Promise<InstallExit | null> {
+  const stream = await openExecStream(
+    dial,
+    { argv: buildInstallArgv(), tty: false, user: '0' },
+    { signal },
+  );
+
+  try {
     stream.writeStdin(new TextEncoder().encode(input));
     stream.closeStdin();
 
-    const stderr: string[] = [];
-
     for await (const event of stream.events()) {
-      if (event.type === 'stderr') {
-        stderr.push(new TextDecoder().decode(event.data));
-      } else if (event.type === 'exit') {
-        if (event.code !== 0 || event.signal !== 0) {
-          throw buildExitError(['the install'], { exitCode: event.code, stderr: stderr.join('') });
-        }
-
-        return;
+      if (event.type === 'exit') {
+        return event;
       }
     }
 
-    stop.signal.throwIfAborted();
-    throw new Error('the install ended without an exit');
+    return null;
   } finally {
-    cancelTimer();
-    stream?.close();
+    stream.close();
   }
 }

@@ -12,7 +12,15 @@ export function isImpSetChange(event: Readonly<ImpLogEntry>): boolean {
       (changed) => changed.reason === 'stopped' || changed.fromHostLabel !== undefined,
     )
     .with(
-      { ev: P.union('CheckpointAdded', 'CheckpointRemoved', 'GovernorDecision', 'AgentExec') },
+      {
+        ev: P.union(
+          'CheckpointAdded',
+          'CheckpointRemoved',
+          'GovernorDecision',
+          'AgentExec',
+          'broker.setup-failed',
+        ),
+      },
       () => false,
     )
     .with({ ev: P.union('MoveStarted', 'MoveAborted') }, () => false)
