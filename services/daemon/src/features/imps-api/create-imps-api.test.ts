@@ -544,13 +544,38 @@ test('#imps.create answers that it was cancelled when a caller cancels it meanwh
   held.release();
 
   const answer = await answering;
+  const cancelled = await ctx.client.operations.get({ id: creating.id });
+
+  invariant(cancelled.error);
 
   expect(answer).toStrictEqual({
     operationID: creating.id,
     state: 'cancelled',
     result: null,
-    error: { code: 'CANCELLED', message: 'the create was cancelled' },
+    error: { code: 'CANCELLED', message: cancelled.error.message },
   });
+});
+
+test('#imps.create answers a repeat of a failed create with its failure, also once the imp is removed', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.fake.queue('boot', 'fail');
+
+  const caller = ctx.buildCaller(buildMockPrincipal({ revokedBy: [] }));
+  const input = { name: 'dev', retryKey: 'orchard-1' };
+
+  const first = await caller.imps.create({ ...input, waitSeconds: 25 });
+
+  await ctx.client.imps.remove({ name: 'dev' });
+
+  const repeated = await caller.imps.create(input);
+  const imps = await ctx.client.imps.list();
+
+  expect(first.state).toBe('failed');
+  expect(repeated).toStrictEqual(first);
+  expect(imps).toBeEmpty();
 });
 
 test('#imps.create answers a repeat of a finished create with the imp at once', async () => {

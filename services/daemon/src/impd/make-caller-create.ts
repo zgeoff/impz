@@ -164,13 +164,11 @@ async function waitForCreateEnd(
     return readTarget(deps.db, operation);
   }
 
-  if (shown.state === 'cancelled') {
-    return buildRefused('CANCELLED', 'the create was cancelled');
-  }
-
   invariant(shown.error !== null, `create ${operationID} ended with no imp and no reason`);
 
-  return buildRefused(shown.error.code, shown.error.message);
+  const code = shown.state === 'cancelled' ? 'CANCELLED' : shown.error.code;
+
+  return buildRefused(code, shown.error.message);
 }
 
 async function readCreate(db: ImpDatabase, operationID: string): Promise<Operation> {
