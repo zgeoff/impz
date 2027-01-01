@@ -2289,7 +2289,7 @@ test.each([
 
   const [created, waited] = await Promise.all([call, wait, transport.close()]);
 
-  const pending = {
+  expect(created).toMatchObject({
     content: [
       {
         type: 'text',
@@ -2297,10 +2297,17 @@ test.each([
       },
     ],
     isError: false,
-  };
+  });
 
-  expect(created).toMatchObject(pending);
-  expect(waited).toMatchObject(pending);
+  expect(waited).toMatchObject({
+    content: [
+      {
+        type: 'text',
+        text: `pending: operation ${operation.id} is still running. Call operation_wait with this ID.`,
+      },
+    ],
+    isError: false,
+  });
 });
 
 test('it answers a waiting command with its output so far at close', async () => {

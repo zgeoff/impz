@@ -9,27 +9,48 @@ type WaitContext = Readonly<Pick<ToolContext, 'client' | 'after' | 'waitSignal'>
 
 type ReadResult<T> = (impID: string, signal: AbortSignal, ended: Operation) => Promise<T>;
 
-// Returns what a change made, through `readResult` when it ended after the answer to its call, and
-// null when it has not ended 50 s after the call began. Once impd has answered, a cancel and the
-// server's stop end the wait too. Throws when the change failed.
+interface PendingWait {
+  readonly kind: 'pending';
+
+  // null when impd had not answered the call yet
+  readonly operationID: string | null;
+}
+
+export type WaitedChange<T> = PendingWait | { readonly kind: 'ended'; readonly result: T };
+
+// Returns what a change made, through `readResult` when it ended after the answer to its call, or
+// that it has not ended 50 s after the call began. Once impd has answered, a cancel and the server's
+// stop end the wait too. Throws when the change failed.
 export async function waitInTime<T, R>(
   context: WaitContext,
   answer: Promise<Changed<T>>,
   readResult: ReadResult<R>,
-): Promise<T | R | null> {
+): Promise<WaitedChange<T | R>> {
   const timeout = new AbortController();
 
-  const over = Promise.withResolvers<null>();
+  const over = Promise.withResolvers<PendingWait>();
+  let operationID: string | null = null;
+
+  const readAnswer = async () => {
+    const changed = await answer;
+
+    operationID = changed.operationID;
+
+    return changed;
+  };
 
   const cancel = context.after(WAIT_MS, () => {
     timeout.abort();
-    over.resolve(null);
+    over.resolve({ kind: 'pending', operationID });
   });
 
   const ends = AbortSignal.any([context.waitSignal, timeout.signal]);
 
   try {
-    return await Promise.race([followChange(context, answer, { readResult, ends }), over.promise]);
+    return await Promise.race([
+      followChange(context, readAnswer(), { readResult, ends }),
+      over.promise,
+    ]);
   } finally {
     cancel();
   }
@@ -44,11 +65,11 @@ async function followChange<T, R>(
   context: WaitContext,
   answer: Promise<Changed<T>>,
   work: EndedWork<R>,
-): Promise<T | R | null> {
+): Promise<WaitedChange<T | R>> {
   const changed = await answer;
 
   if (changed.result !== null) {
-    return changed.result;
+    return { kind: 'ended', result: changed.result };
   }
 
   if (changed.state !== 'running' || changed.operationID === null) {
@@ -66,10 +87,10 @@ async function followChange<T, R>(
       throw new Error('impd did not say which imp it changed');
     }
 
-    return await work.readResult(ended.impId, work.ends, ended);
+    return { kind: 'ended', result: await work.readResult(ended.impId, work.ends, ended) };
   } catch (error) {
     if (work.ends.aborted && !(error instanceof OperationError)) {
-      return null;
+      return { kind: 'pending', operationID: changed.operationID };
     }
 
     throw error;
