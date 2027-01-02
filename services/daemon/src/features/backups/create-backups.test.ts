@@ -17,10 +17,10 @@ import { buildOperationKiller } from '../../test-utils/platform/build-operation-
 import { runSql } from '../../test-utils/platform/run-sql';
 import { createBackups } from './create-backups';
 
-async function setupTest() {
+function setupTest() {
   const stack = new AsyncDisposableStack();
 
-  onTestFinished(() => stack.disposeAsync());
+  onTestFinished(stack.disposeAsync.bind(stack));
 
   const repoDir = mkdtempSync(join(tmpdir(), 'impd-backups-'));
 
@@ -28,31 +28,38 @@ async function setupTest() {
     rmSync(repoDir, { recursive: true, force: true });
   });
 
-  const host = await startTestImpd(stack, { frozenClockMs: Date.UTC(2026, 9, 2) });
+  const frozenClockMs = Date.UTC(2026, 9, 2);
+  const restic = buildStubRestic({ repoDir, now: () => new Date(frozenClockMs) });
 
-  const restic = buildStubRestic({ repoDir, now: () => new Date(host.now()) });
+  const startHostWithoutBackups = async () => {
+    const host = await startTestImpd(stack, { frozenClockMs });
 
-  const createPart = (intervalS: number) => {
-    const part = createBackups({
-      service: {
-        ...host.impd.backupWork,
-        runCommand,
-        storage: host.storage,
-        diskBudget: host.diskBudget,
-        restic: restic.restic,
-        now: host.now,
-        backup: buildMockBackupConfig({ intervalS }),
-      },
-      readLive: () => Promise.reject(new Error('This test makes no call.')),
-      begin: () => Promise.reject(new Error('This test makes no call.')),
-      runOperation: () => Promise.reject(new Error('This test makes no call.')),
-    });
+    const scheduleRestic = buildStubRestic({ repoDir, now: () => new Date(host.now()) });
 
-    const [loop] = part.loops ?? [];
+    const createPart = (intervalS: number) => {
+      const part = createBackups({
+        service: {
+          ...host.impd.backupWork,
+          runCommand,
+          storage: host.storage,
+          diskBudget: host.diskBudget,
+          restic: scheduleRestic.restic,
+          now: host.now,
+          backup: buildMockBackupConfig({ intervalS }),
+        },
+        readLive: () => Promise.reject(new Error('This test makes no call.')),
+        begin: () => Promise.reject(new Error('This test makes no call.')),
+        runOperation: () => Promise.reject(new Error('This test makes no call.')),
+      });
 
-    invariant(loop && part.afterImps && part.listWarnings);
+      const [loop] = part.loops ?? [];
 
-    return { ...part, loop, afterImps: part.afterImps, listWarnings: part.listWarnings };
+      invariant(loop && part.afterImps && part.listWarnings);
+
+      return { ...part, loop, afterImps: part.afterImps, listWarnings: part.listWarnings };
+    };
+
+    return { client: host.client, setClock: host.setClock, createPart, restic: scheduleRestic };
   };
 
   const startHostWithBackups = (
@@ -61,7 +68,7 @@ async function setupTest() {
   ) =>
     startTestImpd(stack, {
       ...options,
-      frozenClockMs: Date.UTC(2026, 9, 2),
+      frozenClockMs,
       boundaries: { runCommand: createStubResticCommand(restic.restic) },
       env: {
         IMP_BACKUP_REPOSITORY: 'store',
@@ -70,9 +77,9 @@ async function setupTest() {
       },
     });
 
-  return Object.assign(host, {
+  return {
     restic,
-    createPart,
+    startHostWithoutBackups,
     startHostWithBackups,
 
     // a host with the imp `dev` in one backup
@@ -114,17 +121,19 @@ async function setupTest() {
         },
       };
     },
-  });
+  };
 }
 
 test('it tells the caller of each backup call what to set on a host with backups off', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
+
+  const disabled = await ctx.startHostWithoutBackups();
 
   const answers = await Promise.allSettled([
-    ctx.client.backups.run({}),
-    ctx.client.backups.list({}),
-    ctx.client.backups.restore({ all: true }),
-    ctx.client.backups.check({}),
+    disabled.client.backups.run({}),
+    disabled.client.backups.list({}),
+    disabled.client.backups.restore({ all: true }),
+    disabled.client.backups.check({}),
   ]);
 
   const refusal = {
@@ -140,8 +149,10 @@ test('it tells the caller of each backup call what to set on a host with backups
 });
 
 test('it says that the host has backups only once a repository is set', async () => {
-  const ctx = await setupTest();
-  const off = await ctx.client.system.features();
+  const ctx = setupTest();
+
+  const disabled = await ctx.startHostWithoutBackups();
+  const off = await disabled.client.system.features();
   const host = await ctx.startHostWithBackups(3600);
   const on = await host.client.system.features();
 
@@ -149,7 +160,8 @@ test('it says that the host has backups only once a repository is set', async ()
 });
 
 test('it warns in the info of the host once no backup has worked for two intervals', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
+
   const host = await ctx.startHostWithBackups(3600);
   const before = await host.client.system.info();
 
@@ -169,52 +181,58 @@ test('it warns in the info of the host once no backup has worked for two interva
 });
 
 test('it runs a backup when one is due, and no other until the interval has gone by', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  const part = ctx.createPart(3600);
+  const disabled = await ctx.startHostWithoutBackups();
 
-  await part.loop.run();
-
-  ctx.setClock(Date.UTC(2026, 9, 2, 0, 59));
+  const part = disabled.createPart(3600);
 
   await part.loop.run();
 
-  const early = ctx.restic.readSnapshots().length;
-
-  ctx.setClock(Date.UTC(2026, 9, 2, 1));
+  disabled.setClock(Date.UTC(2026, 9, 2, 0, 59));
 
   await part.loop.run();
 
-  expect([early, ctx.restic.readSnapshots().length]).toStrictEqual([1, 2]);
+  const early = disabled.restic.readSnapshots().length;
+
+  disabled.setClock(Date.UTC(2026, 9, 2, 1));
+
+  await part.loop.run();
+
+  expect([early, disabled.restic.readSnapshots().length]).toStrictEqual([1, 2]);
 });
 
 test.each([
   { form: 'at the interval when it is short', intervalS: 60, everyMs: 60_000 },
   { form: 'every five minutes when it is long', intervalS: 21_600, everyMs: 300_000 },
 ])('it looks for a backup that is due $form', async (row) => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  const part = ctx.createPart(row.intervalS);
+  const disabled = await ctx.startHostWithoutBackups();
+
+  const part = disabled.createPart(row.intervalS);
 
   expect(part.loop.everyMs).toBe(row.everyMs);
 });
 
 test('it warns again only two intervals after the last backup that worked, across a restart', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  const first = ctx.createPart(3600);
+  const disabled = await ctx.startHostWithoutBackups();
+
+  const first = disabled.createPart(3600);
 
   await first.loop.run();
 
-  ctx.setClock(Date.UTC(2026, 9, 2, 1, 59));
+  disabled.setClock(Date.UTC(2026, 9, 2, 1, 59));
 
-  const restarted = ctx.createPart(3600);
+  const restarted = disabled.createPart(3600);
 
   await restarted.afterImps();
 
   const early = restarted.listWarnings();
 
-  ctx.setClock(Date.UTC(2026, 9, 2, 2));
+  disabled.setClock(Date.UTC(2026, 9, 2, 2));
 
   const late = restarted.listWarnings();
 
@@ -230,7 +248,8 @@ test('it warns again only two intervals after the last backup that worked, acros
 });
 
 test('#run answers with its operation before the backup ends, and the backup is made', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
+
   const host = await ctx.startBackedUpHost();
 
   const held = ctx.holdRestic();
@@ -282,7 +301,8 @@ test('#run answers with its operation before the backup ends, and the backup is 
 });
 
 test('#run answers with what it saved when the backup ends within the wait', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
+
   const host = await ctx.startBackedUpHost();
   const answer = await host.buildRawClient(TEST_TOKEN).backups.run({ waitSeconds: 25 });
 
@@ -305,7 +325,8 @@ test('#run answers with what it saved when the backup ends within the wait', asy
 test.each(['succeeded', 'cancelled'])(
   'it shows the snapshotID of a %s backup that impd stored with a snapshotId',
   async (state) => {
-    const ctx = await setupTest();
+    const ctx = setupTest();
+
     const host = await ctx.startBackedUpHost();
 
     // impd stored this name until v9
@@ -329,7 +350,7 @@ test.each(['succeeded', 'cancelled'])(
 );
 
 test('#restore answers with its operation before the imp is back, and the imp comes', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
   await ctx.startBackedUpHost();
 
@@ -370,7 +391,8 @@ test('#restore answers with its operation before the imp is back, and the imp co
 });
 
 test('#restore answers with what came back when the restore ends within the wait', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
+
   const host = await ctx.startBackedUpHost();
 
   const answer = await host
@@ -394,7 +416,8 @@ test('#restore answers with what came back when the restore ends within the wait
 });
 
 test('#check answers with its operation before the check ends', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
+
   const host = await ctx.startBackedUpHost();
 
   const held = ctx.holdRestic();
@@ -418,7 +441,8 @@ test('#check answers with its operation before the check ends', async () => {
 });
 
 test('#check answers that the check has ended when it ends within the wait', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
+
   const host = await ctx.startBackedUpHost();
   const answer = await host.buildRawClient(TEST_TOKEN).backups.check({ waitSeconds: 25 });
   const status = await host.client.backups.list({});
@@ -435,7 +459,8 @@ test('#check answers that the check has ended when it ends within the wait', asy
 });
 
 test('#check fails on a damaged repository, and the list of the backups says what it found', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
+
   const host = await ctx.startBackedUpHost();
 
   ctx.restic.state.failCheck = true;
@@ -453,7 +478,8 @@ test('#check fails on a damaged repository, and the list of the backups says wha
 });
 
 test('it backs nothing up for a caller whose credential ends while the backup waits for its turn', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
+
   const host = await ctx.startBackedUpHost();
   const made = await host.client.tokens.create({ name: 'ci', scope: 'manage' });
 
@@ -478,7 +504,8 @@ test('it backs nothing up for a caller whose credential ends while the backup wa
 });
 
 test('it ends a backup that is cancelled during its upload, and keeps no backup of it', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
+
   const host = await ctx.startBackedUpHost();
 
   const held = ctx.holdRestic();
@@ -505,7 +532,7 @@ test('it ends a backup that is cancelled during its upload, and keeps no backup 
 });
 
 test('it says what to do about a restore that a restart cut, and the same restore then works', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
   await ctx.startBackedUpHost();
 
@@ -542,7 +569,7 @@ test('it says what to do about a restore that a restart cut, and the same restor
 });
 
 test('it says the same when the restart falls before the stored restore has begun', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
   await ctx.startBackedUpHost();
 
