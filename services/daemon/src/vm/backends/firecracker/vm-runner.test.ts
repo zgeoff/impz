@@ -554,14 +554,16 @@ test('#stopVm keeps the record and the jail of a running VM when the process it 
 
   // A second stub would fail to bind the socket the stray holds, so the running VM is a process that
   // only names the socket in its arguments, which is all the liveness probe reads.
-  const running = Bun.spawn(['sh', '-c', 'sleep 60; true', '--api-sock', paths.apiSocket], {
-    stdin: 'ignore',
+  const running = Bun.spawn(['sh', '-c', 'read -r line', '--api-sock', paths.apiSocket], {
+    stdin: 'pipe',
     stdout: 'ignore',
     stderr: 'ignore',
   });
 
-  onTestFinished(() => {
-    running.kill('SIGKILL');
+  onTestFinished(async () => {
+    await running.stdin.end();
+
+    await running.exited;
   });
 
   await waitFor(() => {

@@ -29,7 +29,8 @@ import type { Principal } from './types';
 async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   const stack = new AsyncDisposableStack();
 
-  onTestFinished(() => stack.disposeAsync());
+  // In Bun, an arrow here keeps the test daemon reachable until the file ends.
+  onTestFinished(stack.disposeAsync.bind(stack));
 
   const reads = createLeaseReadGate();
 

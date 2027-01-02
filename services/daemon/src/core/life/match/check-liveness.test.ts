@@ -47,7 +47,8 @@ import { checkLiveness } from './check-liveness';
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
 
-  onTestFinished(() => stack.disposeAsync());
+  // In Bun, an arrow here keeps the test daemon reachable until the file ends.
+  onTestFinished(stack.disposeAsync.bind(stack));
 
   const taintDir = mkdtempSync(join(tmpdir(), 'imp-taint-'));
 
