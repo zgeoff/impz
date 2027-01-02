@@ -21,7 +21,7 @@ FROM mirror.gcr.io/oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a106126
 
 # --- ksm-exec: starts Firecracker so KSM may merge its guest memory, when
 # IMP_KSM is on (docs/architecture/guests/memory.md#ram-charges) ---
-FROM mirror.gcr.io/library/golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS ksm-exec
+FROM mirror.gcr.io/library/golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS ksm-exec
 WORKDIR /src/ksm-exec
 COPY host/ksm-exec/go.mod host/ksm-exec/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -31,7 +31,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 # --- uffd-handler: serves a 2 MiB guest's memory on demand, when
 # IMP_HUGE_PAGES is 2M (docs/architecture/guests/memory.md#huge-pages-and-priority-ram) ---
-FROM mirror.gcr.io/library/golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS uffd-handler
+FROM mirror.gcr.io/library/golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS uffd-handler
 WORKDIR /src/uffd-handler
 COPY host/uffd-handler/go.mod host/uffd-handler/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -41,7 +41,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 # --- oci-fetch: reads impd's builder image from its registry, with no
 # Docker engine (docs/architecture/guests/boot.md#image-disks) ---
-FROM mirror.gcr.io/library/golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS oci-fetch
+FROM mirror.gcr.io/library/golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS oci-fetch
 WORKDIR /src/oci-fetch
 COPY host/oci-fetch/go.mod host/oci-fetch/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -52,7 +52,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 # --- runtime: what every host container needs, dev or release ---
 # Name the tag by its version, such as 13.7-slim. Renovate can't date a codename tag such as
 # trixie-slim, so it never updates one.
-FROM mirror.gcr.io/library/debian:13.7-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS runtime
+FROM mirror.gcr.io/library/debian:13.8-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS runtime
 
 ARG FIRECRACKER_VERSION=v1.17.0
 # sha256 of firecracker-${FIRECRACKER_VERSION}-x86_64.tgz, as in the release's .sha256.txt
@@ -180,7 +180,7 @@ RUN if [ "$TARGETARCH" = arm64 ]; then arch=arm64 from=arm64/Image to=Image-arm6
 # --- agent: the static guest agent and the system drive that holds it.
 # scripts/release/build-system-drive.sh builds the same stage for the dev
 # instance. ---
-FROM mirror.gcr.io/library/golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS agent
+FROM mirror.gcr.io/library/golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS agent
 
 ARG DEBIAN_SNAPSHOT=20261001T000000Z
 ARG DEBIAN_FRONTEND=noninteractive
