@@ -119,7 +119,7 @@ invented name.
   `libs/shared/src/test-utils/`.
 - Two packages depart from the standard folders. `libs/mcp` imports `@impz/client` from `adapters/`
   because its tools call impd through the client. `@impz/testing` is published, yet sits in
-  `testing/` because only tests, in this repo and in others, and `bun verify` import it.
+  `testing/` because it serves tests, in this repo and in others, and `bun verify`.
 - impd's code in `services/daemon/src/` sits in one folder per layer. Read what each folder may
   import in the `daemon-*` entries of `zgeoff/import-zones`. In a feature or a service, import only
   these of impd's files: its own, the ones in the `daemon-part-contracts` zone and the wake proxy's
@@ -156,12 +156,12 @@ ones with a catch:
   time out tests your change didn't break. A bare `bun test` skips the dashboard, whose component
   tests need a DOM, and the `e2e/` folders, but runs every other lane file too. Run the dashboard
   with `bun run test:dashboard <file>`.
-- `bun run lint` first runs `lint:imp-writes`, which fails on a write to the `imps` table outside
-  its owner, then plain oxlint. `bun run lint:full` adds the type-aware pass and the type check.
-  oxlint runs both through `tsrs-lint` in tsgolint's place, because stock tsgolint runs out of
-  memory on this repo on a 2 GiB host. The `tsrs` package ships `tsrs-lint`, and oxlint finds it on
-  its own. `lint:full` sets `TSRS_FAST=1`, tsrs's fast mode. `bun run typecheck` runs `tsrs --fast`.
-  Leave `lint:full` to CI: never run it locally.
+- `bun run lint` first runs `lint:imp-writes`, which checks the writes to the `imps` table, then
+  plain oxlint. `bun run lint:full` adds the type-aware pass and the type check. oxlint runs both
+  through `tsrs-lint` in tsgolint's place, because stock tsgolint runs out of memory on this repo on
+  a 2 GiB host. The `tsrs` package ships `tsrs-lint`, and oxlint finds it on its own. `lint:full`
+  sets `TSRS_FAST=1`, tsrs's fast mode. `bun run typecheck` runs `tsrs --fast`. Leave `lint:full` to
+  CI: never run it locally.
 - Before a push, you may run `bun run lint` and `bun run typecheck` over the whole repo.
 - lefthook runs the checks in [`lefthook.yml`](lefthook.yml) before a commit and a push. Before a
   push it runs the chex baseline, which lints the files you changed, typechecks, runs their related

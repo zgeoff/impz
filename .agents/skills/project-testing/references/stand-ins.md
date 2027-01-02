@@ -52,7 +52,7 @@ Choose the kind by the boundary that the code under test reaches:
   resulting state, and on the argv only when the argv is the contract.
 - **Real servers on loopback or a unix socket** answer a call that MSW passes through or can't see:
   a `fetch` to loopback, and a call over a unix socket, from a `node:http` client, over a WebSocket,
-  with real TLS checks or from a child process. Each is a `start-stub-*` file; search for the
+  with real TLS checks or from a child process. Most are `start-stub-*` files; search for the
   service's name with the command above before you write one. When a server returns the calls it
   doesn't model, such as the `unexpected` list of
   [`startStubAcmeServer`](../../../../services/daemon/src/test-utils/features/start-stub-acme-server.ts),
@@ -128,7 +128,7 @@ In that case, give the component a `now` parameter, and pass it `clock.now` from
 
 The core's sleep timing takes a clock of its own: the wait before it sleeps a guest that just
 booted. `startTestImpd` gives that wait the harness's clock only when you pass `frozenClockMs`.
-Without `frozenClockMs`, the wait runs on the wall clock.
+Without `frozenClockMs`, the wait takes real time.
 
 These harnesses build on `startTestImpd`:
 
@@ -141,7 +141,7 @@ These harnesses build on `startTestImpd`:
   [`createMoveHosts`](../../../../services/daemon/src/test-utils/features/create-move-hosts.ts),
   start a source impd and a target impd for a move. `setupMoveHosts`, in the same file, registers a
   stack itself and calls `createMoveHosts` with it. Pass a fetch hook to see every request the
-  source sends to the target. The fake VMM numbers process IDs from 1001 on each host, so match the
+  source sends to the target. The fake VMM gives out the same process IDs on each host, so match the
   two hosts' VMs by imp, never by process ID.
 - **The CLI's impd host**,
   [`startImpdHost`](../../../../apps/cli/src/test-utils/start-impd-host.ts), runs one real impd per

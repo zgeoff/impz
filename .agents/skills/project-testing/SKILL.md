@@ -91,8 +91,8 @@ job, because it builds the host image that job boots.
   KVM. Keep [`services/daemon/e2e/`](../../../services/daemon/e2e/) for the journeys and their
   fixtures.
 - Name a journey file by the rule at the top of the [End to end reference](./references/e2e.md).
-- Test a guest's disk contents in a journey. A test impd runs no real guest, and its imp disks start
-  empty.
+- Test a guest's disk contents in a journey. A test impd runs no real guest, and its imp disks hold
+  no filesystem.
 - Give a Go test that needs root the `root` build tag.
 - Put only the cases that need a lane's real system in the lane file, such as `<name>.host.test.ts`.
   Keep a case that needs none of it in `<name>.test.ts`.
