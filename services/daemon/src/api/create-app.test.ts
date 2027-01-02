@@ -1896,6 +1896,17 @@ test('it closes an idle tunnel socket with 1012', async () => {
   expect(event.code).toBe(1012);
 });
 
+test('it refuses an image add with no name when the reference gives none', async () => {
+  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
+
+  const adding = ctx.client.images.add({ ref: 'registry.example/team/123:1' });
+
+  await expect(adding).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: 'cannot derive an image name from registry.example/team/123:1; pass a name',
+  });
+});
+
 test("it keeps the reference an image add's pull resolved in its audit row", async () => {
   const directory = await mkdtemp(join(tmpdir(), 'image-add-audit-'));
 

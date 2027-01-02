@@ -1,10 +1,12 @@
 import { NameSchema } from '@impz/api';
 import * as z from 'zod';
+import { buildRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
 import { parseImageReference } from './pull/parse-image-reference';
 
 const MAX_NAME_LENGTH = 31;
 
-export function deriveImageName(ref: string): string {
+export function deriveImageName(ref: string): string | Refused {
   const lastSegment = parseImageReference(ref).path.split('/').at(-1) ?? '';
 
   const name = lastSegment
@@ -14,11 +16,9 @@ export function deriveImageName(ref: string): string {
     .slice(0, MAX_NAME_LENGTH)
     .replace(/-+$/u, '');
 
-  if (!NameSchema.safeParse(name).success) {
-    throw new Error(`cannot derive an image name from ${ref}; pass a name`);
-  }
-
-  return name;
+  return NameSchema.safeParse(name).success
+    ? name
+    : buildRefused('BAD_REQUEST', `cannot derive an image name from ${ref}; pass a name`);
 }
 
 const OciConfigSchema = z

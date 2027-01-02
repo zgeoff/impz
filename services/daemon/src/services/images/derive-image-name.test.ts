@@ -14,10 +14,11 @@ test.each([
 test.each([['_:1'], ['123']])(
   '#deriveImageName refuses to derive a name from %s, which has none',
   (ref) => {
-    expect(() => deriveImageName(ref)).toThrowWithMessage(
-      Error,
-      `cannot derive an image name from ${ref}; pass a name`,
-    );
+    expect(deriveImageName(ref)).toStrictEqual({
+      kind: 'refused',
+      code: 'BAD_REQUEST',
+      message: `cannot derive an image name from ${ref}; pass a name`,
+    });
   },
 );
 
