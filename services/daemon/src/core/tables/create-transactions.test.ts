@@ -24,6 +24,22 @@ test('it wakes no reader of the event log for a commit that wrote only record ro
   expect(peek.status(change)).toBe('pending');
 });
 
+test('it wakes no reader of the event log for a commit that reads beside its record rows', async () => {
+  const ctx = await setupTest();
+
+  const change = ctx.db.log.changes.next(new AbortController().signal);
+
+  await ctx.transactions.transact(async (trx) => {
+    await ctx.transactions.write(trx, () => Promise.resolve(null), 'record');
+
+    ctx.transactions.read(trx);
+
+    return null;
+  });
+
+  expect(peek.status(change)).toBe('pending');
+});
+
 test('it wakes the readers of the event log for a record row beside a change of state', async () => {
   const ctx = await setupTest();
 
