@@ -91,7 +91,7 @@ export interface CheckpointDeps {
   readonly store: CheckpointStore;
 
   // what the open transaction reads
-  readonly openStore: (trx: Trx) => CheckpointStore;
+  readonly openStore: (trx: Trx) => Omit<CheckpointStore, 'appendEvent'>;
   readonly transact: <T>(
     work: (trx: Trx, atMs: number) => Promise<T | Refused>,
   ) => Promise<T | Refused>;

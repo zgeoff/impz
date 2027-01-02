@@ -21,7 +21,7 @@ import type { PART_COLUMNS } from './generated-parts/part-columns';
 
 export type CheckpointCore = Pick<
   Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>,
-  'imps' | 'readLegacyQueries' | 'transact' | 'transactions'
+  'imps' | 'transact' | 'transactions'
 >;
 
 interface RestoreSource {
@@ -54,7 +54,7 @@ export function buildCheckpointDeps(
 
   return {
     store: buildCheckpointStore(host.db),
-    openStore: (trx) => buildCheckpointStore(core.readLegacyQueries(trx)),
+    openStore: (trx) => buildCheckpointStore(core.transactions.read(trx)),
     transact: core.transact,
     toCheckpoint: toApiCheckpoint,
     appendRemoved: (trx, checkpoint) =>

@@ -34,7 +34,7 @@ import { readMoveFacts } from './read-move-facts';
 
 interface TicketHostParts extends Pick<DepartureParts, 'mayMove' | 'releaseName'> {
   readonly policies: DepartureParts['policies'] & DepartingMemoryDeps['policies'];
-  readonly core: Pick<CheckpointCore, 'imps' | 'readLegacyQueries' | 'transact' | 'transactions'>;
+  readonly core: Pick<CheckpointCore, 'imps' | 'transact' | 'transactions'>;
   readonly self: Pick<ImpdHost, 'sign'>;
   readonly imps: ArrivalParts['imps'] & DepartureParts['imps'];
   readonly checkpoints: ArrivalParts['checkpoints'] & DepartureParts['checkpoints'];

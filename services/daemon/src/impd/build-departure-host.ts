@@ -69,7 +69,7 @@ export interface DepartureParts {
 
 // What the core and the services do for an imp that a move takes away
 export function buildDepartureHost(
-  core: Pick<CheckpointCore, 'imps' | 'readLegacyQueries' | 'transactions'>,
+  core: Pick<CheckpointCore, 'imps' | 'transactions'>,
   parts: DepartureParts,
 ): DepartureHost {
   const listLeft = async (id: string) => {
@@ -201,7 +201,7 @@ export function buildDepartureHost(
         });
       }),
     exportImp: async (trx, id, left) => {
-      const queries = core.readLegacyQueries(trx);
+      const queries = core.transactions.read(trx);
 
       const imp = await readStoredImp(queries, id);
 

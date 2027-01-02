@@ -5,11 +5,10 @@ import type { AgentDial } from '../core/drivers/vm/types';
 import { readTaggedArtifact } from '../core/files/artifacts/read-tagged-artifact';
 import { buildSleepTag } from '../core/files/build-sleep-tag';
 import { SnapshotMetaSchema, encodeSeenSession } from '../core/life/saved-memory/snapshot-meta';
+import type { Transactions } from '../core/tables/create-transactions';
 import { buildRefused, isRefused } from '../core/tables/refused';
-import type { Trx } from '../core/tables/types';
 import type { Imp } from '../core/write-imp/imp';
 import { createSessionLogStore } from '../drivers/session-logs/create-session-log-store';
-import type { ImpQueries } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { getSignalName } from '../platform/process/get-signal-name';
 import { isAgentError } from '../vm/agent-client/is-agent-error';
@@ -23,7 +22,7 @@ import type { GuestRuntime } from './types';
 interface SessionCore extends Pick<SessionsDeps, 'openTables' | 'transact'> {
   readonly imps: Pick<SessionsDeps, 'writeImp' | 'readImp' | 'followImps'>;
   readonly programRuntime: GuestRuntime;
-  readonly readLegacyQueries: (trx: Trx) => ImpQueries;
+  readonly transactions: Pick<Transactions, 'read'>;
 }
 
 interface SessionParts extends Pick<SessionsDeps, 'limits' | 'startTimer' | 'withRoom' | 'now'> {
@@ -83,7 +82,7 @@ export function createSessionDeps(core: SessionCore, parts: SessionParts): Sessi
     openTables: core.openTables,
     transact: core.transact,
     readSleep: async (id, trx) => {
-      const artifact = await readTaggedArtifact(core.readLegacyQueries(trx), buildSleepTag(id));
+      const artifact = await readTaggedArtifact(core.transactions.read(trx), buildSleepTag(id));
 
       return artifact?.kind === 'sleep' ? artifact : undefined;
     },

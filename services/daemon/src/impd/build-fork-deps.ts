@@ -203,7 +203,7 @@ export function buildForkDeps(
           return checked;
         }
 
-        const queries = core.readLegacyQueries(trx);
+        const queries = core.transactions.read(trx);
 
         const imp = await readStoredImp(queries, call.impID);
 
@@ -219,7 +219,7 @@ export function buildForkDeps(
     transact: core.transact,
     toOwner: toImpOwner,
     readCheckpoint: (impID, ref, trx) => {
-      const queries = trx === undefined ? host.db : core.readLegacyQueries(trx);
+      const queries = trx === undefined ? host.db : core.transactions.read(trx);
 
       return host.readCheckpoint(queries, impID, ref);
     },

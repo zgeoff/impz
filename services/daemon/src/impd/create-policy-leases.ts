@@ -6,13 +6,13 @@ import type { openTableCore } from '../core/tables/open-table-core';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { PolicyLease, PolicyLeases } from '../services/network-policy/types';
 
-export type LeaseReads = Pick<Awaited<ReturnType<typeof openTableCore>>, 'readLegacyQueries'>;
+export type LeaseReads = Pick<Awaited<ReturnType<typeof openTableCore>>, 'transactions'>;
 
 // Tells the network policy where the traffic of an imp comes from.
 export function createPolicyLeases(db: ImpDatabase, core: LeaseReads): PolicyLeases {
   return {
     readImpLease: async (impID, trx) => {
-      const queries = trx === undefined ? db : core.readLegacyQueries(trx);
+      const queries = trx === undefined ? db : core.transactions.read(trx);
 
       const lease = await readSlotLease(queries, { impId: impID });
 

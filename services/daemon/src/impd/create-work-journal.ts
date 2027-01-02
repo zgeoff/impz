@@ -44,7 +44,7 @@ type Work = Awaited<ReturnType<Works['list']>>[number];
 
 export interface WorkJournalCore extends Pick<
   Awaited<ReturnType<typeof openTableCore>>,
-  'readLegacyQueries' | 'transact'
+  'transact' | 'transactions'
 > {
   readonly db: ImpDatabase;
 }
@@ -195,7 +195,7 @@ export function createWorkJournal(core: WorkJournalCore, sources: WorkJournalSou
   };
 
   const readQueries = (trx: Trx | undefined): ImpQueries =>
-    trx === undefined ? db : core.readLegacyQueries(trx);
+    trx === undefined ? db : core.transactions.read(trx);
 
   const writeCancel = async (
     id: string,
