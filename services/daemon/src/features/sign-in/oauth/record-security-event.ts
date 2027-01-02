@@ -14,7 +14,9 @@ export function recordSecurityEvent(log: Log, event: SecurityEvent): void {
 
   if (isRefusal) {
     log.warn('{kind} {outcome} ({reason}) at {path} for {client}', fields);
-  } else {
+  } else if (event.reason === undefined) {
     log.info('{kind} {outcome} at {path} for {client}', fields);
+  } else {
+    log.info('{kind} {outcome} ({reason}) at {path} for {client}', fields);
   }
 }
