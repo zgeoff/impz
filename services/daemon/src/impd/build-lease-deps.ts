@@ -17,7 +17,6 @@ import { toPrincipalSub } from '../services/access/principal/to-principal-id';
 import type { LeaseDeps } from './create-guest-parts';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { makeDeclaredRefusal } from './make-declared-refusal';
-import { toCallerError } from './to-caller-error';
 import type { PartTurns } from './types';
 
 interface LeaseCore extends Pick<
@@ -54,23 +53,18 @@ export function buildLeaseDeps(core: LeaseCore): LeaseDeps {
     toPrincipalSub,
     toLegacyPrincipal,
     listImps: () => core.imps.listImps('all'),
-    withImp: async (caller, ask, work) => {
+    withImp: async (ask, work) => {
       const imp = await readStoredImp(core.db, ask.id);
 
       if (!imp) {
         return buildRefused('NOT_FOUND', 'The imp no longer exists.');
       }
 
-      const toRefused = (error: unknown) =>
-        toLeaseRefusal(
-          toCallerError(error, { principal: caller.principal, nowMs: core.db.log.now() }),
-        );
-
       const start = async (held: HeldImp) => {
         const current = await readHeldImp(core.db, held);
         const started = await toSettledResult(core.turns.requireRunningImp(current));
 
-        return started.status === 'fulfilled' ? null : toRefused(started.reason);
+        return started.status === 'fulfilled' ? null : toLeaseRefusal(started.reason);
       };
 
       const result = await toSettledResult(
@@ -79,7 +73,7 @@ export function buildLeaseDeps(core: LeaseCore): LeaseDeps {
         ),
       );
 
-      return result.status === 'fulfilled' ? result.value : toRefused(result.reason);
+      return result.status === 'fulfilled' ? result.value : toLeaseRefusal(result.reason);
     },
     logInfo: (name, message, fields, joined) => {
       const publish = () => {

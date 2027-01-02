@@ -51,6 +51,10 @@ export function resolvePublicApi(
 
   const hooks: { start: string[]; stop: string[]; claim: string[] } = {
     start: [
+      'BAD_REQUEST',
+      'INVALID_STATE',
+      'PRECONDITION_FAILED',
+      'SERVICE_UNAVAILABLE',
       'RAM_BUDGET_EXCEEDED',
       'DISK_FULL',
       'HOST_NEEDS_REBOOT',

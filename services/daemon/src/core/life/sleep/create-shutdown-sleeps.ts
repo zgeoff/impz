@@ -1,7 +1,9 @@
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import { ImpdError } from '../../../platform/errors/impd-error';
+import { buildStoppingRefusal } from '../../errors/build-stopping-refusal';
+import { RefusalError } from '../../errors/refusal-error';
 import type { MemoryAdmission } from '../../host-memory/memory-admission';
 import { listImps } from '../../rows/list-imps';
+import { buildRefused } from '../../tables/refused';
 import type { ImpTurns } from '../../turns/create-imp-turns';
 import type { SleepAttempts } from './create-sleep-attempts';
 
@@ -22,7 +24,7 @@ export interface ShutdownSleeps {
 export function createShutdownSleeps(deps: Readonly<ShutdownSleepsDeps>): ShutdownSleeps {
   return {
     stopAdmission: () => {
-      deps.admission.stop(new ImpdError('SERVICE_UNAVAILABLE', { message: 'impd is stopping' }));
+      deps.admission.stop(new RefusalError(buildStoppingRefusal()));
       deps.turns.stopAdmission();
     },
     sleepAllImps: async () => {
@@ -34,9 +36,12 @@ export function createShutdownSleeps(deps: Readonly<ShutdownSleepsDeps>): Shutdo
         const refusal = await deps.sleepForShutdown(imp);
 
         if (refusal !== null) {
-          throw new ImpdError('SERVICE_UNAVAILABLE', {
-            message: `imp ${imp.name} could not sleep: ${refusal.message}`,
-          });
+          throw new RefusalError(
+            buildRefused(
+              'SERVICE_UNAVAILABLE',
+              `imp ${imp.name} could not sleep: ${refusal.message}`,
+            ),
+          );
         }
       });
     },

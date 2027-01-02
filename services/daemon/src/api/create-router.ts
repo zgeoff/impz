@@ -10,10 +10,7 @@ export interface RouterDeps {
   readonly apiParts: PartAccess;
   readonly access: Access;
 
-  // the error as the caller may read it, such as without the imps that it can't see
-  readonly toCallerError: (error: unknown, viewer: LiveCredential) => unknown;
-
-  // the same for a refusal that a part returns
+  // the refusal as the caller may read it, such as without the imps that it can't see
   readonly showRefusal: (refused: Refused, viewer: LiveCredential) => Refused;
 
   readonly clock: Pick<Clock, 'now' | 'schedule'>;

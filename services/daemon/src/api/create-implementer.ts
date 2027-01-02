@@ -4,16 +4,13 @@ import { ORPCError, Procedure, implement, walkProcedureContractsSync } from '@or
 import type { ErrorMap, Middleware, ProcedureContract, Router, Schema } from '@orpc/server';
 import { isRecord, toSettledResult, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import * as z from 'zod';
 import { buildNotFoundError } from '../core/errors/build-not-found-error';
-import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
 import { isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { ImpID } from '../core/tables/types';
 import type { Access, AdmittedCall } from '../services/access/types';
 import { answerChange } from './answer-change';
 import type { RouterDeps } from './create-router';
-import { resolveRefusal } from './resolve-refusal';
 import { runPartProcedure } from './run-part-procedure';
 import { toInternalError } from './to-internal-error';
 import { toORPCError } from './to-orpc-error';
@@ -35,7 +32,6 @@ export interface RpcContext {
 
 interface ImplementerDeps {
   readonly access: Pick<Access, 'buildCall' | 'buildCaller' | 'readCall' | 'readLive' | 'runCall'>;
-  readonly toCallerError: RouterDeps['toCallerError'];
   readonly showRefusal: RouterDeps['showRefusal'];
   readonly clock: RouterDeps['clock'];
   readonly now: () => number;
@@ -90,7 +86,15 @@ export function createImplementer(
       procedure,
       errors: metadata.errorMap,
       refusals: registry.refusals,
-      showRefusal: makeShowRefusal(deps),
+      showRefusal: (refused: Refused, caller: PartCaller) =>
+        deps.showRefusal(refused, { principal: caller.principal, nowMs: deps.now() }),
+      readCaller: async (caller: PartCaller) => {
+        const live = await deps.access.readLive(caller.principal);
+
+        return isRefused(live)
+          ? live
+          : deps.access.buildCaller({ principal: live.principal, ended: caller.ended });
+      },
     };
 
     if (procedure.declaration.rules.access.on === 'none') {
@@ -113,7 +117,7 @@ export function createImplementer(
     } else {
       const handler = implement({ entry })
         .$context<RpcContext>()
-        .entry.use(createAccessMiddleware(deps, registry, procedure))
+        .entry.use(createAccessMiddleware(deps, procedure))
         .handler((options) => {
           const call = createProcedureCall(
             deps,
@@ -143,11 +147,6 @@ export function createImplementer(
   }
 
   return { router, open };
-}
-
-function makeShowRefusal(deps: Pick<ImplementerDeps, 'now' | 'showRefusal'>) {
-  return (refused: Refused, caller: PartCaller) =>
-    deps.showRefusal(refused, { principal: caller.principal, nowMs: deps.now() });
 }
 
 function addHandler(root: object, path: string, handler: object): void {
@@ -183,48 +182,14 @@ function addHandler(root: object, path: string, handler: object): void {
   Object.defineProperty(current, last, { value: handler, enumerable: true });
 }
 
-const ErrorMapSchema = z.record(z.string(), z.object({ data: z.unknown().optional() }));
-
 function createAccessMiddleware(
   deps: ImplementerDeps,
-  registry: ProcedureRegistry,
   part: PairedProcedure,
 ): Middleware<RpcContext, AdmittedCall, unknown, unknown, ErrorMap> {
   return async (options, input) => {
     const procedure = part.path;
     const meta = options.procedure['~orpc'].meta;
     const viewer = { principal: options.context.principal, nowMs: deps.now() };
-    const toApiError = (error: unknown) => toORPCError(deps.toCallerError(error, viewer));
-
-    const resolveError = async (error: unknown) => {
-      if (!(error instanceof StopRefusalError)) {
-        return toApiError(error);
-      }
-
-      const live = await toSettledResult(deps.access.readLive(viewer.principal));
-
-      if (live.status === 'rejected') {
-        return toApiError(live.reason);
-      }
-
-      if (isRefused(live.value)) {
-        return toApiError(toRefusalError(live.value));
-      }
-
-      const shown = await resolveRefusal(error.refusal, {
-        path: procedure,
-        errors: ErrorMapSchema.parse(options.procedure['~orpc'].errorMap),
-        refusals: registry.refusals,
-        showRefusal: makeShowRefusal(deps),
-        caller: deps.access.buildCaller({
-          principal: live.value.principal,
-          ended: options.context.ends ?? new AbortController().signal,
-        }),
-      });
-
-      return toORPCError(shown);
-    };
-
     const onClaimedImp = part.declaration.rules.onClaimedImp;
 
     const answer = await toSettledResult(
@@ -234,28 +199,25 @@ function createAccessMiddleware(
     );
 
     if (answer.status === 'rejected') {
-      throw await resolveError(answer.reason);
+      throw toORPCError(answer.reason);
     }
 
     if (isRefused(answer.value)) {
-      throw toApiError(toRefusalError(answer.value));
+      throw toORPCError(toRefusalError(answer.value));
     }
 
-    return withStreamErrors(answer.value, toApiError);
+    return withStreamErrors(answer.value);
   };
 }
 
 // a stream's error comes after the procedure returned, outside the catch above
-function withStreamErrors<T extends { readonly output: unknown }>(
-  result: T,
-  toApiError: (error: unknown) => unknown,
-): T {
+function withStreamErrors<T extends { readonly output: unknown }>(result: T): T {
   if (!isAsyncIterator(result.output)) {
     return result;
   }
 
   const output = wrapAsyncIteratorPreservingEventMeta(result.output, {
-    mapError: (failure) => toInternalError(toApiError(failure)),
+    mapError: (failure) => toInternalError(toORPCError(failure)),
   });
 
   return { ...result, output };
@@ -290,20 +252,17 @@ function createProcedureCall(
   const waitSeconds =
     isRecord(input) && typeof input['waitSeconds'] === 'number' ? input['waitSeconds'] : 0;
 
-  const toApiError = (error: unknown) =>
-    toORPCError(deps.toCallerError(error, { principal: context.principal, nowMs: deps.now() }));
-
   const answerOptions = {
     clock: deps.clock,
     calledAtMs: deps.clock.now(),
     waitSeconds,
     showFailure: (error: unknown) => {
-      const shown = toInternalError(toApiError(error));
+      const shown = toInternalError(toORPCError(error));
 
       return { code: shown.code, message: shown.message };
     },
     logFailure: (error: unknown) => {
-      const failure = toApiError(error);
+      const failure = toORPCError(error);
 
       // an expected failure, which the caller reads in the operation
       if (!(failure instanceof ORPCError)) {

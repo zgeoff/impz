@@ -81,6 +81,7 @@ async function setupTest(
   return {
     db: harness.db,
     dataDir: harness.dataDir,
+    diskUsage: harness.diskUsage,
     sendToImpd,
     ramReads,
     setClock: harness.setClock,
@@ -535,7 +536,29 @@ test('it refuses a name a copy already has with a conflict', async () => {
 
   await expect(ctx.client.system.copyDatabase({ name: 'before-upgrade' })).rejects.toMatchObject({
     code: 'CONFLICT',
+    defined: true,
+    message: 'database-copy before-upgrade already exists',
+    data: { kind: 'database-copy', name: 'before-upgrade' },
   });
+});
+
+test('it refuses a copy that the disk has no room for, and leaves no file', async () => {
+  const ctx = await setupTest();
+
+  ctx.diskUsage.usedBytes = 96 * 1024 ** 3;
+  ctx.diskUsage.availableBytes = 4 * 1024 ** 3;
+
+  await expect(ctx.client.system.copyDatabase({ name: 'before-upgrade' })).rejects.toMatchObject({
+    code: 'DISK_FULL',
+    defined: true,
+    data: {
+      availableBytes: 4 * 1024 ** 3,
+      reserveBytes: 5 * 1024 ** 3,
+      requestedBytes: expect.toBePositive(),
+    },
+  });
+
+  expect(existsSync(join(ctx.dataDir, 'db-copies', 'before-upgrade.sqlite'))).toBeFalse();
 });
 
 test.each([['../../etc/x'], ['/tmp/x']])('it refuses %s as a copy name', async (name) => {

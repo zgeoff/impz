@@ -1517,13 +1517,13 @@ test('#operations.list shows why a create that impd made for its own work is par
 
   invariant(image, 'The test made the image.');
 
-  const creating = ctx.impd.governed.creates.runCreate({
+  const created = await ctx.impd.governed.creates.runCreate({
     params: { name: 'fern' },
     principal: null,
     readInput: () => Promise.resolve({ name: 'fern', image, memoryMib: 512 }),
   });
 
-  await expect(creating).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+  expect(created).toMatchObject({ kind: 'refused', code: 'RAM_BUDGET_EXCEEDED' });
 
   const listed = await ctx.client.operations.list();
 

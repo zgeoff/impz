@@ -1,9 +1,9 @@
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { StartTimer } from '../../../platform/process/start-timer';
 import type { SlotLease } from '../../drivers/network/slot-lease';
+import { RefusalError } from '../../errors/refusal-error';
 import { buildRefused } from '../../tables/refused';
 import { askHook } from './ask-hook';
-import { StartRefusalError } from './start-refusal-error';
 import type { StartHookCalls, StartPart, StartTarget } from './types';
 
 interface StartHookDeps {
@@ -78,7 +78,7 @@ export function createStartHooks(deps: Readonly<StartHookDeps>): StartHookCalls 
           );
         }
 
-        throw new StartRefusalError(refusal);
+        throw new RefusalError(refusal);
       }
     },
     runAfterStart: async (guest) => {
@@ -133,12 +133,12 @@ export function createStartHooks(deps: Readonly<StartHookDeps>): StartHookCalls 
   };
 }
 
-function buildSilence(imp: StartTarget, part: string, error: Error): StartRefusalError {
+function buildSilence(imp: StartTarget, part: string, error: Error): RefusalError {
   getImpdLogger('imps')
     .with({ imp: imp.name })
     .warning('{part} gave no answer to the start: {error}', { part, error: error.message });
 
-  return new StartRefusalError(
+  return new RefusalError(
     buildRefused(
       'SERVICE_UNAVAILABLE',
       `${imp.name} did not start, because the ${part} part of impd gave no answer. Start it again.`,

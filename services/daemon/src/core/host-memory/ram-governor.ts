@@ -1,12 +1,15 @@
 import type { BackgroundWork } from '@zgeoff/std';
-import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { HostResources } from '../../vm/host/host-resources';
+import { RefusalError } from '../errors/refusal-error';
 import type { ImpEventLog } from '../events/create-imp-event-log';
 import type { ImpRecord } from '../rows/list-imps';
+import { buildRefused } from '../tables/refused';
 import type { Refused } from '../tables/refused';
 import { buildBudgets, buildGuestBudgets } from './build-budgets';
 import type { Budgets } from './build-budgets';
+import { buildMakingRoomRefusal } from './build-making-room-refusal';
+import { buildNeededMib } from './build-needed-mib';
 import { buildStartAdmission } from './build-start-admission';
 import { buildUsageTotals } from './build-usage-totals';
 import type { UsageTotals } from './build-usage-totals';
@@ -19,7 +22,6 @@ import { createReadFit } from './create-read-fit';
 import { createVmCharges } from './create-vm-charges';
 import { createVmReservations } from './create-vm-reservations';
 import type { GrowRequest } from './elastic/types';
-import { MakingRoomError } from './making-room-error';
 import type { AdmissionRequest, MemoryAdmission } from './memory-admission';
 import { pickEffectiveShortfall } from './pick-effective-shortfall';
 import type { HostUsageInput } from './pick-memory-fit';
@@ -28,7 +30,6 @@ import { pickShortfall } from './pick-shortfall';
 import { pickTaskPriority } from './pick-task-priority';
 import { createPriorityAdmissions } from './priority-admissions';
 import { probeHugePoolRoom } from './probe-huge-pool-room';
-import { buildNeededMib } from './ram-budget-error';
 import { readUsageSample } from './read-usage-sample';
 import type { FoundCharge } from './read-vm-inventory';
 import type { AwakeImp, FitRequest, MemoryFit, PriorityRam, RamUsage } from './types';
@@ -230,9 +231,12 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
 
   const prepareStart = (request: AdmissionRequest) => {
     if (!charges.probeMemoryBounded()) {
-      throw new ImpdError('SERVICE_UNAVAILABLE', {
-        message: 'Cannot bound memory for a surviving legacy template VM',
-      });
+      throw new RefusalError(
+        buildRefused(
+          'SERVICE_UNAVAILABLE',
+          'Cannot bound memory for a surviving legacy template VM',
+        ),
+      );
     }
 
     const hugePagesMib = getChargeMib(request);
@@ -307,7 +311,7 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
               ...(isOrdinary && { trigger: ORDINARY_TRIGGER }),
             });
 
-            throw start.buildLimitError(usage);
+            throw new RefusalError(start.buildLimitRefusal(usage));
           }
 
           const undoPool = await claims.claimAdmission(
@@ -352,7 +356,7 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
 
             if (!room.hasTime()) {
               governorEvents.emitTimeout(request, room);
-              throw new MakingRoomError(request.name ?? request.id);
+              throw new RefusalError(buildMakingRoomRefusal(request.name ?? request.id));
             }
 
             const diskFull = room.diskFull ? (deps.readDiskFullError?.() ?? null) : null;
@@ -372,7 +376,9 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
                 ...(shortfall.budget === 'ordinary' && { trigger: ORDINARY_TRIGGER }),
               });
 
-              throw start.buildRoomError(shortfall, room.protected, buildKept(shortfall.keptMib));
+              throw new RefusalError(
+                start.buildRoomRefusal(shortfall, room.protected, buildKept(shortfall.keptMib)),
+              );
             }
 
             signal.throwIfAborted();

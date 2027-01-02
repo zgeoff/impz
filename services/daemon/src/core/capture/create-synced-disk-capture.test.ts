@@ -131,7 +131,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
 
         const ask = await readAskByName(harness.db, name);
 
-        await harness.imps.withImp(ask, (imp) =>
+        const captured = await harness.imps.withImp(ask, (imp) =>
           synced(imp[RECORD], {
             kind: 'checkpoint',
             id,
@@ -139,6 +139,8 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
             holds: [{ holder: `checkpoints:${imp.id}`, label }],
           }),
         );
+
+        requireAnswer(captured);
 
         return id;
       },

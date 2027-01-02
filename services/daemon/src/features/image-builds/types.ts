@@ -82,7 +82,6 @@ export interface Helper {
 
 interface HelperRequest {
   readonly imageName: string;
-  readonly by: BuildCaller;
   readonly signal: AbortSignal;
 }
 

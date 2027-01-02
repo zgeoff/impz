@@ -10,7 +10,7 @@ import type { SlotAddress } from '../../drivers/network/derive-slot-address';
 import { pickColdBootLink } from '../../drivers/network/pick-cold-boot-link';
 import type { HugePages, RunningVm } from '../../drivers/vm/types';
 import { buildVmId } from '../../drivers/vm/vm-handle';
-import { buildStoppingError } from '../../errors/build-not-found-error';
+import { buildStoppingRefusal } from '../../errors/build-stopping-refusal';
 import { RefusalError } from '../../errors/refusal-error';
 import { requireTransition } from '../../state/require-transition';
 import type { ObservedImpFact, WriteWithFact } from '../../state/types';
@@ -21,7 +21,7 @@ import { runAfterBoot } from '../hooks/run-after-boot';
 import type { TemplateFiles } from '../templates/boot-templates';
 import type { BootParent } from '../vms/types';
 import { admitColdVm } from './admit-cold-vm';
-import { buildRebootNeededError } from './build-reboot-needed-error';
+import { buildRebootNeededRefusal } from './build-reboot-needed-refusal';
 import { getColdPoolCharge } from './get-pool-charge-mib';
 import { holdColdTemplate } from './hold-cold-template';
 import { pickColdPages, readPageSettings } from './pick-huge-pages';
@@ -68,7 +68,7 @@ export function createStarts(deps: Readonly<StartDependencies>): Starts {
     options: Pick<NewStartOptions, 'isResumed' | 'signal'> = {},
   ): Promise<AdmittedStart> => {
     if (deps.isStopping()) {
-      throw buildStoppingError();
+      throw new RefusalError(buildStoppingRefusal());
     }
 
     await requireNoOopsHold(deps, imp);
@@ -153,7 +153,7 @@ export function createStarts(deps: Readonly<StartDependencies>): Starts {
         admitKernel: (vmID) => admitPages(imp, vmID, !admitted.isResumed, admitted.signal),
         setUpKernelLease: async () => {
           if (deps.faults.findEnd(imp.id)?.kind === 'boot') {
-            throw buildRebootNeededError(formatImpRef(imp));
+            throw new RefusalError(buildRebootNeededRefusal(formatImpRef(imp)));
           }
 
           const lease = await booting.setUpLease('kernel');

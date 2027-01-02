@@ -5,7 +5,9 @@ import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { isAgentError } from '../../../vm/agent-client/is-agent-error';
 import { findImpHandle } from '../../drivers/vm/find-imp-handle';
 import type { VmDriver } from '../../drivers/vm/types';
+import { RefusalError } from '../../errors/refusal-error';
 import type { ImpRecord } from '../../rows/list-imps';
+import { buildRefused } from '../../tables/refused';
 
 // Grows the filesystem of a running guest to the size of its disk
 export async function fitGuestDisk(
@@ -28,10 +30,12 @@ export async function fitGuestDisk(
       .warning('the guest did not grow into its disk: {message}', { message });
 
     if (isAgentError(error, 'AGENT_OUTDATED')) {
-      throw new ImpdError('AGENT_OUTDATED', {
-        message:
+      throw new RefusalError(
+        buildRefused(
+          'AGENT_OUTDATED',
           "the disk grew, but the imp's agent is too old to grow its filesystem while it runs; its next boot does (stop and start the imp)",
-      });
+        ),
+      );
     }
 
     throw new ImpdError('INTERNAL_SERVER_ERROR', {

@@ -40,7 +40,6 @@ export interface LeaseDeps {
     detail?: Released,
   ) => Promise<void>;
   readonly withImp: <T>(
-    caller: Caller,
     ask: Ask,
     work: (held: HeldImp) => Promise<T | Refused>,
   ) => Promise<T | Refused>;

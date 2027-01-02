@@ -52,7 +52,7 @@ export function createLeases(deps: LeaseDeps) {
       );
     }
 
-    return deps.withImp(call.caller, { id: call.impID, by: call.by }, work);
+    return deps.withImp({ id: call.impID, by: call.by }, work);
   };
 
   const startHeld = async (call: Call, held: HeldImp) => {

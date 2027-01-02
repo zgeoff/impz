@@ -7,7 +7,8 @@ import { isSQLiteFull } from '../../platform/db/is-sqlite-full';
 import type { ImpDatabase, ImpTransaction } from '../../platform/db/open-database';
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import { buildArrivalKeys } from '../drivers/disk/build-arrival-keys';
-import { buildStoppingError } from '../errors/build-not-found-error';
+import { buildStoppingRefusal } from '../errors/build-stopping-refusal';
+import { RefusalError } from '../errors/refusal-error';
 import type { FileStorage, Files, Holder } from '../files/types';
 import { withImpTransaction } from '../rows/with-imp-transaction';
 import type { Transactions, Trx } from '../tables/create-transactions';
@@ -399,7 +400,7 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
             const capture = live.get(id);
 
             if (capture !== undefined) {
-              capture.failure = new ImpdError(refusal.code, { message: refusal.message });
+              capture.failure = new RefusalError(buildRefused(refusal.code, refusal.message));
             }
 
             return { kind: 'unchanged', why: refusal.message };
@@ -452,13 +453,16 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
 
       // impd is stopping, and its next start settles the capture
       if (isOpen && runner.readParked(queued.operationId) === null) {
-        throw buildStoppingError();
+        throw new RefusalError(buildStoppingRefusal());
       }
 
       if (ended?.state === 'cancelled') {
-        throw new ImpdError('CANCELLED', {
-          message: 'The copy of the disk was cancelled, and no files are left of it.',
-        });
+        throw new RefusalError(
+          buildRefused(
+            'CANCELLED',
+            'The copy of the disk was cancelled, and no files are left of it.',
+          ),
+        );
       }
 
       if (ended?.state !== 'succeeded') {
@@ -511,8 +515,8 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
   };
 }
 
-function buildDiskFullError(id: string, cause: unknown) {
-  return new ImpdError('DISK_FULL', { message: `Not enough disk room to save ${id}.`, cause });
+function buildDiskFullError(id: string, cause: unknown): RefusalError {
+  return new RefusalError(buildRefused('DISK_FULL', `Not enough disk room to save ${id}.`), cause);
 }
 
 function findMemoryWork(

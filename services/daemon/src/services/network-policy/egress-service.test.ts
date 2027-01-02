@@ -1831,8 +1831,10 @@ test('it refuses to boot an imp whose policy is none without nft', async () => {
   ctx.nft.refuse({ reason: 'nft is not installed' });
 
   const restarted = await ctx.restartImpd();
+  const answer = await withNamedImp(ctx.db, 'shut', restarted.imps.startImp);
 
-  await expect(withNamedImp(ctx.db, 'shut', restarted.imps.startImp)).rejects.toMatchObject({
+  expect(answer).toMatchObject({
+    kind: 'refused',
     code: 'POLICY_NOT_IN_FORCE',
     message: 'impd cannot enforce a none egress policy here: nft exited 1: nft is not installed',
   });

@@ -4,9 +4,9 @@ import type { VmHandle } from '../drivers/vm/vm-handle';
 import { createPoolCommitments } from './create-pool-commitments';
 import type { PoolCommitments } from './create-pool-commitments';
 import type { GrowRequest, PoolSettleRequest } from './elastic/types';
+import { findRefusedBudget } from './find-refused-budget';
 import { makeCheckHugePool } from './make-check-huge-pool';
 import type { AdmissionRequest, PoolCommitRequest } from './memory-admission';
-import { isHugePoolError } from './ram-budget-error';
 import type { PriorityRam } from './types';
 
 interface PoolImp {
@@ -167,7 +167,7 @@ export function createPoolClaims<Imp extends PoolImp>(deps: PoolClaimsDeps<Imp>)
               makeReadKept(request.vmId, isPriority),
             );
           } catch (error) {
-            if (!isHugePoolError(error)) {
+            if (findRefusedBudget(error) !== 'pool') {
               throw error;
             }
 

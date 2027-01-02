@@ -15,6 +15,8 @@ import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import type { Principal } from '../../api/types';
+import { buildDiskFullRefusal } from '../../core/errors/build-disk-full-refusal';
+import { RefusalError } from '../../core/errors/refusal-error';
 import { readDiskHeldArtifactIds } from '../../core/life/restore/read-disk-held-artifact-ids';
 import { readImpById, readImpByName } from '../../core/rows/list-imps';
 import { readImpByRef } from '../../core/rows/read-imp-by-ref';
@@ -39,10 +41,11 @@ import { removeTokenRecord } from '../../test-utils/services/remove-token-record
 import { writeTokenRecord } from '../../test-utils/services/write-token-record';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { seedLegacyZfsCheckpoint } from '../../test-utils/vm/seed-legacy-zfs-checkpoint';
 import { seedLegacyZfsImage } from '../../test-utils/vm/seed-legacy-zfs-image';
-import { DiskFullError } from '../../vm/storage/disk-full-error';
+import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
 import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';
 import { seedImpExposure } from '../public-exposure/test-utils/seed-imp-exposure';
 
@@ -312,7 +315,7 @@ test('it says how much disk is free when the fork’s own disk does not fit, and
 
       // the image's copy, then the capture of the source, then the disk of the fork
       if (copies.count === 3) {
-        throw new DiskFullError(1, 2, 3);
+        throw new RefusalError(buildDiskFullRefusal(1, 2, 3));
       }
 
       await copyFile(from, to);
@@ -902,6 +905,27 @@ test('it answers INVALID_STATE for a source that is still being created', async 
   const forking = ctx.client.imps.fork({ source: 'new', name: 'copy' });
 
   await expect(forking).rejects.toMatchObject({ code: 'INVALID_STATE' });
+
+  const names = await ctx.listNames();
+
+  expect(names).not.toContain('copy');
+});
+
+test('it refuses a memory fork of a guest whose agent is too old for it', async () => {
+  const ctx = await setupTest({
+    cgroups: buildStubCpuCgroups().cgroups,
+    env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
+  });
+
+  const paths = buildTestVmPaths(ctx.dataDir, ctx.source.id);
+  const identity = readVmIdentity(paths);
+
+  invariant(identity !== null);
+  writeVmIdentity(paths, { ...identity, agentVersion: '0.0.1' });
+
+  const forking = ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
+
+  await expect(forking).rejects.toMatchObject({ code: 'AGENT_OUTDATED', defined: true });
 
   const names = await ctx.listNames();
 

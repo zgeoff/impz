@@ -1,7 +1,8 @@
 import type { Operation } from '@impz/durable';
 import * as z from 'zod';
 import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
-import { buildStoppingError } from '../../errors/build-not-found-error';
+import { buildStoppingRefusal } from '../../errors/build-stopping-refusal';
+import { RefusalError } from '../../errors/refusal-error';
 import type { SleepVMs } from '../vms/types';
 import { SleepOomKillError } from './sleep-oom-kill-error';
 import { FORCED_SLEEP_KIND } from './sleep-params';
@@ -38,7 +39,7 @@ export function settleSleep(
     operation.kind === FORCED_SLEEP_KIND &&
     (operation.state === 'running' || operation.state === 'queued')
   ) {
-    throw buildStoppingError();
+    throw new RefusalError(buildStoppingRefusal());
   }
 
   // a VM that would not stop keeps its VM ID, whichever way the operation ended, so the imp's row

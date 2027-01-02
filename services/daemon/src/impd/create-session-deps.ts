@@ -18,7 +18,6 @@ import type { SessionsDeps } from './create-parts';
 import { makeDeclaredRefusal } from './make-declared-refusal';
 import { openSessionTap } from './open-session-tap';
 import type { Programs } from './programs/types';
-import { toCallerError } from './to-caller-error';
 import type { GuestRuntime } from './types';
 
 interface SessionCore extends Pick<SessionsDeps, 'openTables' | 'transact'> {
@@ -108,12 +107,7 @@ export function createSessionDeps(core: SessionCore, parts: SessionParts): Sessi
       );
 
       if (opened.status === 'rejected') {
-        const shown = toCallerError(opened.reason, {
-          principal: call.caller.principal,
-          nowMs: parts.now(),
-        });
-
-        return toKillRefusal(shown);
+        return toKillRefusal(opened.reason);
       }
 
       const guest = opened.value;

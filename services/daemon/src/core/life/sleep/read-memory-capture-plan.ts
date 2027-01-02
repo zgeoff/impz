@@ -1,12 +1,13 @@
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { JsonValue } from '@bufbuild/protobuf';
-import { ImpdError } from '../../../platform/errors/impd-error';
 import { isAgentError } from '../../../vm/agent-client/is-agent-error';
 import { requireFeature } from '../../../vm/sleep/require-feature';
 import type { MemoryCaptureParams } from '../../capture/memory-capture-params';
 import { GUEST_LINK } from '../../drivers/network/guest-link';
 import type { GuestLink, SlotLease } from '../../drivers/network/slot-lease';
+import { RefusalError } from '../../errors/refusal-error';
+import { buildRefused } from '../../tables/refused';
 import { readCaptureParams } from './read-capture-params';
 import type { CaptureParamsDeps, MemorySource } from './read-capture-params';
 
@@ -39,18 +40,23 @@ export async function readMemoryCapturePlan(
   const imp = source.imp;
 
   if (!deps.hasMemoryCapture) {
-    throw new ImpdError('PRECONDITION_FAILED', {
-      message:
+    throw new RefusalError(
+      buildRefused(
+        'PRECONDITION_FAILED',
         'this host does not fork memory: IMP_MEMORY_FORKS is off, or guests run without a jail or a namespace',
-    });
+      ),
+    );
   }
 
   const lease = await deps.readLease(imp.id);
 
   if (!isSharedLinkLease(lease)) {
-    throw new ImpdError('PRECONDITION_FAILED', {
-      message: `imp ${imp.name} cannot fork its memory: its guest does not run on an open namespace lease with the shared link; fork its disk instead`,
-    });
+    throw new RefusalError(
+      buildRefused(
+        'PRECONDITION_FAILED',
+        `imp ${imp.name} cannot fork its memory: its guest does not run on an open namespace lease with the shared link; fork its disk instead`,
+      ),
+    );
   }
 
   const paths = deps.findPaths(imp.id);
@@ -59,7 +65,7 @@ export async function readMemoryCapturePlan(
     requireFeature(paths, 'reidentify');
   } catch (error) {
     throw isAgentError(error, 'AGENT_OUTDATED')
-      ? new ImpdError('AGENT_OUTDATED', { message: error.message })
+      ? new RefusalError(buildRefused('AGENT_OUTDATED', error.message))
       : error;
   }
 

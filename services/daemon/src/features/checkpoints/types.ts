@@ -80,7 +80,7 @@ export interface HeldImp {
   readonly imp: HeldFacts;
 
   // Copies the disk to files under that ID. It wakes a sleeping imp, and leaves it awake. Both
-  // refuse with CANCELLED when somebody cancelled the work.
+  // refuse when somebody cancelled the work, and when the disk or the host's memory has no room.
   readonly capture: (request: CaptureRequest) => Promise<Refused | null>;
   readonly restore: (checkpoint: CheckpointRecord) => Promise<Refused | null>;
 }

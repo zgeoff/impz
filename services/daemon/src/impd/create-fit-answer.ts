@@ -10,7 +10,6 @@ import { checkCreateAccess } from '../services/access/check-create-access';
 import { showRefusal } from '../services/access/show-refusal';
 import type { ImageRecord } from './images/image-record';
 import { makeSourceReader } from './make-source-reader';
-import { toCallerError } from './to-caller-error';
 
 interface FitAnswerDeps {
   readonly db: ImpDatabase;
@@ -43,7 +42,6 @@ export function createFitAnswer(
       denied,
       checks,
       showRefusal: (refused) => showRefusal(refused, live),
-      showError: (failure) => toCallerError(failure, live),
     });
   };
 }

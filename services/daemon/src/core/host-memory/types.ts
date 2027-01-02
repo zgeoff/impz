@@ -1,9 +1,9 @@
 import type { ImpAttributes } from '@impz/api';
 import type { VmHandle } from '../drivers/vm/vm-handle';
+import type { ProtectedImp } from './build-budget-refusal';
 import type { UsageTotals } from './build-usage-totals';
 import type { AdmissionRequest } from './memory-admission';
 import type { Shortfall } from './pick-shortfall';
-import type { ProtectedImp } from './ram-budget-error';
 
 // the RAM the budget keeps for the imps whose names match a pattern
 export interface PriorityRam {

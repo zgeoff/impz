@@ -240,6 +240,10 @@ function collectExpectedCodes(
 
   if (rules.may?.includes('start') === true) {
     codes.push(
+      'BAD_REQUEST',
+      'INVALID_STATE',
+      'PRECONDITION_FAILED',
+      'SERVICE_UNAVAILABLE',
       'RAM_BUDGET_EXCEEDED',
       'DISK_FULL',
       'HOST_NEEDS_REBOOT',

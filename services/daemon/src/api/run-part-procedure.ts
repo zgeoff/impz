@@ -3,7 +3,8 @@ import { isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import { isEventStream } from './is-event-stream';
 import { resolveRefusal } from './resolve-refusal';
-import type { PairedProcedure, ProcedureRegistry } from './types';
+import { toRefusalError } from './to-refusal-error';
+import type { PairedProcedure, PartCaller, ProcedureRegistry } from './types';
 import { withStreamRefusal } from './with-stream-refusal';
 
 interface ProcedureOptions {
@@ -11,6 +12,9 @@ interface ProcedureOptions {
   readonly errors: Readonly<Record<string, { readonly data?: unknown } | undefined>>;
   readonly refusals: ProcedureRegistry['refusals'];
   readonly showRefusal: Parameters<typeof resolveRefusal>[1]['showRefusal'];
+
+  // the caller as its credential stands now, or the refusal of one that has ended
+  readonly readCaller: (caller: PartCaller) => Promise<PartCaller | Refused>;
 }
 
 export async function runPartProcedure(
@@ -24,21 +28,33 @@ export async function runPartProcedure(
   const field = access.on === 'imp' || access.on === 'grant' ? access.fields[0] : undefined;
   const ref = field !== undefined && isRecord(input) ? input[field] : undefined;
 
-  const toError = (refused: Refused) =>
-    resolveRefusal(refused, {
-      path: procedure.path,
-      errors,
-      refusals: options.refusals,
-      caller: 'caller' in call ? call.caller : undefined,
-      showRefusal: options.showRefusal,
-      ref,
-    });
+  const resolveError = async (refused: Refused) => {
+    const asked = 'caller' in call ? call.caller : undefined;
+
+    // A part words its own refusal by what the caller may see, and the work before the refusal can
+    // outlast the caller's credential.
+    const caller =
+      asked !== undefined && options.refusals.has(refused.code)
+        ? await options.readCaller(asked)
+        : asked;
+
+    return isRefused(caller)
+      ? toRefusalError(caller)
+      : resolveRefusal(refused, {
+          path: procedure.path,
+          errors,
+          refusals: options.refusals,
+          caller,
+          showRefusal: options.showRefusal,
+          ref,
+        });
+  };
 
   const value = await procedure.handle(input, call);
 
   if (isRefused(value)) {
-    throw await toError(value);
+    throw await resolveError(value);
   }
 
-  return isEventStream(value) ? withStreamRefusal(value, toError) : value;
+  return isEventStream(value) ? withStreamRefusal(value, resolveError) : value;
 }

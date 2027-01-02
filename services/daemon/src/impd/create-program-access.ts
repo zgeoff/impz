@@ -11,8 +11,8 @@ import { makeGuestOpener } from './make-guest-opener';
 import { buildProgramDrivers } from './programs/build-program-drivers';
 import type { ProgramParts } from './programs/types';
 import { withProgramOverrides } from './programs/with-program-overrides';
+import { showCallerRefusal } from './show-caller-refusal';
 import { toAgentRefusal } from './to-agent-refusal';
-import { toCallerError } from './to-caller-error';
 import type { CommandDrivers } from './types';
 
 interface ProgramAccessCore extends ClientCore, Pick<CommandDrivers, 'programRuntime' | 'agent'> {}
@@ -22,7 +22,7 @@ interface ProgramAccessParts extends ClientParts, ProgramParts {}
 export type ProgramAccess = ReturnType<typeof createProgramAccess>;
 
 // What commands and SSH share to open something in a guest for a caller, whose refusal says only
-// what this caller may read. impd's own work has no caller.
+// what this caller may read.
 export function createProgramAccess(core: ProgramAccessCore, parts: ProgramAccessParts) {
   const runtime = core.programRuntime;
   const drivers = buildProgramDrivers(core.db, runtime.findPaths);
@@ -33,14 +33,8 @@ export function createProgramAccess(core: ProgramAccessCore, parts: ProgramAcces
     toRefusal: (error) => toRefused(toAgentRefusal(error)),
   });
 
-  const showError = (caller: Caller | null, error: unknown) => {
-    const viewer = caller === null ? null : { principal: caller.principal, nowMs: parts.now() };
-
-    return toCallerError(toAgentRefusal(error), viewer);
-  };
-
-  const buildGuests = (caller: Caller | null): ProgramGuests => ({
-    openGuest: (ask, how) => openGuest(caller, ask, how),
+  const guests: ProgramGuests = {
+    openGuest: (ask, how) => openGuest(null, ask, how),
     withImp: (ask, work) => {
       const workOn = (imp: Pick<Imp, 'state' | 'vmID'>) => {
         const vmID = imp.state === 'running' ? imp.vmID : null;
@@ -55,21 +49,26 @@ export function createProgramAccess(core: ProgramAccessCore, parts: ProgramAcces
             workOn,
             toExactOptional({ signal: ask.signal }),
           ),
-        (failure) => showError(caller, failure),
+        toAgentRefusal,
       );
     },
-  });
+  };
 
-  const openProgram = (caller: Caller | null, ...opening: Parameters<OpenProgram>) => {
-    const open = createProgramOpener({
+  const open = withProgramOverrides(
+    createProgramOpener({
       ...drivers,
-      guests: buildGuests(caller),
+      guests,
       preparedSessions: parts.preparedSessions,
       buildSetUpRefusal: parts.programs.buildSetUpRefusal,
       open: parts.programs.openProgram,
-    });
+    }),
+    core.agent,
+  );
 
-    return withProgramOverrides(open, core.agent)(...opening);
+  const openProgram = async (caller: Caller | null, ...opening: Parameters<OpenProgram>) => {
+    const opened = await open(...opening);
+
+    return showCallerRefusal(opened, caller, parts.now());
   };
 
   return { ...createClientAccess(core, parts), openProgram };

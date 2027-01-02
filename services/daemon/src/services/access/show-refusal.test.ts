@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { buildAddressTakenRefusal } from '../../core/errors/build-address-taken-refusal';
+import { buildRamBudgetRefusal } from '../../core/host-memory/build-ram-budget-refusal';
 import { buildRefused } from '../../core/tables/refused';
 import { buildMockImpAttributes } from '../../test-utils/services/build-mock-imp-attributes';
 import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
@@ -45,6 +46,75 @@ test.each([
       name: 'shop/web',
     }),
   );
+});
+
+test('it shows a caller the imps it may manage that keep their memory, and counts the rest', () => {
+  const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] });
+
+  const refused = buildRamBudgetRefusal({
+    budgetMib: 4096,
+    usedMib: 4000,
+    requestedMib: 512,
+    protected: [
+      {
+        name: 'dev-a',
+        ramMib: 1024,
+        leased: true,
+        busy: false,
+        attributes: buildMockImpAttributes({ name: 'dev-a' }),
+      },
+      {
+        name: 'prod',
+        ramMib: 2048,
+        leased: false,
+        busy: true,
+        attributes: buildMockImpAttributes({ name: 'prod' }),
+      },
+    ],
+  });
+
+  const shown = showRefusal(refused, { principal: caller, nowMs: 1_000_000 });
+
+  expect(shown).toStrictEqual(
+    buildRefused('RAM_BUDGET_EXCEEDED', refused.message, {
+      budgetMib: 4096,
+      usedMib: 4000,
+      requestedMib: 512,
+      neededMib: 416,
+      protected: [{ name: 'dev-a', ramMib: 1024, leased: true, busy: false }],
+      protectedHidden: 1,
+    }),
+  );
+});
+
+test('it hides every imp that keeps its memory from a caller that may only read them', () => {
+  const caller = buildMockPrincipal({ grants: [{ scope: 'read', on: { names: ['dev-*'] } }] });
+
+  const refused = buildRamBudgetRefusal({
+    budgetMib: 4096,
+    usedMib: 4000,
+    requestedMib: 512,
+    protected: [
+      {
+        name: 'dev-a',
+        ramMib: 1024,
+        leased: true,
+        busy: false,
+        attributes: buildMockImpAttributes({ name: 'dev-a' }),
+      },
+    ],
+  });
+
+  const shown = showRefusal(refused, { principal: caller, nowMs: 1_000_000 });
+
+  expect(shown.data).toStrictEqual({
+    budgetMib: 4096,
+    usedMib: 4000,
+    requestedMib: 512,
+    neededMib: 416,
+    protected: [],
+    protectedHidden: 1,
+  });
 });
 
 test('it passes a refusal with nothing to hide as it is', () => {

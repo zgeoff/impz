@@ -222,7 +222,7 @@ export interface ImpCreation<TInput> {
     request: Readonly<CreateRequest<TInput>>,
   ) => Promise<StartedCreate | Refused>;
 
-  // Returns the imp once it runs, and throws what stopped a create that was stored
+  // Returns the imp once it runs, or the refusal that stopped it. Throws when the host failed it.
   readonly runCreate: (request: Readonly<RunCreateRequest<TInput>>) => Promise<ImpRecord | Refused>;
 
   // goes on with a create that a restart cut, under its imp's turn

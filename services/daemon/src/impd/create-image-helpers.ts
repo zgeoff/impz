@@ -9,7 +9,6 @@ import { toApiImage } from '../services/images/to-api-image';
 import type { ImageService } from './create-image-service';
 import type { ImageBuildDeps } from './create-parts';
 import { toBuildRefusal } from './to-build-refusal';
-import { toCallerError } from './to-caller-error';
 import { tryBuildWork } from './try-build-work';
 
 export interface ImageHelperDeps {
@@ -19,7 +18,6 @@ export interface ImageHelperDeps {
     'checkNewName' | 'listImageAliases' | 'runImageEviction' | 'withBuilder' | 'writeGuestImage'
   >;
   readonly checkHostManager: (by: Principal, queries: ImpQueries) => Promise<Refused | null>;
-  readonly now: () => number;
 }
 
 const DECLARED = callerContract.images.build['~orpc'].errorMap;
@@ -36,10 +34,8 @@ export function createImageHelpers(deps: Readonly<ImageHelperDeps>): ImageBuildD
       return denied ?? images.checkNewName(image.name, 'oci');
     },
     withHelper: async (request, work) => {
-      const { by, ...helper } = request;
-
       try {
-        const answer = await images.withBuilder(helper, (exec, name) =>
+        const answer = await images.withBuilder(request, (exec, name) =>
           work({
             name,
             exec,
@@ -83,7 +79,7 @@ export function createImageHelpers(deps: Readonly<ImageHelperDeps>): ImageBuildD
 
         return answer;
       } catch (error) {
-        return toBuildRefusal(toCallerError(error, { principal: by, nowMs: deps.now() }));
+        return toBuildRefusal(error);
       } finally {
         await images.runImageEviction();
       }

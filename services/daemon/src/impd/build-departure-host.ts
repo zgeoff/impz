@@ -9,7 +9,6 @@ import { isArtifactHolder } from '../core/files/artifacts/is-artifact-holder';
 import type { ArtifactHolder } from '../core/files/artifacts/types';
 import { withRefusal } from '../core/fits/with-refusal';
 import type { SleepMemoryRecord } from '../core/life/saved-memory/types';
-import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
 import type { MoveOmission } from '../core/life/stop/types';
 import type { ClaimToken } from '../core/rows/types';
 import { listColdBoots } from '../core/state/list-cold-boots';
@@ -146,22 +145,13 @@ export function buildDepartureHost(
       },
       halt: (how, token) =>
         withDepartureRefusal(async () => {
-          try {
-            const halted = await parts.imps.haltImp(held, how, { token });
+          const halted = await parts.imps.haltImp(held, how, { token });
 
-            if (isRefused(halted)) {
-              return halted;
-            }
-
-            held = halted;
-          } catch (error) {
-            // the part that refused reads the details of its own refusal, by this same object
-            if (error instanceof StopRefusalError) {
-              return error.refusal;
-            }
-
-            throw error;
+          if (isRefused(halted)) {
+            return halted;
           }
+
+          held = halted;
 
           return null;
         }),

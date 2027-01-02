@@ -107,7 +107,7 @@ interface CleanUpEnd {
 interface UpkeepWork {
   // Stores the operation once the caller's rights hold, and waits for its end.
   readonly cleanUp: (ask: CleanUpAsk, call: HostCall) => Promise<CleanUpEnd | Refused>;
-  readonly writeDatabaseCopy: (name: string) => Promise<DatabaseCopyFile>;
+  readonly writeDatabaseCopy: (name: string) => Promise<DatabaseCopyFile | Refused>;
 }
 
 interface Share {

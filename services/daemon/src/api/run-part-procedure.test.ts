@@ -47,6 +47,7 @@ function setupTest() {
         errors: { OFFLINE: {} },
         refusals,
         showRefusal: (refused) => refused,
+        readCaller: (caller) => Promise.resolve(caller),
       },
       {},
       request,

@@ -1,9 +1,10 @@
 import type { HugePageReaders } from '../../vm/host/host-resources';
 import type { VmHandle } from '../drivers/vm/vm-handle';
+import { RefusalError } from '../errors/refusal-error';
 import { buildHugePoolAdmission } from './build-huge-pool-admission';
 import type { HugePoolAdmission } from './build-huge-pool-admission';
+import { buildHugePoolRefusal } from './build-ram-budget-refusal';
 import type { AdmissionRequest } from './memory-admission';
-import { buildHugePoolError } from './ram-budget-error';
 import type { PriorityRam } from './types';
 
 interface PoolGuest {
@@ -169,11 +170,13 @@ export function makeCheckHugePool(
       });
     }
 
-    throw buildHugePoolError({
-      totalMib: poolAdmission.totalMib,
-      committedMib: poolAdmission.committedMib,
-      requestedMib,
-      ...(reading.kept !== null && { kept: reading.kept }),
-    });
+    throw new RefusalError(
+      buildHugePoolRefusal({
+        totalMib: poolAdmission.totalMib,
+        committedMib: poolAdmission.committedMib,
+        requestedMib,
+        ...(reading.kept !== null && { kept: reading.kept }),
+      }),
+    );
   };
 }

@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { RefusalError } from '../core/errors/refusal-error';
 import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import { ImpdError } from '../platform/errors/impd-error';
@@ -7,8 +8,8 @@ type ErrorMap = Readonly<Record<string, object | undefined>>;
 
 const DataSchema = z.json().optional();
 
-// Older parts throw a refusal, and a feature returns one. Gives the function that turns a thrown
-// error into the refusal that a procedure declares, and throws any other error again.
+// Gives the function that turns a thrown error into the refusal that a procedure declares, and
+// throws any other error again.
 export function makeDeclaredRefusal(errorMap: ErrorMap): (error: unknown) => Refused {
   const schemas = new Map<string, z.ZodType | null>(
     Object.entries(errorMap).map(([code, declared]) => [
@@ -32,7 +33,9 @@ export function makeDeclaredRefusal(errorMap: ErrorMap): (error: unknown) => Ref
       throw error;
     }
 
-    return buildRefused(code, error.message, data.data);
+    return error instanceof RefusalError
+      ? error.refusal
+      : buildRefused(code, error.message, data.data);
   };
 }
 

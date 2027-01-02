@@ -1,16 +1,17 @@
 import { formatImpRef } from '@impz/api';
 import { toApiCheckpoint } from '../api/to-api-checkpoint';
 import type { Config } from '../config';
+import { withRefusalAnswer } from '../core/errors/with-refusal-answer';
 import { formatOperationPrincipal } from '../core/events/format-operation-principal';
 import type { DiskBudget } from '../core/files/disk-budget';
 import type { openTableCore } from '../core/tables/open-table-core';
-import { buildRefused, isRefused } from '../core/tables/refused';
+import { isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { HeldImp } from '../core/turns/types';
 import type { Captures } from '../core/types';
 import type { CallAsk } from '../core/write-imp/ask';
 import type { ImpDatabase } from '../platform/db/open-database';
-import { ImpdError, isImpdError } from '../platform/errors/impd-error';
+import { ImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import { buildCheckpointStore } from './build-checkpoint-store';
@@ -83,7 +84,7 @@ export function buildCheckpointDeps(
         work({
           imp: held,
           capture: (request) =>
-            refuseCancelled(
+            readRefusal(() =>
               host.captureDisk(held, {
                 id: request.id,
                 kind: 'checkpoint',
@@ -91,7 +92,7 @@ export function buildCheckpointDeps(
                 principal: formatOperationPrincipal(principal.id),
               }),
             ),
-          restore: (checkpoint) => refuseCancelled(host.startRestore(held, checkpoint, ask)),
+          restore: (checkpoint) => readRefusal(() => host.startRestore(held, checkpoint, ask)),
         }),
       );
     },
@@ -118,16 +119,8 @@ export function buildCheckpointDeps(
   };
 }
 
-async function refuseCancelled(work: Promise<unknown>): Promise<Refused | null> {
-  try {
-    const ended = await work;
+async function readRefusal(work: () => Promise<unknown>): Promise<Refused | null> {
+  const ended = await withRefusalAnswer(work);
 
-    return isRefused(ended) ? ended : null;
-  } catch (error) {
-    if (isImpdError(error, 'CANCELLED')) {
-      return buildRefused(error.code, error.message);
-    }
-
-    throw error;
-  }
+  return isRefused(ended) ? ended : null;
 }

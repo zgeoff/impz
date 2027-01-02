@@ -1148,7 +1148,10 @@ test('it refuses a request larger than the pool without waiting for moving pages
       memoryMib: 1026,
       hugePagesMib: 1026,
     }),
-  ).rejects.toMatchObject({ budget: 'pool' });
+  ).rejects.toMatchObject({
+    code: 'RAM_BUDGET_EXCEEDED',
+    message: expect.toInclude('not enough 2 MiB pages'),
+  });
 
   expect(wait).not.toHaveBeenCalled();
 });

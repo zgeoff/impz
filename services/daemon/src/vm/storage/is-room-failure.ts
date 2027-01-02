@@ -1,5 +1,5 @@
 import { isRecord } from '@zgeoff/std';
-import { isDiskFullError } from './disk-full-error';
+import { isDiskFullError } from './is-disk-full-error';
 
 const ROOM_CODES = new Set(['ENOSPC', 'EDQUOT']);
 

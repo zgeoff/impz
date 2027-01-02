@@ -9,6 +9,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { checkStoredClaim } from '../claims/check-stored-claim';
 import { buildNotFoundRefusal } from '../errors/build-not-found-refusal';
 import { buildStoppingRefusal } from '../errors/build-stopping-refusal';
+import { withRefusalAnswer } from '../errors/with-refusal-answer';
 import { REMOVE_KIND } from '../life/remove/read-open-removals';
 import { createImpRepair } from '../repair/create-imp-repair';
 import { readImpById } from '../rows/list-imps';
@@ -416,7 +417,9 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
           return denied;
         }
 
-        const ended = await toSettledResult(runAbout(imp, action, options.token));
+        const ended = await toSettledResult(
+          withRefusalAnswer(() => runAbout(imp, action, options.token)),
+        );
 
         if (ended.status === 'rejected') {
           requireUnparked(imp.id);

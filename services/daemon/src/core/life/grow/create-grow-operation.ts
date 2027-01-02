@@ -326,6 +326,10 @@ export function createGrowOperation() {
       if (work.result !== null) {
         const error = FitError.parse(work.result);
 
+        if (error.code === 'AGENT_OUTDATED') {
+          return buildRefused(error.code, error.message);
+        }
+
         throw new ImpdError(error.code, { message: error.message });
       }
 

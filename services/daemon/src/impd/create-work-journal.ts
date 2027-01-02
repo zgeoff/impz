@@ -12,6 +12,7 @@ import {
   isHiddenCapture,
 } from '../core/capture/read-open-captures';
 import { toVisibleCreate } from '../core/create/to-visible-create';
+import { RefusalError } from '../core/errors/refusal-error';
 import {
   CREATE_KIND,
   GROW_KIND,
@@ -34,7 +35,6 @@ import type { HostCheck } from '../core/write-imp/ask';
 import { readStoredImp } from '../core/write-imp/read-stored-imp';
 import { toImpAttributes } from '../core/write-imp/to-imp-attributes';
 import type { ImpDatabase, ImpQueries, ImpTransaction } from '../platform/db/open-database';
-import { ImpdError } from '../platform/errors/impd-error';
 import type { EventAndOperationDeps } from './create-parts';
 import { toWorkedOperation } from './to-worked-operation';
 
@@ -240,7 +240,7 @@ export function createWorkJournal(core: WorkJournalCore, sources: WorkJournalSou
         const refused = await runCheck(trx, core, by);
 
         if (refused !== null) {
-          throw new ImpdError(refused.code, { message: refused.message, data: refused.data });
+          throw new RefusalError(refused);
         }
       });
 

@@ -211,7 +211,11 @@ export function createStoredStops(deps: StopDeps) {
       const names = how === 'forced' ? required() : [];
       const notice = { to: 'stopped' as const, how, required: names };
 
-      const rows = await ask(imp, notice, names, false);
+      const rows = await prepareRowsWithGuest(imp, notice, names, false);
+
+      if (isRefused(rows)) {
+        return rows;
+      }
 
       const caller = owner.caller;
 
