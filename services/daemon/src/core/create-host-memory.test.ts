@@ -66,7 +66,11 @@ test('it skips a victim whose lock another boot holds instead of waiting for it'
   const [admitted, restored] = await Promise.allSettled([admitting, restoring]);
 
   expect(admitted.status).toBe('fulfilled');
-  expect(restored).toMatchObject({ status: 'rejected', reason: { code: 'RAM_BUDGET_EXCEEDED' } });
+
+  expect(restored).toMatchObject({
+    status: 'fulfilled',
+    value: { kind: 'refused', code: 'RAM_BUDGET_EXCEEDED' },
+  });
 });
 
 test('it stops sleeping imps for a rejected admit once a sleep fails', async () => {

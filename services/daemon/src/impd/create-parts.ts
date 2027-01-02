@@ -68,7 +68,6 @@ import type { ImpdDeps } from './impd-deps';
 import { addBrokerSetUp } from './programs/add-broker-set-up';
 import { readImpdErrorCode } from './read-impd-error-code';
 import { requireRegisteredParts } from './require-registered-parts';
-import { toCallerError } from './to-caller-error';
 import type { Part, PartCore, PartSources, Registered } from './types';
 import { wireEventAndOperationDeps } from './wire-event-and-operation-deps';
 import { wireHostUpkeepDeps } from './wire-host-upkeep-deps';
@@ -481,7 +480,6 @@ export function createParts(
   };
 
   const api: ReturnType<typeof createApp> = createApp({
-    toCallerError,
     showRefusal,
     access: createAccess({
       db,

@@ -9,11 +9,9 @@ import { toSettledResult } from '@zgeoff/std';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
 import { readImpById } from '../core/rows/list-imps';
 import { buildRefused } from '../core/tables/refused';
 import { openImpdTables } from '../impd/open-impd-tables';
-import { toCallerError } from '../impd/to-caller-error';
 import { ImpdError } from '../platform/errors/impd-error';
 import { buildCredentialGoneRefusal } from '../services/access/build-credential-gone-refusal';
 import { showRefusal } from '../services/access/show-refusal';
@@ -140,7 +138,6 @@ async function setupTest(example: Example = {}) {
           readCredential: tables.readCredential,
           now: clock.now,
         }),
-        toCallerError,
         showRefusal,
         clock,
         now: clock.now,
@@ -713,9 +710,9 @@ test.each([
   expect(unchanged?.name).toBe('closed');
 });
 
-test('it checks the current caller before tailoring a refusal thrown by a stop hook', async () => {
+test('it words a tailored refusal for the caller as its credential stands now', async () => {
   const ctx = await setupTest({
-    run: () => Promise.reject(new StopRefusalError(buildRefused('DEFERRED', 'Wait'))),
+    run: () => Promise.resolve(buildRefused('DEFERRED', 'Wait')),
     tailor: (failure, caller) =>
       Promise.resolve({
         ...failure,
@@ -735,23 +732,23 @@ test('it checks the current caller before tailoring a refusal thrown by a stop h
   });
 });
 
-test('it rejects invalid data in a tailored stop refusal', async () => {
+test('it rejects invalid data in a tailored refusal', async () => {
   const ctx = await setupTest({
-    run: () => Promise.reject(new StopRefusalError(buildRefused('DEFERRED', 'Wait'))),
+    run: () => Promise.resolve(buildRefused('DEFERRED', 'Wait')),
     tailor: (failure) => Promise.resolve({ ...failure, data: { blocked: false } }),
   });
 
   await expect(ctx.invoke()).rejects.toThrow('invalid data for DEFERRED');
 });
 
-test('it returns an unauthorized response if the token goes while the stop hook runs', async () => {
+test('it answers UNAUTHORIZED when the token goes before a tailored refusal', async () => {
   const token = buildMockTokenRecord();
 
   const ctx = await setupTest({
     run: async () => {
       await removeTokenRecord(ctx.db, token.id);
 
-      throw new StopRefusalError(buildRefused('DEFERRED', 'Wait'));
+      return buildRefused('DEFERRED', 'Wait');
     },
   });
 

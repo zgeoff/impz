@@ -1,4 +1,5 @@
 import type { HostResources } from '../../vm/host/host-resources';
+import { RefusalError } from '../errors/refusal-error';
 import type { StartAdmission } from './build-start-admission';
 import type { UsageTotals } from './build-usage-totals';
 import type { PoolClaims } from './create-pool-claims';
@@ -38,7 +39,7 @@ export function createReadFit(deps: ReadFitDeps): (asked: FitRequest) => Promise
     if (start.limit.missingMib > 0) {
       const usage = await deps.readEffectiveUsage(null);
 
-      throw start.buildLimitError(usage);
+      throw new RefusalError(start.buildLimitRefusal(usage));
     }
 
     if (start.hugePagesMib > 0) {
@@ -66,7 +67,7 @@ export function createReadFit(deps: ReadFitDeps): (asked: FitRequest) => Promise
     if (picked.kind === 'short') {
       const kept = deps.buildKept(picked.shortfall.keptMib);
 
-      throw start.buildRoomError(picked.shortfall, picked.protected, kept);
+      throw new RefusalError(start.buildRoomRefusal(picked.shortfall, picked.protected, kept));
     }
 
     return picked.kind;

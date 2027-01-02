@@ -1,7 +1,7 @@
 import type { FileStorage, WriteStage } from '../core/files/types';
 import { DISK_TIMEOUT_MS } from '../vm/storage/constants';
 import { diskDeadline } from '../vm/storage/disk-deadline';
-import { isDiskFullError } from '../vm/storage/disk-full-error';
+import { isDiskFullError } from '../vm/storage/is-disk-full-error';
 import { runDiskMutation } from '../vm/storage/run-disk-mutation';
 
 interface StageRoomDeps {

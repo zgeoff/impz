@@ -1,6 +1,10 @@
 import { expect, mock, test } from 'bun:test';
+import { RefusalError } from '../../errors/refusal-error';
+import {
+  buildHugePoolRefusal,
+  buildRamBudgetRefusal,
+} from '../../host-memory/build-ram-budget-refusal';
 import type { AdmissionRequest } from '../../host-memory/memory-admission';
-import { buildHugePoolError, buildRamBudgetError } from '../../host-memory/ram-budget-error';
 import { readColdVMFit } from './read-cold-vm-fit';
 
 function setupTest() {
@@ -41,7 +45,11 @@ test('it asks again off the pool for an elastic imp that the pool has no room fo
   ctx.readFit.mockImplementation((request) =>
     request.hugePagesMib === 0
       ? Promise.resolve('after-sleep')
-      : Promise.reject(buildHugePoolError({ totalMib: 256, committedMib: 0, requestedMib: 1024 })),
+      : Promise.reject(
+          new RefusalError(
+            buildHugePoolRefusal({ totalMib: 256, committedMib: 0, requestedMib: 1024 }),
+          ),
+        ),
   );
 
   const answer = await readColdVMFit(ctx.deps, { name: 'dev', memoryMib: 512, maxMemoryMib: 1024 });
@@ -65,12 +73,9 @@ test('it asks again off the pool for an elastic imp that the pool has no room fo
 test('it asks once when the host is short of memory outside the pool', async () => {
   const ctx = setupTest();
 
-  const refusal = buildRamBudgetError({
-    budgetMib: 800,
-    usedMib: 600,
-    requestedMib: 256,
-    protected: [],
-  });
+  const refusal = new RefusalError(
+    buildRamBudgetRefusal({ budgetMib: 800, usedMib: 600, requestedMib: 256, protected: [] }),
+  );
 
   ctx.readFit.mockImplementation(() => Promise.reject(refusal));
 

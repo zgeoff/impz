@@ -26,9 +26,8 @@ interface FitQuestion {
   readonly denied: Refused | null;
   readonly checks: readonly CheckFit[];
 
-  // cut what a rule answers or throws to what this caller may see, as a create's own answer is
+  // cuts what a rule answers to what this caller may see, as a create's own answer is
   readonly showRefusal: (refused: Refused) => Refused;
-  readonly showError: (error: unknown) => unknown;
 }
 
 export function createFitReader(deps: FitReaderDeps): (question: FitQuestion) => Promise<Fit> {
@@ -58,7 +57,7 @@ function readAnswers(
 ): Promise<(MemoryFit | Refused | null)[]> {
   return Promise.all([
     ...question.checks.map((check) => check(question.ask)),
-    withRefusal(() => deps.readMemoryFit(question.ask), question.showError),
+    withRefusal(() => deps.readMemoryFit(question.ask)),
   ]);
 }
 

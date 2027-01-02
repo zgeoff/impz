@@ -84,13 +84,13 @@ export function createCheckpoints(deps: CheckpointDeps) {
 
       const started = performance.now();
 
-      const cancelled = await held.capture({
+      const refused = await held.capture({
         id,
         hold: { holder: buildImpHolder(call.impID), ...(label !== undefined && { label }) },
       });
 
-      if (cancelled !== null) {
-        return cancelled;
+      if (refused !== null) {
+        return refused;
       }
 
       const checkpoint = await readCheckpointById(deps.store, id);

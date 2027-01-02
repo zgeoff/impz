@@ -1,7 +1,8 @@
 import type { HugePages } from '../../drivers/vm/types';
-import { buildUffdDeviceError } from '../../host-memory/build-uffd-device-error';
+import { RefusalError } from '../../errors/refusal-error';
+import { buildUffdDeviceRefusal } from '../../host-memory/build-uffd-device-refusal';
+import { findRefusedBudget } from '../../host-memory/find-refused-budget';
 import type { AdmissionRequest } from '../../host-memory/memory-admission';
-import { isHugePoolError } from '../../host-memory/ram-budget-error';
 import type { ColdMemory, ColdPages, ColdRequestDeps } from './types';
 
 type ColdVMRequest = Pick<
@@ -20,7 +21,7 @@ export async function runColdVMRequest<Imp extends ColdMemory, Result>(
   const picked = pages.hugePages;
 
   if (picked === '2M' && !deps.probeUffdDevice()) {
-    throw buildUffdDeviceError();
+    throw new RefusalError(buildUffdDeviceRefusal());
   }
 
   const runOn = async (hugePages: HugePages, poolRefusal: unknown) => {
@@ -40,7 +41,7 @@ export async function runColdVMRequest<Imp extends ColdMemory, Result>(
       pages.pickOffPool === undefined ||
       picked !== '2M' ||
       imp.maxMemoryMib <= imp.memoryMib ||
-      !isHugePoolError(error)
+      findRefusedBudget(error) !== 'pool'
     ) {
       throw error;
     }

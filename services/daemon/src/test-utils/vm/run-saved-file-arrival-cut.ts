@@ -12,7 +12,7 @@ import { createImpdFileStorage } from '../../impd/create-impd-file-storage';
 import { openHostDatabase } from '../../impd/open-host-database';
 import type { CommandOptions } from '../../platform/process/command-runner';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
-import { isDiskFullError } from '../../vm/storage/disk-full-error';
+import { isDiskFullError } from '../../vm/storage/is-disk-full-error';
 import { createFixtureStorage } from '../drivers/create-fixture-storage';
 
 const [dataDir, cut, root] = Bun.argv.slice(2);

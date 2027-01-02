@@ -7,9 +7,10 @@ import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
 import type { RunningVm } from '../../drivers/vm/types';
 import { buildVmId } from '../../drivers/vm/vm-handle';
 import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
-import { buildStoppingError } from '../../errors/build-not-found-error';
-import { buildUffdDeviceError } from '../../host-memory/build-uffd-device-error';
-import { isOrdinaryBudgetError } from '../../host-memory/ram-budget-error';
+import { buildStoppingRefusal } from '../../errors/build-stopping-refusal';
+import { RefusalError } from '../../errors/refusal-error';
+import { buildUffdDeviceRefusal } from '../../host-memory/build-uffd-device-refusal';
+import { findRefusedBudget } from '../../host-memory/find-refused-budget';
 import { readImpById, updateImpActivity } from '../../rows/list-imps';
 import { OOM_KILL_TRIGGER } from '../../state/constants';
 import { hasKernelFault } from '../../state/decide-imp-change';
@@ -50,7 +51,7 @@ export function createWakes(deps: Readonly<WakesDependencies>): Wakes {
   // the guest, and one that stalls would hold up the wake of another imp.
   const wakeInSlot = async (imp: HeldRecord): Promise<() => Promise<HeldRecord>> => {
     if (deps.isStopping()) {
-      throw buildStoppingError();
+      throw new RefusalError(buildStoppingRefusal());
     }
 
     await requireNoOopsHold(deps, imp);
@@ -182,7 +183,7 @@ export function createWakes(deps: Readonly<WakesDependencies>): Wakes {
       invariant(meta !== null, 'a wake with no memory admits nothing');
 
       if (hugePages === '2M' && !deps.probeUffdDevice()) {
-        throw buildUffdDeviceError();
+        throw new RefusalError(buildUffdDeviceRefusal());
       }
 
       // a wake that cannot have its cgroup is refused before admission can sleep other imps for it
@@ -201,7 +202,7 @@ export function createWakes(deps: Readonly<WakesDependencies>): Wakes {
           ...(elasticPoolMib !== undefined && { elasticPoolMib }),
         });
       } catch (error) {
-        if (!isOrdinaryBudgetError(error) || !canBootOnPool(imp)) {
+        if (findRefusedBudget(error) !== 'ordinary' || !canBootOnPool(imp)) {
           throw error;
         }
 

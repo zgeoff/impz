@@ -49,7 +49,7 @@ export async function runTarBuild(
         return plan;
       }
 
-      return deps.images.withHelper({ imageName: build.name, by: build.by, signal }, (helper) =>
+      return deps.images.withHelper({ imageName: build.name, signal }, (helper) =>
         runInHelper(deps, { ...build, plan, pinnedPath }, helper, report),
       );
     });

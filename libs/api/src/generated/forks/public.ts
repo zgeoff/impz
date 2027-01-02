@@ -19,6 +19,7 @@ export const PUBLIC = {
       fork: procedure({
         access: { on: 'imp', scope: 'manage', fields: ['source', 'name'], isCopied: true },
         refusals: [
+          'AGENT_OUTDATED',
           'BAD_REQUEST',
           'CONFLICT',
           'DISK_FULL',

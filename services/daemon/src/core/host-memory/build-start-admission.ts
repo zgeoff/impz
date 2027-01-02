@@ -1,28 +1,29 @@
+import type { Refused } from '../tables/refused';
+import type { ProtectedImp } from './build-budget-refusal';
 import type { Budgets } from './build-budgets';
+import {
+  buildImpOverBudgetRefusal,
+  buildOrdinaryBudgetRefusal,
+  buildRamBudgetRefusal,
+} from './build-ram-budget-refusal';
 import type { UsageTotals } from './build-usage-totals';
 import type { AdmissionRequest } from './memory-admission';
 import { pickEffectiveShortfall } from './pick-effective-shortfall';
 import type { EffectiveShortfall } from './pick-effective-shortfall';
 import { pickShortfall } from './pick-shortfall';
 import type { Shortfall } from './pick-shortfall';
-import {
-  buildImpOverBudgetError,
-  buildOrdinaryBudgetError,
-  buildRamBudgetError,
-} from './ram-budget-error';
-import type { ProtectedImp, RamBudgetError } from './ram-budget-error';
 import type { PriorityRam } from './types';
 
 export interface StartAdmission {
   // what the start misses of the whole budget, on a host that runs nothing else
   readonly limit: Shortfall;
-  readonly buildLimitError: (usage: UsageTotals) => RamBudgetError;
+  readonly buildLimitRefusal: (usage: UsageTotals) => Refused;
   readonly findShortfall: (usage: UsageTotals, unlistedMib: number) => EffectiveShortfall;
-  readonly buildRoomError: (
+  readonly buildRoomRefusal: (
     shortfall: Shortfall,
     protectedImps: readonly ProtectedImp[],
     kept: PriorityRam | null,
-  ) => RamBudgetError;
+  ) => Refused;
 }
 
 export function buildStartAdmission(
@@ -34,8 +35,8 @@ export function buildStartAdmission(
 
   return {
     limit,
-    buildLimitError: (usage) =>
-      buildImpOverBudgetError(limit.budget, {
+    buildLimitRefusal: (usage) =>
+      buildImpOverBudgetRefusal(limit.budget, {
         budgetMib: limit.budgetMib,
         usedMib: limit.budget === 'ordinary' ? usage.ordinaryEffectiveMib : usage.effectiveMib,
         requestedMib: request.memoryMib,
@@ -47,8 +48,8 @@ export function buildStartAdmission(
         Math.max(0, request.reserveMib - (usage.byVM.get(request.vmId) ?? 0), unlistedMib),
         isPriority,
       ),
-    buildRoomError: (shortfall, protectedImps, kept) => {
-      const refusal = {
+    buildRoomRefusal: (shortfall, protectedImps, kept) => {
+      const short = {
         budgetMib: shortfall.budgetMib,
         usedMib: shortfall.usedMib,
         requestedMib: request.reserveMib,
@@ -57,8 +58,8 @@ export function buildStartAdmission(
       };
 
       return shortfall.budget === 'ordinary'
-        ? buildOrdinaryBudgetError(refusal)
-        : buildRamBudgetError(refusal);
+        ? buildOrdinaryBudgetRefusal(short)
+        : buildRamBudgetRefusal(short);
     },
   };
 }

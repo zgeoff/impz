@@ -2,6 +2,7 @@ import packageJson from '../../package.json' with { type: 'json' };
 import type { Config } from '../config';
 import { GENERATED_NAME_PREFIX } from '../core/create/constants';
 import { createFitReader } from '../core/fits/create-fit-reader';
+import { withRefusal } from '../core/fits/with-refusal';
 import type { RamGovernor } from '../core/host-memory/ram-governor';
 import { readColdVMFit } from '../core/life/start/read-cold-vm-fit';
 import { listStoredImps } from '../core/write-imp/read-stored-imp';
@@ -96,13 +97,15 @@ export function wireHostUpkeepDeps(
   const work: Work = {
     cleanUp: sources.cleanUp,
     writeDatabaseCopy: (name) =>
-      writeDatabaseCopy(deps.db, {
-        diskBudget,
-        dataDir: config.dataDir,
-        name,
-        now,
-        privateTables: PRIVATE_TABLES,
-      }),
+      withRefusal(() =>
+        writeDatabaseCopy(deps.db, {
+          diskBudget,
+          dataDir: config.dataDir,
+          name,
+          now,
+          privateTables: PRIVATE_TABLES,
+        }),
+      ),
   };
 
   return {

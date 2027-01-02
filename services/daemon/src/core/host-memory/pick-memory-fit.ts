@@ -1,3 +1,4 @@
+import type { ProtectedImp } from './build-budget-refusal';
 import type { StartAdmission } from './build-start-admission';
 import { buildUsageTotals } from './build-usage-totals';
 import type { MeasuredImp, UsageInput } from './build-usage-totals';
@@ -5,7 +6,6 @@ import { collectProtectedImps } from './collect-protected-imps';
 import type { EffectiveShortfall } from './pick-effective-shortfall';
 import { pickRoomVictims } from './pick-room-victims';
 import type { RoomRules } from './pick-room-victims';
-import type { ProtectedImp } from './ram-budget-error';
 import type { AwakeImp } from './types';
 
 export interface HostUsageInput extends UsageInput {

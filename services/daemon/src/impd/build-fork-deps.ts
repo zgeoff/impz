@@ -5,7 +5,7 @@ import { exportTwin } from '../core/definition/export-twin';
 import type { Left } from '../core/definition/types';
 import type { ServicePorts } from '../core/rows/service-ports-schema';
 import { withImpSavepoint } from '../core/rows/with-imp-transaction';
-import { buildRefused, isRefused } from '../core/tables/refused';
+import { isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { ImpID, Trx } from '../core/tables/types';
 import type { HeldImp } from '../core/turns/types';
@@ -15,7 +15,6 @@ import { readStoredImp } from '../core/write-imp/read-stored-imp';
 import type { StoredImp } from '../core/write-imp/stored-imp';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import type { ImpDatabase, ImpQueries, ImpTransaction } from '../platform/db/open-database';
-import { isImpdError } from '../platform/errors/impd-error';
 import { readLiveCredential } from '../services/access/auth/read-live-credential';
 import { checkCreateAccess } from '../services/access/check-create-access';
 import { canGiveSecret } from '../services/access/principal/can-give-secret';
@@ -130,28 +129,20 @@ export function buildForkDeps(
       },
     };
 
-    try {
-      const fork = await host.runCreate({
-        params: toCreateParams(request.asked),
-        principal: principal.id,
-        readInput: () => Promise.resolve(input),
-        onStored: host.noteStored,
-      });
+    const fork = await host.runCreate({
+      params: toCreateParams(request.asked),
+      principal: principal.id,
+      readInput: () => Promise.resolve(input),
+      onStored: host.noteStored,
+    });
 
-      if (isRefused(fork)) {
-        return fork;
-      }
-
-      invariant(answer.left, 'the transaction that makes a fork copies its grants');
-
-      return { id: fork.id, left: answer.left };
-    } catch (error) {
-      if (isImpdError(error, 'CANCELLED')) {
-        return buildRefused(error.code, error.message);
-      }
-
-      throw error;
+    if (isRefused(fork)) {
+      return fork;
     }
+
+    invariant(answer.left, 'the transaction that makes a fork copies its grants');
+
+    return { id: fork.id, left: answer.left };
   };
 
   return {

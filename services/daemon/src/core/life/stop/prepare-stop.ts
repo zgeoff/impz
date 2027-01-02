@@ -4,7 +4,6 @@ import type { StartTimer } from '../../../platform/process/start-timer';
 import { buildRefused, isRefused } from '../../tables/refused';
 import type { Refused } from '../../tables/refused';
 import { askHook } from '../hooks/ask-hook';
-import { StopRefusalError } from './stop-refusal-error';
 import type { StopHooks, StopNotice, StopPart, StopTarget, StopWrite } from './types';
 
 interface StopAsk {
@@ -74,7 +73,11 @@ export async function prepareStop(
 
     if (stored?.recovery !== true && (answer instanceof Error || isRefused(answer))) {
       if (notice.how === 'asked') {
-        throw answer instanceof Error ? answer : new StopRefusalError(answer);
+        if (answer instanceof Error) {
+          throw answer;
+        }
+
+        return answer;
       }
 
       if (notice.how === 'ifUnused') {

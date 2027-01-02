@@ -29,9 +29,10 @@ import { seedSleepMeta } from '../../../test-utils/vm/seed-sleep-meta';
 import { buildTemplateKey } from '../../../vm/backends/firecracker/build-template-key';
 import { readImpIds } from '../../../vm/storage/read-imp-ids';
 import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
+import { RefusalError } from '../../errors/refusal-error';
 import { readBootTemplates } from '../../files/artifacts/read-boot-templates';
-import { MakingRoomError } from '../../host-memory/making-room-error';
-import { buildImpOverBudgetError } from '../../host-memory/ram-budget-error';
+import { buildMakingRoomRefusal } from '../../host-memory/build-making-room-refusal';
+import { buildImpOverBudgetRefusal } from '../../host-memory/build-ram-budget-refusal';
 import { listImps, readImpByName } from '../../rows/list-imps';
 import { listSlotLeases } from '../leases/list-slot-leases';
 import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../load/wake-params';
@@ -442,7 +443,9 @@ test('it removes the imp of a create whose kernel replacement grant runs out of 
   const admission = spyOn(ctx.governor, 'admit').mockImplementation((request) => {
     grants.push(request.vmId);
 
-    return grants.length === 1 ? admit(request) : Promise.reject(new MakingRoomError('second'));
+    return grants.length === 1
+      ? admit(request)
+      : Promise.reject(new RefusalError(buildMakingRoomRefusal('second')));
   });
 
   onTestFinished(() => {
@@ -479,11 +482,13 @@ test('it leaves the claiming lease shut when the kernel replacement grant is ref
     return grants.length === 1
       ? admit(request)
       : Promise.reject(
-          buildImpOverBudgetError('ordinary', {
-            budgetMib: 128,
-            usedMib: 0,
-            requestedMib: 256,
-          }),
+          new RefusalError(
+            buildImpOverBudgetRefusal('ordinary', {
+              budgetMib: 128,
+              usedMib: 0,
+              requestedMib: 256,
+            }),
+          ),
         );
   });
 
@@ -2315,11 +2320,13 @@ test('it preserves a RAM refusal and removes the imp and lease when the template
       if (limit.refused) {
         failure.arm();
 
-        throw buildImpOverBudgetError('ordinary', {
-          budgetMib: 128,
-          usedMib: 0,
-          requestedMib: 256,
-        });
+        throw new RefusalError(
+          buildImpOverBudgetRefusal('ordinary', {
+            budgetMib: 128,
+            usedMib: 0,
+            requestedMib: 256,
+          }),
+        );
       }
     },
   });

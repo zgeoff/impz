@@ -45,7 +45,3 @@ export function buildForbiddenError(
     ? new ImpdError('FORBIDDEN', { message })
     : new ImpdError('FORBIDDEN', { message, data: { reason, closest: closest ?? null } });
 }
-
-export function buildStoppingError() {
-  return new ImpdError('SERVICE_UNAVAILABLE', { message: 'impd is stopping' });
-}

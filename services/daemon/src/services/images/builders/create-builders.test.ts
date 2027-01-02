@@ -1485,12 +1485,13 @@ test('it gives the caller the whole refusal of a builder that finds no memory, a
     },
   });
 
-  const building = builders.withBuilder(
+  const answer = await builders.withBuilder(
     { signal: new AbortController().signal, imageName: 'box' },
     () => Promise.resolve('built'),
   );
 
-  await expect(building).rejects.toMatchObject({
+  expect(answer).toMatchObject({
+    kind: 'refused',
     code: 'RAM_BUDGET_EXCEEDED',
     data: { budgetMib: 256, usedMib: 0, requestedMib: 512 },
   });
@@ -1539,12 +1540,13 @@ test('it says why a builder whose create could not end is parked', async () => {
     "CREATE TRIGGER refuse_end BEFORE UPDATE OF state ON operation_steps WHEN NEW.name = 'finish' AND NEW.state = 'succeeded' BEGIN SELECT RAISE(ABORT, 'no end'); END",
   );
 
-  const building = builders.withBuilder(
+  const answer = await builders.withBuilder(
     { signal: new AbortController().signal, imageName: 'box' },
     () => Promise.resolve('built'),
   );
 
-  await expect(building).rejects.toMatchObject({
+  expect(answer).toMatchObject({
+    kind: 'refused',
     code: 'SERVICE_UNAVAILABLE',
     message: expect.stringMatching(/^the create is parked: finish: .*no end/v),
   });

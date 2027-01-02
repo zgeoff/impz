@@ -4,8 +4,9 @@ import type { DiskRoom } from '../../platform/process/disk-room';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
-import { DiskFullError } from '../../vm/storage/disk-full-error';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { buildDiskFullRefusal } from '../errors/build-disk-full-refusal';
+import { RefusalError } from '../errors/refusal-error';
 
 const GIB = 1024 ** 3;
 const RESERVE_MIN_BYTES = 5 * GIB;
@@ -95,7 +96,7 @@ export function createDiskBudget(deps: DiskBudgetDeps): DiskBudget {
     const free = status.availableBytes - status.pendingBytes + writtenBytes;
 
     if (free - bytes < status.reserveBytes) {
-      throw new DiskFullError(Math.max(0, free), status.reserveBytes, bytes);
+      throw new RefusalError(buildDiskFullRefusal(Math.max(0, free), status.reserveBytes, bytes));
     }
   };
 

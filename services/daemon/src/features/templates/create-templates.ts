@@ -32,15 +32,17 @@ export function createTemplates<Published>(deps: TemplateDeps<Published>) {
       }),
     );
 
-    if (captured.status === 'fulfilled') {
-      return captured.value;
-    }
+    const isMade = captured.status === 'fulfilled' && !isRefused(captured.value);
 
-    if (copy.hasBegun) {
+    if (copy.hasBegun && !isMade) {
       await deps.dropFiles(files);
     }
 
-    throw captured.reason;
+    if (captured.status === 'rejected') {
+      throw captured.reason;
+    }
+
+    return captured.value;
   };
 
   const buildSteps = (name: string, call: Caller): TemplateSteps<SourceImp, Published> => {

@@ -7,7 +7,7 @@ import type { OpenImpGuest } from '../core/uses/create-guest-opener';
 import type { OpenGuest, UseRequest } from '../core/uses/types';
 import type { Ask } from '../core/write-imp/ask';
 import type { Imp } from '../core/write-imp/imp';
-import { toCallerError } from './to-caller-error';
+import { showCallerRefusal } from './show-caller-refusal';
 
 interface OpenerDeps {
   readonly openGuest: OpenImpGuest;
@@ -23,10 +23,8 @@ type OpenGuestFor = (
   how: UseRequest,
 ) => Promise<OpenGuest | Refused>;
 
-// The caller comes first, because a refusal names only the other imps that this caller may see.
-// impd's own work has none.
 export function makeGuestOpener(deps: OpenerDeps): OpenGuestFor {
-  return async (caller, ask, how) => {
+  const open = async (ask: Ask, how: UseRequest): Promise<OpenGuest | Refused> => {
     const opened = await toSettledResult(
       deps.openGuest(
         { id: ask.id, by: ask.by, reference: ask.id },
@@ -35,9 +33,7 @@ export function makeGuestOpener(deps: OpenerDeps): OpenGuestFor {
     );
 
     if (opened.status === 'rejected') {
-      const viewer = caller === null ? null : { principal: caller.principal, nowMs: deps.now() };
-
-      return deps.toRefusal(toCallerError(opened.reason, viewer));
+      return deps.toRefusal(opened.reason);
     }
 
     const guest = opened.value;
@@ -61,6 +57,12 @@ export function makeGuestOpener(deps: OpenerDeps): OpenGuestFor {
       wokeMs: guest.wokeMs,
       end: guest.end,
     };
+  };
+
+  return async (caller, ask, how) => {
+    const opened = await open(ask, how);
+
+    return showCallerRefusal(opened, caller, deps.now());
   };
 }
 

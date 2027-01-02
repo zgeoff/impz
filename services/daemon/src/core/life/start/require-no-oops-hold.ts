@@ -1,7 +1,8 @@
 import { formatImpRef } from '@impz/api';
+import { RefusalError } from '../../errors/refusal-error';
 import type { HeldRecord } from '../../turns/types';
 import { checkReboot } from '../boot/check-reboot';
-import { buildRebootNeededError } from './build-reboot-needed-error';
+import { buildRebootNeededRefusal } from './build-reboot-needed-refusal';
 import type { StartDependencies } from './types';
 
 export async function requireNoOopsHold(
@@ -15,6 +16,6 @@ export async function requireNoOopsHold(
   const checked = await checkReboot(context.db, imp, context.kernelOops);
 
   if (checked.hasOopsHold) {
-    throw buildRebootNeededError(formatImpRef(imp));
+    throw new RefusalError(buildRebootNeededRefusal(formatImpRef(imp)));
   }
 }

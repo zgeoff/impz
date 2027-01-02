@@ -404,9 +404,9 @@ test('it answers DISK_FULL when the imps in the way have no disk to sleep to', a
   await createReadyImp(ctx.client, { name: 'hazel' });
   await createReadyImp(ctx.client, { name: 'birch' });
 
-  // The disk keeps 5 GiB in reserve, so 0.1 GiB is left for a snapshot.
-  ctx.diskUsage.usedBytes = 94.9 * 1024 ** 3;
-  ctx.diskUsage.availableBytes = 5.1 * 1024 ** 3;
+  // The disk keeps 5 GiB in reserve, so 100 MiB are left for a snapshot.
+  ctx.diskUsage.usedBytes = 95 * 1024 ** 3 - 100 * 1024 ** 2;
+  ctx.diskUsage.availableBytes = 5 * 1024 ** 3 + 100 * 1024 ** 2;
 
   await expect(ctx.client.imps.start({ name: 'oak' })).rejects.toMatchObject({ code: 'DISK_FULL' });
 

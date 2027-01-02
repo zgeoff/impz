@@ -286,7 +286,6 @@
             "services/daemon/src/vm/backends/firecracker/{cpu-cgroups,create-group-index}.ts"
           ],
           "daemon-database": ["services/daemon/src/platform/db/**"],
-          "daemon-stop-refusal": ["services/daemon/src/core/life/stop/stop-refusal-error.ts"],
           "daemon-platform": ["services/daemon/src/platform/**"],
           "daemon-vm": ["services/daemon/src/vm/**"],
           "daemon-api": ["services/daemon/src/api/**"],
@@ -334,7 +333,7 @@
           // what the saved files take: the files contract, the storage contract and its names
           "daemon-files-dependencies": [
             "services/daemon/src/core/files/types.ts",
-            "services/daemon/src/vm/storage/{build-staged-artifact-id,constants,disk-full-error,is-delta-part,parse-storage-key,print-sweep,storage-backend,to-stage-key,trim-vm-log,types}.ts"
+            "services/daemon/src/vm/storage/{build-staged-artifact-id,constants,is-delta-part,is-disk-full-error,parse-storage-key,print-sweep,storage-backend,to-stage-key,trim-vm-log,types}.ts"
           ],
           // the steps of a start that read the memory which an older impd left, and the drives it uses
           "daemon-core-startup-steps": [
@@ -412,7 +411,7 @@
             "services/daemon/src/core/turns/{build-recovery-turn,create-imp-turns}.ts"
           ],
           "daemon-turn-reads": [
-            "services/daemon/src/core/errors/{build-not-found-refusal,build-stopping-refusal}.ts",
+            "services/daemon/src/core/errors/{build-not-found-refusal,build-stopping-refusal,with-refusal-answer}.ts",
             "services/daemon/src/core/rows/{list-imps,types}.ts",
             "services/daemon/src/platform/db/{open-database,types}.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
@@ -443,7 +442,7 @@
           "daemon-core-restore": ["services/daemon/src/core/life/restore/**"],
           "daemon-core-grow": ["services/daemon/src/core/life/grow/**"],
           "daemon-grow-dependencies": [
-            "services/daemon/src/core/errors/build-disk-too-small-refusal.ts",
+            "services/daemon/src/core/errors/{build-disk-too-small-refusal,refusal-error}.ts",
             "services/daemon/src/vm/agent-client/is-agent-error.ts"
           ],
           "daemon-core-restart": ["services/daemon/src/core/life/restart/**"],
@@ -453,7 +452,7 @@
             "services/daemon/src/core/life/start/boot-params.ts",
             "services/daemon/src/platform/process/{disk-room,impd-user}.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
-            "services/daemon/src/vm/storage/{build-imp-paths,disk-full-error}.ts"
+            "services/daemon/src/vm/storage/build-imp-paths.ts"
           ],
           // the memory that an imp sleeps on, or that its running guest woke from
           "daemon-core-saved-memory": ["services/daemon/src/core/life/saved-memory/**"],
@@ -505,14 +504,14 @@
             "services/daemon/src/vm/runtime/{find-survivor,index}.ts",
             "services/daemon/src/core/files/build-sleep-tag.ts",
             "services/daemon/src/vm/sleep/{require-feature,vm-identity,wait-for-guest-age}.ts",
-            "services/daemon/src/vm/storage/{build-imp-paths,build-sleep-stage-key,disk-full-error,storage-backend}.ts",
+            "services/daemon/src/vm/storage/{build-imp-paths,build-sleep-stage-key,is-disk-full-error,storage-backend}.ts",
             "services/daemon/src/core/files/artifacts/types.ts"
           ],
           "daemon-core-start": ["services/daemon/src/core/life/start/**"],
           "daemon-start-dependencies": [
-            "services/daemon/src/core/host-memory/build-uffd-device-error.ts",
+            "services/daemon/src/core/create/check-guest-arch.ts",
             "services/daemon/src/core/host-memory/memory-admission.ts",
-            "services/daemon/src/core/host-memory/{ram-budget-error,types}.ts",
+            "services/daemon/src/core/host-memory/{build-uffd-device-refusal,find-refused-budget,types}.ts",
             "services/daemon/src/vm/{vm-config,host/host-resources}.ts",
             "services/daemon/src/vm/runtime/{find-survivor,index}.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
@@ -693,6 +692,7 @@
             "services/daemon/src/api/types.ts",
             "services/daemon/src/core/definition/{define-copy-part,host-part,types}.ts",
             "services/daemon/src/core/errors/build-address-taken-refusal.ts",
+            "services/daemon/src/core/host-memory/build-budget-refusal.ts",
             "services/daemon/src/core/{files,fits}/types.ts",
             "services/daemon/src/core/life/stop/types.ts",
             "services/daemon/src/core/tables/{refused,tables,types}.ts",
@@ -1841,7 +1841,6 @@
               "daemon-api",
               "daemon-part-contracts",
               "daemon-platform",
-              "daemon-stop-refusal",
               "daemon-wake-proxy-peers"
             ],
             "reason": "The server of the API checks a caller through Access and serves the parts it is given. Pass any other call through create-parts.ts."

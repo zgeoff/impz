@@ -1,4 +1,5 @@
-import { requireGuestArch } from '../../../platform/arch/require-guest-arch';
+import { checkGuestArch } from '../../create/check-guest-arch';
+import { RefusalError } from '../../errors/refusal-error';
 import type { HeldRecord } from '../../turns/types';
 import type { StartDependencies } from './types';
 
@@ -18,11 +19,16 @@ export async function requireImpImageArch(
 
   const image = await context.readImage(imp.imageArtifactId);
 
-  if (image !== undefined) {
-    requireGuestArch(
-      `the image of imp ${imp.name}, ${imp.imageName ?? image.ref}`,
-      image.arch,
-      context.config.guestArch,
-    );
+  const refused =
+    image === undefined
+      ? null
+      : checkGuestArch(
+          `the image of imp ${imp.name}, ${imp.imageName ?? image.ref}`,
+          image.arch,
+          context.config.guestArch,
+        );
+
+  if (refused !== null) {
+    throw new RefusalError(refused);
   }
 }

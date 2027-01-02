@@ -1341,6 +1341,34 @@ test('it leaves no template image when the clone fails', async () => {
   expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
 });
 
+test('it refuses a template whose clone fills the disk, thaws the imp and leaves no files', async () => {
+  const ctx = await setupTest();
+
+  const baseImage = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(ctx.dataDir, baseImage.digest).rootfs, 'rootfs');
+
+  await createImage(ctx.db, baseImage);
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  ctx.clones.after = () =>
+    Promise.reject(Object.assign(new Error('the disk is full'), { code: 'ENOSPC' }));
+
+  const creating = ctx.createTemplate('dev', 'tools');
+
+  await expect(creating).rejects.toMatchObject({
+    code: 'DISK_FULL',
+    message: expect.stringMatching(/^Not enough disk room to save /v),
+  });
+
+  const tools = await readImageByName(ctx.db, 'tools');
+
+  expect(tools).toBeUndefined();
+  expect(ctx.events.at(-1)).toBe('thaw');
+  expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
+});
+
 test('it removes the cloned disk and fails when the image row fails to write', async () => {
   const ctx = await setupTest();
 

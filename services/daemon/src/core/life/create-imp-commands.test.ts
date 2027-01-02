@@ -15,7 +15,8 @@ import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
 import { seedGrant } from '../../test-utils/services/seed-grant';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
-import { buildImpOverBudgetError } from '../host-memory/ram-budget-error';
+import { RefusalError } from '../errors/refusal-error';
+import { buildImpOverBudgetRefusal } from '../host-memory/build-ram-budget-refusal';
 import { readImpByName } from '../rows/list-imps';
 import { buildRefused } from '../tables/refused';
 import type { CallAsk, Check } from '../write-imp/ask';
@@ -266,11 +267,13 @@ test('it removes the tap and the lease of an imp when a refusal comes after its 
     host: {
       memoryLimit: {
         setGuestMib: () => {
-          throw buildImpOverBudgetError('ordinary', {
-            budgetMib: 128,
-            usedMib: 0,
-            requestedMib: 256,
-          });
+          throw new RefusalError(
+            buildImpOverBudgetRefusal('ordinary', {
+              budgetMib: 128,
+              usedMib: 0,
+              requestedMib: 256,
+            }),
+          );
         },
       },
     },

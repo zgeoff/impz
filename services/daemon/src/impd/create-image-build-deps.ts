@@ -36,7 +36,7 @@ export function createImageBuildDeps(
   const checkManager = (by: Principal, queries: ImpQueries) => checkHostManager(queries, by, now());
 
   return {
-    images: createImageHelpers({ ...host, checkHostManager: checkManager, now }),
+    images: createImageHelpers({ ...host, checkHostManager: checkManager }),
     rules: buildImageRules(),
     withRoom: (bytes, work) => tryBuildWork(() => host.diskBudget.withRoom(bytes, work)),
     settings: {

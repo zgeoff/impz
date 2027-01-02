@@ -1,6 +1,7 @@
 import invariant from 'tiny-invariant';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { buildInvalidStateError } from '../state/build-invalid-state-error';
+import { RefusalError } from '../errors/refusal-error';
+import { buildInvalidStateRefusal } from '../state/build-invalid-state-refusal';
 import { isHeldRecord } from '../turns/is-held-record';
 import type { HeldRecord } from '../turns/types';
 import type { CaptureDiskRequest, createCaptureOperation } from './create-capture-operation';
@@ -61,10 +62,8 @@ function createCaptureSource(deps: Readonly<Omit<SyncedDiskCaptureDeps, 'capture
     }
 
     if (source.state !== 'running') {
-      throw buildInvalidStateError(
-        source.state,
-        ['running', 'stopped', 'error'],
-        'capture the disk',
+      throw new RefusalError(
+        buildInvalidStateRefusal(source.state, ['running', 'stopped', 'error'], 'capture the disk'),
       );
     }
 

@@ -1,5 +1,6 @@
 import { parseStoredStorageGc } from '@impz/api';
 import type { Handlers } from '../../api/types';
+import { isRefused } from '../../core/tables/refused';
 import { createHostInfoReader } from './create-host-info-reader';
 import { createHostWarnings } from './create-host-warnings';
 import type { HostUpkeepDeps } from './types';
@@ -54,6 +55,10 @@ export function createHostUpkeep(deps: HostUpkeepDeps) {
         const copy = await deps.work.writeDatabaseCopy(
           input.name ?? buildCopyName(deps.clock.now()),
         );
+
+        if (isRefused(copy)) {
+          return copy;
+        }
 
         // A restore script prints these fields in this order.
         return {

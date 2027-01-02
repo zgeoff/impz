@@ -8,14 +8,16 @@ import { match } from 'ts-pattern';
 import type { ImpTransaction } from '../../platform/db/open-database';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { buildStoppingError } from '../errors/build-not-found-error';
 import { buildRetryConflictRefusal } from '../errors/build-retry-conflict-refusal';
+import { buildStoppingRefusal } from '../errors/build-stopping-refusal';
+import { RefusalError } from '../errors/refusal-error';
+import { withRefusalAnswer } from '../errors/with-refusal-answer';
 import { formatOperationPrincipal } from '../events/format-operation-principal';
 import { formatRetryKey } from '../events/format-retry-key';
 import { readImpById } from '../rows/list-imps';
 import type { ImpRecord } from '../rows/list-imps';
 import type { ClaimToken } from '../rows/types';
-import { isRefused } from '../tables/refused';
+import { buildRefused, isRefused } from '../tables/refused';
 import type { Refused } from '../tables/refused';
 import type { ImpTurns } from '../turns/create-imp-turns';
 import type { HeldRecord } from '../turns/types';
@@ -226,63 +228,67 @@ export function createImpCreation<TInput>(
     return isRefused(queued) ? queued : { operationId: queued.operationId, isRetry: false };
   };
 
-  return {
-    startCreate: (request) => {
-      const callerKey = request.retryKey;
-      const principal = request.principal;
+  const startCreate = (
+    request: Readonly<CreateRequest<TInput>>,
+  ): Promise<StartedCreate | Refused> => {
+    const callerKey = request.retryKey;
+    const principal = request.principal;
 
-      if (callerKey === null) {
-        return startNewCreate(request, null);
-      }
+    if (callerKey === null) {
+      return startNewCreate(request, null);
+    }
 
-      invariant(principal !== null, 'a retry key belongs to a caller');
+    invariant(principal !== null, 'a retry key belongs to a caller');
 
-      const retryKey = formatRetryKey(principal, callerKey);
+    const retryKey = formatRetryKey(principal, callerKey);
 
-      return retries.runExclusive(retryKey, async () => {
-        const outcome = await readRetryOutcome(deps.db, {
-          retryKey,
-          kind: deps.definition.kind,
-          params: request.params,
-          principal: formatOperationPrincipal(principal),
-          now: deps.now(),
-        });
-
-        return match(outcome)
-          .with({ kind: 'existing' }, (existing) => ({
-            operationId: existing.operationId,
-            isRetry: true,
-          }))
-          .with({ kind: 'conflict' }, () => buildRetryConflictRefusal(callerKey))
-          .with(null, { kind: 'expired' }, () => startNewCreate(request, retryKey))
-          .exhaustive();
+    return retries.runExclusive(retryKey, async () => {
+      const outcome = await readRetryOutcome(deps.db, {
+        retryKey,
+        kind: deps.definition.kind,
+        params: request.params,
+        principal: formatOperationPrincipal(principal),
+        now: deps.now(),
       });
-    },
-    runCreate: async (request) => {
-      const queued = await queueCreate(request, null);
 
-      if (isRefused(queued)) {
-        return queued;
-      }
+      return match(outcome)
+        .with({ kind: 'existing' }, (existing) => ({
+          operationId: existing.operationId,
+          isRetry: true,
+        }))
+        .with({ kind: 'conflict' }, () => buildRetryConflictRefusal(callerKey))
+        .with(null, { kind: 'expired' }, () => startNewCreate(request, retryKey))
+        .exhaustive();
+    });
+  };
 
-      const failure = await waitForEnd(queued, request.signal);
-      const operation = await readOperation(deps.db, queued.operationId);
+  const runCreate = async (
+    request: Readonly<RunCreateRequest<TInput>>,
+  ): Promise<ImpRecord | Refused> => {
+    const queued = await queueCreate(request, null);
 
-      if (operation?.state !== 'succeeded') {
-        request.signal?.throwIfAborted();
-        const parked = deps.findRunner().readParked(queued.operationId);
+    if (isRefused(queued)) {
+      return queued;
+    }
 
-        throw failure instanceof Error ? failure : buildCreateError(operation, parked);
-      }
+    const failure = await waitForEnd(queued, request.signal);
+    const operation = await readOperation(deps.db, queued.operationId);
 
-      const imp = await readImpById(deps.db, queued.impID);
+    if (operation?.state !== 'succeeded') {
+      request.signal?.throwIfAborted();
+      const parked = deps.findRunner().readParked(queued.operationId);
 
-      if (imp === undefined) {
-        throw new ImpdError('NOT_FOUND', { message: 'the new imp was removed as it started' });
-      }
+      throw failure instanceof Error ? failure : buildCreateError(operation, parked);
+    }
 
-      return imp;
-    },
+    const imp = await readImpById(deps.db, queued.impID);
+
+    return imp ?? buildRefused('NOT_FOUND', 'the new imp was removed as it started');
+  };
+
+  return {
+    startCreate: (request) => withRefusalAnswer(() => startCreate(request)),
+    runCreate: (request) => withRefusalAnswer(() => runCreate(request)),
     resumeCreate: async (imp, operationId) => {
       await runHeld(imp, operationId, { startedAtMs: performance.now(), isResumed: true });
     },
@@ -300,7 +306,7 @@ function buildCreateError(
   const visible = operation === null ? null : toVisibleCreate(operation);
 
   if (visible?.state === 'cancelled') {
-    return new ImpdError('CANCELLED', { message: 'the create was cancelled' });
+    return new RefusalError(buildRefused('CANCELLED', 'the create was cancelled'));
   }
 
   const error = visible?.error ?? null;
@@ -309,7 +315,10 @@ function buildCreateError(
     return new ImpdError(error.code, { message: error.message });
   }
 
-  return parked === null
-    ? buildStoppingError()
-    : new ImpdError('SERVICE_UNAVAILABLE', { message: `the create is parked: ${parked.why}` });
+  const refused =
+    parked === null
+      ? buildStoppingRefusal()
+      : buildRefused('SERVICE_UNAVAILABLE', `the create is parked: ${parked.why}`);
+
+  return new RefusalError(refused);
 }

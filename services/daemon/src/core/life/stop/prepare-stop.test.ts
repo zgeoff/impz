@@ -129,7 +129,7 @@ test('it refuses to stop by force without the required callback', async () => {
 test('it preserves the original stop refusal for the caller’s view', async () => {
   const refusal = { kind: 'refused', code: 'DEFERRED', message: 'Still busy' } as const;
 
-  const outcome = prepareStop(
+  const outcome = await prepareStop(
     { id: 'fig', name: 'grove' },
     [
       {
@@ -141,7 +141,7 @@ test('it preserves the original stop refusal for the caller’s view', async () 
     { to: 'stopped', how: 'asked' },
   );
 
-  await expect(outcome).rejects.toMatchObject({ code: 'DEFERRED', refusal });
+  expect(outcome).toBe(refusal);
 });
 
 test('it refuses a stop code the part did not declare', async () => {

@@ -1,6 +1,6 @@
 import type { GrowRequest } from './elastic/types';
+import { findRefusedBudget } from './find-refused-budget';
 import type { makeCheckHugePool } from './make-check-huge-pool';
-import { isHugePoolError } from './ram-budget-error';
 import type { PriorityRam } from './types';
 
 // Whether the pool still holds what a running guest was charged and has not touched. The charge
@@ -26,7 +26,7 @@ export async function probeHugePoolRoom(
 
     return true;
   } catch (error) {
-    if (!isHugePoolError(error)) {
+    if (findRefusedBudget(error) !== 'pool') {
       throw error;
     }
 

@@ -1,12 +1,17 @@
 import * as z from 'zod';
 import { ImpdError } from '../../platform/errors/impd-error';
+import { RefusalError } from '../errors/refusal-error';
 import { buildRefused } from '../tables/refused';
 import type { Refused } from '../tables/refused';
 
 const JsonSchema = z.json();
 
-// Older parts throw a refusal. Gives it as a value, and throws any other error again.
+// The refusal that an error with a code stands for. Throws any other error again.
 export function toRefused(error: unknown): Refused {
+  if (error instanceof RefusalError) {
+    return error.refusal;
+  }
+
   if (!(error instanceof ImpdError)) {
     throw error;
   }

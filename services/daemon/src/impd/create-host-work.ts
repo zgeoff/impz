@@ -3,7 +3,7 @@ import type { JsonValue, OperationDefinition, OperationRunner } from '@impz/dura
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { HostCall } from '../api/types';
-import { buildStoppingError } from '../core/errors/build-not-found-error';
+import { buildStoppingRefusal } from '../core/errors/build-stopping-refusal';
 import { buildStoredEndRefusal } from '../core/errors/build-stored-end-refusal';
 import type { Beginner } from '../core/events/create-beginner';
 import { formatOperationPrincipal } from '../core/events/format-operation-principal';
@@ -78,7 +78,7 @@ export function createHostWork(sources: HostWorkSources): HostWork {
 
     await sources.operations.run(id);
 
-    return requireEnd(sources.db, id);
+    return readEnd(sources.db, id);
   };
 
   return {
@@ -97,7 +97,7 @@ export function createHostWork(sources: HostWorkSources): HostWork {
   };
 }
 
-async function requireEnd(
+async function readEnd(
   db: ImpDatabase,
   id: string,
 ): Promise<{ readonly result: unknown } | Refused> {
@@ -118,8 +118,6 @@ async function requireEnd(
 
       return buildStoredEndRefusal(error.code, error.message);
     })
-    .with('queued', 'running', () => {
-      throw buildStoppingError();
-    })
+    .with('queued', 'running', () => buildStoppingRefusal())
     .exhaustive();
 }

@@ -15,6 +15,7 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../../../config';
 import { createClaims } from '../../../core/claims/create-claims';
+import { createDiskBudget } from '../../../core/files/disk-budget';
 import { listImps } from '../../../core/rows/list-imps';
 import { isRefused } from '../../../core/tables/refused';
 import { createImageBuilders } from '../../../impd/create-image-builders';
@@ -950,10 +951,13 @@ test('it fails the add of a builder the governor refuses, with no host engine ca
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
-  await expect(images.addImage('busybox:1.37', 'box')).rejects.toThrowWithMessage(
-    Error,
-    /is larger than the whole RAM budget \(16384 MiB\)/v,
-  );
+  const answer = await images.addImage('busybox:1.37', 'box');
+
+  expect(answer).toMatchObject({
+    kind: 'refused',
+    code: 'RAM_BUDGET_EXCEEDED',
+    message: expect.toInclude('is larger than the whole RAM budget (16384 MiB)'),
+  });
 
   const box = await readImageByName(ctx.db, 'box');
 
@@ -1071,7 +1075,10 @@ test('it boots a fixed builder on the huge page pool with no IMP_BUILD_MAX_MEMOR
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
-  await expect(images.addImage('busybox', 'box')).rejects.toMatchObject({
+  const answer = await images.addImage('busybox', 'box');
+
+  expect(answer).toMatchObject({
+    kind: 'refused',
     code: 'RAM_BUDGET_EXCEEDED',
     message: expect.toInclude('not enough 2 MiB pages'),
   });
@@ -1217,8 +1224,67 @@ test('it refuses with RAM_BUDGET_EXCEEDED the add of an image outside IMP_PRIORI
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
-  await expect(images.addImage('busybox', 'box')).rejects.toMatchObject({
-    code: 'RAM_BUDGET_EXCEEDED',
+  const answer = await images.addImage('busybox', 'box');
+
+  expect(answer).toMatchObject({ kind: 'refused', code: 'RAM_BUDGET_EXCEEDED' });
+});
+
+test('it refuses with DISK_FULL the add of an image that the disk has no room for', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({ IMP_DATA_DIR: ctx.dataDir });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const images = ctx.createImages({
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    diskBudget: createDiskBudget({
+      storage: buildStubStoragePressure({
+        usedBytes: 96 * 1024 ** 3,
+        availableBytes: 4 * 1024 ** 3,
+      }),
+      reserveBytes: 5 * 1024 ** 3,
+    }),
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
+  });
+
+  const builders = createImageBuilders({
+    openClaims: createClaims().openClaims,
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const answer = await images.addImage('busybox', 'box');
+
+  expect(answer).toStrictEqual({
+    kind: 'refused',
+    code: 'DISK_FULL',
+    message: expect.toStartWith('not enough free disk: 4.0 GiB free'),
+    data: {
+      availableBytes: 4 * 1024 ** 3,
+      reserveBytes: 5 * 1024 ** 3,
+      requestedBytes: expect.toBePositive(),
+    },
   });
 });
 

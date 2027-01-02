@@ -1,6 +1,7 @@
 import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
 import type { Config } from '../config';
+import { withRefusalAnswer } from '../core/errors/with-refusal-answer';
 import type { DiskBudget } from '../core/files/disk-budget';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { StreamedRunner } from '../platform/process/command-runner';
@@ -96,7 +97,7 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
     ...images,
     addImage: async (...args) => {
       try {
-        return await adds.addImage(...args);
+        return await withRefusalAnswer(() => adds.addImage(...args));
       } finally {
         await images.runImageEviction();
       }
