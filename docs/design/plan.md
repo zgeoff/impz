@@ -556,9 +556,9 @@ Keep these, though they look like leftovers of the old code:
   a check. That operation records the error's code and message.
 - `loadImpdAccess` runs before `createParts` because access waits for the stored tokens and the
   sign-in library to load, and `createParts` waits for nothing.
-- A refusal deep in the core's work is thrown as `RefusalError`, because the throw rolls back an
-  open transaction and lets each layer above clean up. The code that started the work, such as a
-  turn, a create or `system.fits`, turns the error into the answer.
+- A refusal deep in the core's work is thrown as `RefusalError`, because the throw lets each layer
+  above clean up, and rolls back the transaction when one is open. The code that started the work,
+  such as a turn, a create or `system.fits`, turns the error into the answer.
 
 | Piece                                                                    | Outcome                                                                                                                                                                                                                                                           | Files it owns                           | Waits for          | Size   | Finished when                                               |
 | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------ | ------ | ----------------------------------------------------------- |
