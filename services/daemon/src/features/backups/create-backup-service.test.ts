@@ -65,7 +65,6 @@ import { revokeGrant } from '../../test-utils/services/revoke-grant';
 import { seedGrant } from '../../test-utils/services/seed-grant';
 import { seedUncheckedGrant } from '../../test-utils/services/seed-unchecked-grant';
 import { buildStubStoragePressure } from '../../test-utils/vm/build-stub-storage-pressure';
-import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
 import { readArtifacts } from '../../test-utils/vm/read-artifacts';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { seedLegacyImageFiles } from '../../test-utils/vm/seed-legacy-image-files';
@@ -224,9 +223,6 @@ test('#runBackup captures the current disk without archiving the watchdog diagno
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
 
   await ctx.createTestImage('base');
-
-  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
-
   await ctx.imps.createImp({ name: 'dev' });
 
   const dev = await readImpByName(ctx.db, 'dev');
@@ -239,7 +235,6 @@ test('#runBackup captures the current disk without archiving the watchdog diagno
 
   await Bun.write(disk, 'disk at the watchdog restart');
 
-  // the guest hangs, and the watchdog keeps its memory with a clone of its disk
   watchdog.follow({ ...dev, vmID: dev.vmId }, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
@@ -262,27 +257,27 @@ test('#runBackup captures the current disk without archiving the watchdog diagno
   const snapshotDir = join(ctx.repoDir, run.snapshotID);
   const manifest = readFileSync(join(snapshotDir, BACKUP_TREE.manifest), 'utf8');
   const archivedDisk = BACKUP_TREE.buildDisk(dev.id);
-  const archived = [...new Bun.Glob('**').scanSync(snapshotDir)];
+  const archived = [...new Bun.Glob('**').scanSync({ cwd: snapshotDir, dot: true })];
 
   expect(archived).toIncludeSameMembers([
     BACKUP_TREE.manifest,
     archivedDisk,
-    'images/base/config.json',
     'images/base/rootfs.ext4',
   ]);
 
+  expect(manifest).not.toInclude(keptDisk.id);
+  expect(manifest).not.toInclude(keptMemory.id);
+
+  const keptDiskPath = await ctx.storage.openPart(keptDisk.storageKey, 'disk');
+
   expect({
-    disk: readFileSync(join(snapshotDir, archivedDisk), 'utf8'),
-    namesKeptDisk: manifest.includes(keptDisk.id),
-    namesKeptMemory: manifest.includes(keptMemory.id),
-    diskHolders: await readArtifactHolders(ctx.db, keptDisk.id),
-    memoryHolders: await readArtifactHolders(ctx.db, keptMemory.id),
+    archivedDisk: readFileSync(join(snapshotDir, archivedDisk), 'utf8'),
+    keptDisk: readFileSync(keptDiskPath, 'utf8'),
+    keptMemory: await ctx.storage.readPartState(keptMemory.storageKey, 'mem'),
   }).toStrictEqual({
-    disk: 'disk at the backup',
-    namesKeptDisk: false,
-    namesKeptMemory: false,
-    diskHolders: [`watchdog:${dev.id}`],
-    memoryHolders: [`watchdog:${dev.id}`],
+    archivedDisk: 'disk at the backup',
+    keptDisk: 'disk at the watchdog restart',
+    keptMemory: 'present',
   });
 });
 

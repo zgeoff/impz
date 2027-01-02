@@ -159,6 +159,9 @@ test('it keeps the activity clock through an impd restart and waits the whole id
 
   const before = await readImpByName(ctx.db, 'cedar');
 
+  // a second restart, so the look that finds the imp idle long enough is the first one too
+  await ctx.restartImpd();
+
   ctx.advance(1);
 
   await ctx.impd.idle.runCheck();
