@@ -1,21 +1,19 @@
-import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import type { createPausedCapture } from '../core/capture/create-paused-capture';
-import type { createSyncedDiskCapture } from '../core/capture/create-synced-disk-capture';
 import { ImpClaimError } from '../core/claims/imp-claim-error';
 import { toCreateParams } from '../core/create/to-create-params';
 import type { CheckCreate, RunCreateRequest } from '../core/create/types';
 import { exportTwin } from '../core/definition/export-twin';
 import type { Left } from '../core/definition/types';
-import { readImpById } from '../core/rows/list-imps';
-import type { ImpRecord } from '../core/rows/list-imps';
 import type { ServicePorts } from '../core/rows/service-ports-schema';
 import { withImpSavepoint } from '../core/rows/with-imp-transaction';
 import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { ImpID, Trx } from '../core/tables/types';
-import type { HeldRecord } from '../core/turns/types';
+import type { HeldImp } from '../core/turns/types';
+import type { Captures } from '../core/types';
 import type { CallAsk } from '../core/write-imp/ask';
+import { readStoredImp } from '../core/write-imp/read-stored-imp';
+import type { StoredImp } from '../core/write-imp/stored-imp';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import type { ImpDatabase, ImpQueries, ImpTransaction } from '../platform/db/open-database';
 import { isImpdError } from '../platform/errors/impd-error';
@@ -45,7 +43,7 @@ type FoundCheckpoint = Awaited<ReturnType<ForkDeps['readCheckpoint']>>;
 
 interface ForkCreateInput extends ForkInput, Pick<FilledFork, 'diskFiles' | 'memoryFiles'> {
   readonly checkCopySource: (trx: ImpTransaction) => Promise<void>;
-  readonly onInserted: (trx: ImpTransaction, fork: ImpRecord) => Promise<void>;
+  readonly onInserted: (trx: ImpTransaction, fork: StoredImp) => Promise<void>;
 }
 
 export interface ForkHost {
@@ -62,19 +60,19 @@ export interface ForkHost {
   };
   readonly files: ForkDeps['files'];
   readonly hold: ForkDeps['hold'];
-  readonly withImp: <T>(ask: CallAsk, work: (held: HeldRecord) => Promise<T>) => Promise<T>;
+  readonly withImp: <T>(ask: CallAsk, work: (held: HeldImp) => Promise<T>) => Promise<T>;
 
   // Refuses while an address of a service changes, and keeps each as it is while the hold is open
   readonly holdServicePorts: ((id: string, hold: DisposableStack) => Promise<ServicePorts>) | null;
-  readonly captureDisk: ReturnType<typeof createSyncedDiskCapture>;
-  readonly capturePaused: ReturnType<typeof createPausedCapture>;
+  readonly captureDisk: Captures['captureDisk'];
+  readonly capturePaused: Captures['capturePaused'];
   readonly readCheckpoint: (
     queries: ImpQueries,
     impID: string,
     ref: string,
   ) => Promise<FoundCheckpoint>;
   readonly requireCreatable: (input: ForkInput) => Promise<void>;
-  readonly runCreate: (request: RunCreateRequest<ForkCreateInput>) => Promise<ImpRecord>;
+  readonly runCreate: (request: RunCreateRequest<ForkCreateInput>) => Promise<StoredImp>;
   readonly grants: Pick<ReturnType<typeof createGrantCopies>, 'copyForkGrants'>;
   readonly storage: Pick<StorageBackend, 'readPartState'>;
 }
@@ -143,7 +141,7 @@ export function buildForkDeps(
 
       invariant(answer.left, 'the transaction that makes a fork copies its grants');
 
-      return { id: toTagged<ImpID>(fork.id), left: answer.left };
+      return { id: fork.id, left: answer.left };
     } catch (error) {
       if (answer.refused !== undefined) {
         return answer.refused;
@@ -175,7 +173,7 @@ export function buildForkDeps(
                 : await host.holdServicePorts(held.id, portsHold);
 
             const policy = await host.policies.readCopied('twin', held.id);
-            const left = await host.exposures.readLeft('twin', toTagged<ImpID>(held.id));
+            const left = await host.exposures.readLeft('twin', held.id);
 
             return readCopy(host.db, { ...held, servicePorts }, policy, left);
           },
@@ -213,7 +211,7 @@ export function buildForkDeps(
 
         const queries = core.readLegacyQueries(trx);
 
-        const imp = await readImpById(queries, call.impID);
+        const imp = await readStoredImp(queries, call.impID);
 
         invariant(imp, `Imp ${call.impID} went inside the transaction that checked it.`);
 
@@ -251,13 +249,13 @@ function joinCheck(
 
 async function readCopy(
   queries: ImpQueries,
-  imp: ImpRecord,
+  imp: StoredImp,
   policy: Awaited<ReturnType<PolicyStore['readCopied']>>,
   left: readonly Left[],
 ) {
   invariant(policy, 'a fork takes the policy of its source along');
 
-  const artifactID = imp.imageArtifactId;
+  const artifactID = imp.imageFilesID;
   const image = artifactID === null ? undefined : await readImageArtifact(queries, artifactID);
 
   return {

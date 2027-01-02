@@ -25,13 +25,13 @@ import type { WorkState } from '../core/events/types';
 import { withRefusal } from '../core/fits/with-refusal';
 import { REMOVE_KIND, REMOVE_RECOVERY } from '../core/life/remove/read-open-removals';
 import { pickRestoreReason } from '../core/life/restore/pick-restore-reason';
-import { readImpById } from '../core/rows/list-imps';
 import { withImpSavepoint } from '../core/rows/with-imp-transaction';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { Trx } from '../core/tables/types';
 import type { HostCheck } from '../core/write-imp/ask';
+import { readStoredImp } from '../core/write-imp/read-stored-imp';
 import { toImpAttributes } from '../core/write-imp/to-imp-attributes';
 import type { ImpDatabase, ImpQueries, ImpTransaction } from '../platform/db/open-database';
 import { ImpdError } from '../platform/errors/impd-error';
@@ -406,10 +406,10 @@ async function readTarget(
   queries: ImpQueries,
   operation: Operation,
 ): Promise<ImpAttributes | null> {
-  const record =
-    operation.targetId === null ? undefined : await readImpById(queries, operation.targetId);
+  const imp =
+    operation.targetId === null ? undefined : await readStoredImp(queries, operation.targetId);
 
-  return record === undefined ? null : toImpAttributes(record);
+  return imp === undefined ? null : toImpAttributes(imp);
 }
 
 interface CancelFacts {

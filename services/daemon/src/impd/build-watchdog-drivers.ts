@@ -7,9 +7,9 @@ import { buildArtifactID } from '../core/files/artifacts/build-artifact-id';
 import type { Files } from '../core/files/types';
 import { withRefusal } from '../core/fits/with-refusal';
 import type { FilesID, Log } from '../core/tables/types';
-import type { HeldRecord } from '../core/turns/types';
+import type { HeldImp } from '../core/turns/types';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import type { HeldImp } from './create-parts';
+import type { HeldImp as WatchedImp } from './create-parts';
 
 interface WatchdogPorts {
   readonly now: () => number;
@@ -19,14 +19,14 @@ interface WatchdogPorts {
     readonly readRebootReason: () => string | null;
     readonly tryWithImp: <T>(
       id: string,
-      work: (imp: HeldRecord | undefined) => Promise<T>,
+      work: (imp: HeldImp | undefined) => Promise<T>,
     ) => Promise<TryResult<T>>;
-    readonly startRestart: (imp: HeldRecord) => Promise<void>;
+    readonly startRestart: (imp: HeldImp) => Promise<void>;
   };
   readonly files: Pick<Files, 'listFiles'>;
 
   // returns the ID of the saved memory
-  readonly captureDiagnosis: (imp: HeldRecord, request: HeldCaptureRequest) => Promise<string>;
+  readonly captureDiagnosis: (imp: HeldImp, request: HeldCaptureRequest) => Promise<string>;
 }
 
 export function buildWatchdogDrivers(ports: WatchdogPorts) {
@@ -54,7 +54,7 @@ export function buildWatchdogDrivers(ports: WatchdogPorts) {
     probeKernelFault: (): boolean => runtime.readRebootReason() !== null,
     tryWithRunning: async (
       id: string,
-      work: (held: HeldImp) => Promise<boolean>,
+      work: (held: WatchedImp) => Promise<boolean>,
     ): Promise<boolean> => {
       const result = await runtime.tryWithImp(id, (imp) => {
         if (imp?.state !== 'running') {
@@ -64,7 +64,7 @@ export function buildWatchdogDrivers(ports: WatchdogPorts) {
         return work({
           id: imp.id,
           name: imp.name,
-          vmID: imp.vmId,
+          vmID: imp.vmID,
           capture: (hold) =>
             withRefusal(async () => {
               const filesID = buildArtifactID('watchdog', ports.now());

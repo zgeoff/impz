@@ -1,7 +1,7 @@
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { toImpDefinition } from '../core/definition/to-imp-definition';
-import type { ImpRecord } from '../core/rows/list-imps';
+import type { StoredImp } from '../core/write-imp/stored-imp';
 import type { ImpQueries } from '../platform/db/open-database';
 import type { BackupImp } from './create-parts';
 import { readImageArtifact } from './images/create-image';
@@ -11,7 +11,7 @@ const DiskBytesSchema = z.int().positive();
 // What the host says about one imp that a backup keeps
 export async function readBackupImp(
   db: ImpQueries,
-  imp: ImpRecord,
+  imp: StoredImp,
   copied: Pick<BackupImp, 'checkpoints' | 'left'> & {
     readonly [Part in keyof BackupImp['parts']]: BackupImp['parts'][Part] | null;
   },
@@ -33,13 +33,12 @@ export async function readBackupImp(
     parts: { grants, 'network-policy': policy },
     left: copied.left,
     checkpoints: copied.checkpoints,
-    image:
-      imp.imageArtifactId === null ? undefined : await readImageArtifact(db, imp.imageArtifactId),
+    image: imp.imageFilesID === null ? undefined : await readImageArtifact(db, imp.imageFilesID),
   };
 }
 
 // Leaves out a service whose address is still changing, because another host can't finish it.
-async function readSettledPorts(db: ImpQueries, imp: ImpRecord): Promise<Record<string, number>> {
+async function readSettledPorts(db: ImpQueries, imp: StoredImp): Promise<Record<string, number>> {
   const rows = await db
     .selectFrom('unsettled_addresses')
     .select('service')

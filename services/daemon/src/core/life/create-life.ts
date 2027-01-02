@@ -28,6 +28,7 @@ import type { CallAsk } from '../write-imp/ask';
 import type { Claim, ClaimToken } from '../write-imp/claim';
 import { createImpReads } from '../write-imp/create-imp-reads';
 import type { ImpReads } from '../write-imp/create-imp-reads';
+import type { StoredImp } from '../write-imp/stored-imp';
 import { updateImp } from '../write-imp/update-imp';
 import type { ImpUpdate, UpdatedImp } from '../write-imp/update-imp';
 import { readBootStatus } from './boot/read-boot-status';
@@ -77,7 +78,7 @@ export interface LifeDeps extends Omit<ImpVmOpsDeps, 'readPartMetadata'>, LifeOp
 
   // whether a stop of impd left work on this imp open
   readonly isCut: (id: string) => boolean;
-  readonly countSessions: (imp: ImpRecord) => Promise<number | undefined>;
+  readonly countSessions: (imp: StoredImp) => Promise<number | undefined>;
   readonly encodeClaim: (claim: Claim) => ImpClaimColumns;
   readonly readClaimToken: (imp: ImpRecord) => ClaimToken | undefined;
   readonly writeImageUse: NewImpDeps['writeImageUse'];
@@ -140,7 +141,7 @@ interface ImpGuests {
   readonly dialImp: (imp: Pick<ImpRecord, 'name' | 'vmId'>) => AgentDial;
   readonly probeAgent: VmDriver['probeAgent'];
   readonly tracker: UseTracker;
-  readonly countSessions: (imp: ImpRecord) => Promise<number | undefined>;
+  readonly countSessions: (imp: StoredImp) => Promise<number | undefined>;
   readonly readSleptServices: (imp: Pick<ImpRecord, 'id'>) => Promise<ServicesList | undefined>;
   readonly readBootStatus: (imp: Pick<ImpRecord, 'id' | 'state'>) => Promise<BootStatus>;
   readonly lookAtVMs: () => Promise<void>;
@@ -170,7 +171,7 @@ interface ImpHostParts {
   readonly wakeDependencies: LifeOperations['calls'];
 }
 
-export interface Imps
+export interface Life
   extends
     ImpReads,
     ImpCommands,
@@ -198,7 +199,7 @@ export interface Imps
 }
 
 // The whole life of every imp: its create, its starts, sleeps and wakes, its changes and its end
-export function createLife(context: Readonly<LifeDeps>): Imps {
+export function createLife(context: Readonly<LifeDeps>): Life {
   const db = context.db;
   const readParts = context.readStopParts;
   const turns = createImpTurns(context, (imp) => checkLiveness(context, imp));

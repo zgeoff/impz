@@ -4,11 +4,11 @@ import type { ApiPart } from '../api/types';
 import type { Holder } from '../core/files/types';
 import type { StartHooks } from '../core/life/hooks/types';
 import type { StopHooks, StopPart } from '../core/life/stop/types';
-import type { ImpRecord } from '../core/rows/list-imps';
 import type { FilesID } from '../core/tables/types';
-import type { HeldRecord } from '../core/turns/types';
+import type { HeldImp } from '../core/turns/types';
 import type { OpenImpGuest } from '../core/uses/create-guest-opener';
 import type { CallAsk } from '../core/write-imp/ask';
+import type { StoredImp } from '../core/write-imp/stored-imp';
 import type { TailscaleStatus } from '../services/access/auth/tailscale-status';
 import type { Builders } from '../services/images/types';
 import type { ExecBackend } from '../services/programs/types';
@@ -34,7 +34,7 @@ interface ProgramRuntime extends GuestRuntime {
   // runs the work on the imp's turn
   readonly withImp: <Result>(
     ask: CallAsk,
-    work: (imp: ImpRecord) => Promise<Result>,
+    work: (imp: StoredImp) => Promise<Result>,
     options: Readonly<{ signal?: AbortSignal }>,
   ) => Promise<Result>;
 }
@@ -45,8 +45,8 @@ export interface CommandDrivers {
 }
 
 export interface PartTurns {
-  readonly withImp: <T>(ask: CallAsk, work: (held: HeldRecord) => Promise<T>) => Promise<T>;
-  readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
+  readonly withImp: <T>(ask: CallAsk, work: (held: HeldImp) => Promise<T>) => Promise<T>;
+  readonly requireRunningImp: (imp: HeldImp) => Promise<HeldImp>;
 }
 
 export type ImpdTables = Awaited<ReturnType<typeof openImpdTables>>;

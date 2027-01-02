@@ -47,15 +47,15 @@ function toStoredEntry(entry: Readonly<ImpLogEntry>): StoredImpLogEntry {
     .returnType<StoredImpLogEntry>()
     .with({ ev: P.union('ImpAdded', 'ImpRemoved') }, (changed) => ({
       ...changed,
-      imp: toStoredImp(changed.imp),
+      imp: toWrittenImp(changed.imp),
     }))
     .with({ ev: 'ImpChanged' }, (update) => {
       const { was, ...changed } = update;
 
       return {
         ...changed,
-        imp: toStoredImp(changed.imp),
-        ...(was !== undefined && { was: toStoredImp(was) }),
+        imp: toWrittenImp(changed.imp),
+        ...(was !== undefined && { was: toWrittenImp(was) }),
       };
     })
     .with({ ev: P.union('CheckpointAdded', 'CheckpointRemoved') }, (checkpoint) => {
@@ -64,7 +64,7 @@ function toStoredEntry(entry: Readonly<ImpLogEntry>): StoredImpLogEntry {
       return {
         ...written,
         checkpoint: toStoredCheckpoint(written.checkpoint),
-        ...(imp !== undefined && { imp: toStoredImp(imp) }),
+        ...(imp !== undefined && { imp: toWrittenImp(imp) }),
       };
     })
     .with(
@@ -80,13 +80,13 @@ function toStoredEntry(entry: Readonly<ImpLogEntry>): StoredImpLogEntry {
       (named) => {
         const { imp, ...written } = named;
 
-        return { ...written, ...(imp !== undefined && { imp: toStoredImp(imp) }) };
+        return { ...written, ...(imp !== undefined && { imp: toWrittenImp(imp) }) };
       },
     )
     .exhaustive();
 }
 
-function toStoredImp(imp: Readonly<ImpRecord>) {
+function toWrittenImp(imp: Readonly<ImpRecord>) {
   return {
     ...imp,
     createdAt: imp.createdAt.getTime(),

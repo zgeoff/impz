@@ -51,7 +51,7 @@ interface InventoryDeps {
     vmID: string,
   ) => Promise<{ readonly hugePages: string | null } | undefined>;
   readonly readPages: (id: string) => string | undefined;
-  readonly wholePoolMib: (imp: ImpRecord) => number;
+  readonly wholePoolMib: (imp: Pick<ImpRecord, 'maxMemoryMib' | 'memoryMib'>) => number;
   readonly readGuest:
     | ((
         handle: VmHandle,

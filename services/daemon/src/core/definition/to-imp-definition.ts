@@ -1,25 +1,28 @@
-import type { ImpRecord } from '../rows/list-imps';
 import type { ColdBoot, Definition } from '../write-imp/imp';
+import type { StoredImp } from '../write-imp/stored-imp';
 
-export function toImpDefinition(row: ImpRecord, coldBoots: readonly ColdBoot[]): Definition {
+export function toImpDefinition(
+  imp: Readonly<StoredImp>,
+  coldBoots: readonly ColdBoot[],
+): Definition {
   return {
-    name: row.name,
-    project: row.project,
-    owner: row.owner,
-    labels: row.labels,
-    imageName: row.imageName ?? row.imageDigest,
-    imageDigest: row.imageDigest,
-    vcpus: row.vcpus,
-    memoryMib: row.memoryMib,
-    maxMemoryMib: row.maxMemoryMib,
-    cpuLimit: row.cpu.limit,
-    cpuWeight: row.cpu.weight,
-    diskBytes: row.diskBytes,
-    httpPort: row.httpPort,
-    servicePorts: row.servicePorts,
-    isBackedUp: row.isBackedUp,
-    needsNewIdentity: row.isIdentityResetPending,
-    needsDiskGrow: row.isDiskGrowPending,
+    name: imp.name,
+    project: imp.project,
+    owner: imp.owner,
+    labels: imp.labels,
+    imageName: imp.imageName ?? imp.imageDigest,
+    imageDigest: imp.imageDigest,
+    vcpus: imp.vcpus,
+    memoryMib: imp.memoryMib,
+    maxMemoryMib: imp.maxMemoryMib,
+    cpuLimit: imp.cpuLimit,
+    cpuWeight: imp.cpuWeight,
+    diskBytes: imp.diskBytes,
+    httpPort: imp.httpPort,
+    servicePorts: imp.servicePorts,
+    isBackedUp: imp.isBackedUp,
+    needsNewIdentity: imp.needsNewIdentity,
+    needsDiskGrow: imp.needsDiskGrow,
     coldBoots,
   };
 }

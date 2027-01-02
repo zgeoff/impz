@@ -85,10 +85,10 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
 
     invariant(imp && watchdog);
 
-    watchdog.follow({ ...imp, vmID: imp.vmId }, { kind: 'silent' });
+    watchdog.follow(imp, { kind: 'silent' });
     harness.advance(11_000);
     harness.fake.queue('agentReady', 'fail', 'fail');
-    watchdog.follow({ ...imp, vmID: imp.vmId }, { kind: 'silent' });
+    watchdog.follow(imp, { kind: 'silent' });
 
     await watchdog.settle();
   };

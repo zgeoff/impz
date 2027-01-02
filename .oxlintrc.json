@@ -318,7 +318,7 @@
           // without the write of an imp's settings, which only the core's writer makes
           "daemon-core-rows": [
             "services/daemon/src/core/errors/**",
-            "services/daemon/src/core/rows/{build-address-refusal-error,find-address-refusal,imp-clash-error,list-imps,observe-imp-writes,read-address-refusal,read-imp-by-ref,require-free-host-label,service-ports-schema,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,types,with-imp-transaction}.ts"
+            "services/daemon/src/core/rows/{build-address-refusal-error,find-address-refusal,imp-clash-error,constants,list-imps,observe-imp-writes,read-address-refusal,read-imp-by-ref,require-free-host-label,service-ports-schema,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,types,with-imp-transaction}.ts"
           ],
           "daemon-core-data": [
             "services/daemon/src/core/{claims,errors,rows,tables,write-imp,events,definition,state}/**",
@@ -391,7 +391,15 @@
           "daemon-turn-commit": ["services/daemon/src/core/turns/commit-held-record.ts"],
           "daemon-turn-input": ["services/daemon/src/core/rows/list-imps.ts"],
           "daemon-held-record": [
-            "services/daemon/src/core/turns/{types,is-held-record,read-held-claim-token,to-held-record}.ts"
+            "services/daemon/src/core/turns/{types,is-held-record,read-held-claim-token,to-held-imp,to-held-record}.ts"
+          ],
+          // the core's private type of an imp's row, and the reads and writes that answer with it
+          "daemon-imp-record": [
+            "services/daemon/src/core/rows/{list-imps,read-imp-by-ref,to-imp-record}.ts"
+          ],
+          // the imp that leaves the core, in place of its row's record
+          "daemon-stored-imp": [
+            "services/daemon/src/core/write-imp/{constants,stored-imp,to-stored-imp}.ts"
           ],
           "daemon-turn-entry": [
             "services/daemon/src/core/turns/{build-recovery-turn,create-imp-turns}.ts"
@@ -920,6 +928,7 @@
               "daemon-network-contract",
               "daemon-platform",
               "daemon-held-record",
+              "daemon-stored-imp",
               "daemon-state-input",
               "daemon-turn-entry",
               "daemon-vm-contract"
@@ -1038,6 +1047,7 @@
               "daemon-turn-entry",
               "daemon-held-record",
               "daemon-ask-check",
+              "daemon-stored-imp",
               "daemon-turn-reads",
               "daemon-use-dependencies",
               "daemon-vm-contract"
@@ -1063,6 +1073,19 @@
               "daemon-ask-check"
             ],
             "reason": "A caller takes a turn through the core. The VM and storage checks come from the host."
+          },
+          {
+            "name": "daemon-imp-record-in-core",
+            "from": ["daemon-src"],
+            "to": ["daemon-imp-record"],
+            "ignore": [
+              "services/daemon/src/core/**",
+              "services/daemon/src/test-utils/**",
+              "**/*.test.ts",
+              // lists the imps for the network drivers until the firewall is built with the other parts
+              "services/daemon/src/impd/create-impd-firewall.ts"
+            ],
+            "reason": "ImpRecord is the core's own type of an imp's row. Outside the core, take a StoredImp from read-stored-imp.ts, or a HeldImp from a turn."
           },
           {
             "name": "daemon-turns-record-type",
@@ -1114,6 +1137,7 @@
             "allow": [
               "daemon-core-turns",
               "daemon-claim-checks",
+              "daemon-stored-imp",
               "daemon-trx-guard",
               "daemon-turn-input",
               "daemon-turn-test-row"

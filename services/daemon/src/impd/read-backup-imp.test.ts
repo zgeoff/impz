@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { toStoredImp } from '../core/write-imp/to-stored-imp';
 import { buildMockNewImp } from '../test-utils/core/build-mock-new-imp';
 import { buildMockCheckpointRecord } from '../test-utils/features/build-mock-checkpoint-record';
 import { createImp } from '../test-utils/platform/create-imp';
@@ -37,7 +38,7 @@ test('it reads the settings of an imp, and keeps the grants and the policy that 
 
   const checkpoint = buildMockCheckpointRecord({ impId: imp.id });
 
-  const saved = await readBackupImp(ctx.db, imp, {
+  const saved = await readBackupImp(ctx.db, toStoredImp(imp), {
     grants: { grants: ['npm'], filteredGrants: [], scopedGrants: [] },
     'network-policy': { mode: 'box', allow: ['github.com'], networks: ['db', 'web'] },
     checkpoints: [checkpoint],
@@ -81,7 +82,7 @@ test('it keeps settled ports and omits ports that another host cannot reconcile'
 
   await seedUnsettledPort(ctx, { impId: imp.id, service: 'web', formerPort: 3100 });
 
-  const saved = await readBackupImp(ctx.db, imp, {
+  const saved = await readBackupImp(ctx.db, toStoredImp(imp), {
     grants: { grants: [], filteredGrants: [], scopedGrants: [] },
     'network-policy': { mode: 'open', allow: [], networks: [] },
     checkpoints: [],
@@ -96,7 +97,7 @@ test.each([4096.5, 0, -1])('it rejects a checkpoint size of %p bytes', async (di
   const imp = await createImp(ctx.db, buildMockNewImp());
 
   await expect(
-    readBackupImp(ctx.db, imp, {
+    readBackupImp(ctx.db, toStoredImp(imp), {
       grants: { grants: [], filteredGrants: [], scopedGrants: [] },
       'network-policy': { mode: 'open', allow: [], networks: [] },
       checkpoints: [buildMockCheckpointRecord({ impId: imp.id, diskBytes })],
@@ -117,7 +118,7 @@ test('it reads the original ref and arch of an image that lost its last name', a
   await seedImageUnnamed(ctx, { artifactId: image.id });
   await seedImageContent(ctx, image.id, { ref: 'registry.example/web:v2', arch: 'arm64' });
 
-  const saved = await readBackupImp(ctx.db, imp, {
+  const saved = await readBackupImp(ctx.db, toStoredImp(imp), {
     grants: { grants: [], filteredGrants: [], scopedGrants: [] },
     'network-policy': { mode: 'open', allow: [], networks: [] },
     checkpoints: [],

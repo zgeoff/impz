@@ -6,8 +6,8 @@ import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { toImpDefinition } from '../../../core/definition/to-imp-definition';
-import { readImpById } from '../../../core/rows/list-imps';
 import { listColdBoots, writeUnknownBoot } from '../../../core/state/list-cold-boots';
+import { readStoredImp } from '../../../core/write-imp/read-stored-imp';
 import {
   createUbuntuImage,
   createZfsUbuntuImage,
@@ -46,13 +46,13 @@ async function setupTest(options: MoveHostsOptions = {}) {
       }
     },
     readDefinition: async (host: TestImpd, id: string) => {
-      const row = await readImpById(host.db, id);
+      const imp = await readStoredImp(host.db, id);
       const boots = await listColdBoots(host.db, id);
 
-      invariant(row);
+      invariant(imp);
 
       return toImpDefinition(
-        row,
+        imp,
         boots.map((boot) => ({
           bootID: boot.bootID,
           atMs: Date.parse(boot.at),

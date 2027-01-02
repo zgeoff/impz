@@ -15,7 +15,7 @@ import type { SwapActivity } from './host-memory/elastic/swap-activity';
 import { createRamGovernor } from './host-memory/ram-governor';
 import type { MemoryDeps, RamGovernor } from './host-memory/ram-governor';
 import type { PriorityRam } from './host-memory/types';
-import type { Imps } from './life/create-life';
+import type { Life } from './life/create-life';
 import { listImps } from './rows/list-imps';
 
 export interface MemorySettings {
@@ -40,7 +40,7 @@ interface HostMemoryDeps {
   readonly host: HostResources;
   readonly vms: Pick<VmDriver, 'hotplug'>;
   readonly readings: MemoryReadings;
-  readonly imps: Imps;
+  readonly imps: Life;
 
   // every start asks this admission, which the governor answers once it exists
   readonly deferred: DeferredAdmission;

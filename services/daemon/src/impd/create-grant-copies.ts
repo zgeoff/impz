@@ -3,7 +3,6 @@ import { toTagged } from '@zgeoff/std';
 import type { SecretRef } from '../api/types';
 import { ImpClaimError } from '../core/claims/imp-claim-error';
 import type { Left } from '../core/definition/types';
-import type { ImpRecord } from '../core/rows/list-imps';
 import type { ClaimToken } from '../core/rows/types';
 import { withImpSavepoint } from '../core/rows/with-imp-transaction';
 import type { openTableCore } from '../core/tables/open-table-core';
@@ -50,8 +49,8 @@ export function createGrantCopies(core: GrantCopyCore, grants: Grants) {
     // A fork whose grants can't be copied is still made, with none of them.
     copyForkGrants: async (
       connection: ImpTransaction,
-      source: Readonly<Pick<ImpRecord, 'id' | 'name'>>,
-      fork: Readonly<Pick<ImpRecord, 'id' | 'name'>>,
+      source: Readonly<{ id: string; name: string }>,
+      fork: Readonly<{ id: string; name: string }>,
       mayGrant: (secret: SecretRef) => boolean,
     ): Promise<readonly Left[]> => {
       const log = getImpdLogger('imps').with({ imp: fork.name });

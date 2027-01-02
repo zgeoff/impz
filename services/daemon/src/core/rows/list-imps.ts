@@ -2,6 +2,7 @@ import type { ImpState, PrincipalId } from '@impz/api';
 import type { ImpDatabase, ImpQueries, ImpTransaction } from '../../platform/db/open-database';
 import { appendImpChange } from '../events/append-imp-change';
 import { appendImpEvent } from '../events/append-imp-event';
+import { JAIL_UIDS } from './constants';
 import { captureImpBefore, writeObservedImp } from './observe-imp-writes';
 import { requireFreeHostLabel } from './require-free-host-label';
 import type { ServicePorts } from './service-ports-schema';
@@ -104,11 +105,6 @@ export interface NewImp {
   readonly labels?: Readonly<Record<string, string>>;
   readonly servicePorts?: ServicePorts;
 }
-
-// far above any account in the host image; an imp keeps its uid for life
-/* @internal */
-export const JAIL_UIDS = { first: 900_000, count: 65_536 } as const;
-export const TEMPLATE_BUILD_UID = JAIL_UIDS.first - 1;
 
 export async function listImps(db: ImpQueries): Promise<ImpRecord[]> {
   const rows = await db.selectFrom('imps').selectAll().orderBy('name').execute();

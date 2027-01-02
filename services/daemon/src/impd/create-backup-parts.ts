@@ -3,10 +3,10 @@ import invariant from 'tiny-invariant';
 import type { HostPart } from '../core/definition/host-part';
 import type { LoggedDatabase, OpenLoggedDatabase } from '../core/events/open-imp-database';
 import type { Files } from '../core/files/types';
-import { listImps } from '../core/rows/list-imps';
 import type { Transactions } from '../core/tables/create-transactions';
 import { isRefused } from '../core/tables/refused';
 import type { Json } from '../core/tables/types';
+import { listStoredImps } from '../core/write-imp/read-stored-imp';
 import type { ImpDatabase } from '../platform/db/open-database';
 import {
   readDatabaseBytes,
@@ -29,7 +29,6 @@ import { openStandaloneAccessTables } from './open-standalone-access-tables';
 import { openStandaloneSecretTables } from './open-standalone-secret-tables';
 import { PRIVATE_TABLES } from './private-tables';
 import { readRestoredImage } from './read-restored-image';
-import { toBackupHostImp } from './to-backup-host-imp';
 import type { ImpdImages } from './types';
 
 type RestoredImage = Parameters<typeof readRestoredImage>[1];
@@ -84,11 +83,7 @@ export function createBackupParts(deps: Readonly<BackupPartsDeps>) {
       const copy = await deps.openDatabase(path, deps.now);
 
       return {
-        listImps: async () => {
-          const imps = await listImps(copy);
-
-          return imps.map((imp) => toBackupHostImp(imp));
-        },
+        listImps: () => listStoredImps(copy),
         readParts: () => readCopiedParts(copy, deps.tokens),
         close: () => copy.destroy(),
       };

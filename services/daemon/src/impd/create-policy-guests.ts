@@ -1,6 +1,5 @@
-import { listImps, readImpById } from '../core/rows/list-imps';
-import type { ImpRecord } from '../core/rows/list-imps';
-import { isInventoryBuilder } from '../core/rows/to-imp-claim';
+import { listStoredImps, readStoredImp } from '../core/write-imp/read-stored-imp';
+import type { StoredImp } from '../core/write-imp/stored-imp';
 import { toImpAttributes } from '../core/write-imp/to-imp-attributes';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { PolicyGuest, PolicyGuests } from '../services/network-policy/types';
@@ -9,24 +8,24 @@ import type { PolicyGuest, PolicyGuests } from '../services/network-policy/types
 export function createPolicyGuests(db: ImpDatabase): PolicyGuests {
   return {
     listGuests: async () => {
-      const imps = await listImps(db);
+      const imps = await listStoredImps(db);
 
       return imps.map((imp) => toPolicyGuest(imp));
     },
     readGuest: async (impID) => {
-      const imp = await readImpById(db, impID);
+      const imp = await readStoredImp(db, impID);
 
       return imp === undefined ? undefined : toPolicyGuest(imp);
     },
   };
 }
 
-function toPolicyGuest(imp: ImpRecord): PolicyGuest {
+function toPolicyGuest(imp: StoredImp): PolicyGuest {
   return {
     ...toImpAttributes(imp),
     slot: imp.slot,
     guestIp: imp.ip,
     isHidden: imp.claim?.isHidden === true,
-    isBuilder: isInventoryBuilder(imp),
+    isBuilder: imp.isBuilder,
   };
 }

@@ -12,11 +12,12 @@ import { toVisibleCreate } from '../core/create/to-visible-create';
 import type { CheckCreate, ImpCreation, StartedCreate } from '../core/create/types';
 import { buildStoppingError } from '../core/errors/build-not-found-error';
 import { parseOperationPrincipal } from '../core/events/parse-operation-principal';
-import { readImpById } from '../core/rows/list-imps';
-import type { ImpRecord } from '../core/rows/list-imps';
+import type { Imps } from '../core/life/create-imps';
 import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { CallAsk } from '../core/write-imp/ask';
+import { readStoredImp } from '../core/write-imp/read-stored-imp';
+import type { StoredImp } from '../core/write-imp/stored-imp';
 import { toImpAttributes } from '../core/write-imp/to-imp-attributes';
 import type { ImpDatabase, ImpQueries, ImpTransaction } from '../platform/db/open-database';
 import { buildRetryConflictError } from '../platform/errors/build-retry-conflict-error';
@@ -37,28 +38,20 @@ import type { WiredImpViews } from './wire-imp-views';
 type Commands = ImpsAPIDeps['commands'];
 
 // the same commands on the stored imp that a call names
-interface CoreCommands {
-  readonly listImps: (include: (imp: ImpRecord) => boolean) => Promise<ImpRecord[]>;
-  readonly readImp: (ask: Pick<CallAsk, 'id' | 'reference'>) => Promise<ImpRecord>;
-  readonly startImp: (ask: CallAsk) => Promise<ImpRecord>;
-  readonly wakeImp: (ask: CallAsk, restartError?: boolean) => Promise<ImpRecord>;
-  readonly stopImp: (ask: CallAsk, isForced: boolean) => Promise<ImpRecord>;
-  readonly sleepImp: (ask: CallAsk, isForced: boolean) => Promise<ImpRecord>;
-  readonly updateImp: (
-    ask: CallAsk,
-    change: Parameters<Commands['updateImp']>[1],
-  ) => Promise<{ readonly imp: ImpRecord; readonly warning?: string }>;
-  readonly resizeDisk: (ask: CallAsk, diskMib: number) => Promise<ImpRecord>;
-  readonly destroyImp: (
-    ask: CallAsk,
-    options: Readonly<{ id: string | undefined }>,
-  ) => ReturnType<Commands['removeImp']>;
-
-  readonly findParked: ImpsAPIDeps['findParked'];
-  readonly readBootStatus: (
-    imp: Pick<ImpRecord, 'id' | 'state'>,
-  ) => Promise<{ readonly nextBootReason?: string }>;
-}
+type CoreCommands = Pick<
+  Imps,
+  | 'destroyImp'
+  | 'findParked'
+  | 'listImps'
+  | 'readBootStatus'
+  | 'readImp'
+  | 'resizeDisk'
+  | 'sleepImp'
+  | 'startImp'
+  | 'stopImp'
+  | 'updateImp'
+  | 'wakeImp'
+>;
 
 type CreateImp = Commands['createImp'];
 
@@ -112,10 +105,10 @@ export function wireImpsAPIDeps(
 ): ImpsAPIDeps {
   const imps = wiring.imps;
 
-  const readSeen = async (read: Promise<ImpRecord>) => {
-    const record = await read;
+  const readSeen = async (read: Promise<StoredImp>) => {
+    const imp = await read;
 
-    return wiring.views.toSeenImp(record);
+    return wiring.views.toSeenImp(imp);
   };
 
   return {
@@ -321,7 +314,7 @@ async function waitForCreateEnd(
   deps: CreateReads,
   operationID: string,
   stopping: AbortSignal,
-): Promise<ImpRecord | Refused | null> {
+): Promise<StoredImp | Refused | null> {
   const operation = await waitForChange(deps.db.log.changes, {
     read: () => readCreate(deps.db, operationID),
     isChanged: (current) => hasEnded(showCreate(deps, current)),
@@ -368,8 +361,8 @@ function showCreate(deps: CreateReads, operation: Operation): ApiOperation {
   });
 }
 
-async function readTarget(db: ImpDatabase, create: Operation): Promise<ImpRecord | null> {
-  const imp = create.targetId === null ? undefined : await readImpById(db, create.targetId);
+async function readTarget(db: ImpDatabase, create: Operation): Promise<StoredImp | null> {
+  const imp = create.targetId === null ? undefined : await readStoredImp(db, create.targetId);
 
   return imp ?? null;
 }

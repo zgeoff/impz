@@ -536,14 +536,19 @@ Each name links to the page it builds from.
 The folders of these features moved before their code did. In each piece here, take one feature off
 the old code:
 
-- Use `Imp` and `Ask`, and return each refusal. Delete `ImpRecord` and the errors that impd throws
-  for a refusal with their last user.
+- Use `Imp` and `Ask`, and return each refusal. Delete the errors that impd throws for a refusal
+  with their last user.
 - Meet each line of the feature's page that waits for no other piece.
 - Delete the feature's list of exceptions to the import rule in `.oxlintrc.json`. Do the same in
   17.22, and add no exception in 16.1 to 16.4.
 
-One part of 17.29 is open: the core and `impd/` still use `ImpRecord` as their row type. No feature
-and no service does.
+The core keeps `ImpRecord` as its private type of an imp's row, because it works with columns that
+no `Imp` has, such as the address, the jail's user and the kind. To remove it would change every
+part of the core, and nothing outside would gain. `impd/` takes a `StoredImp` instead: the imp as
+its row tells it, with the few facts that only the wiring needs. It carries the rows of the event
+log and of the memory inventory from one part of the core to another, and reads no field of them.
+The lint entry `daemon-imp-record-in-core` keeps `ImpRecord` in the core. It has one exception,
+`impd/create-impd-firewall.ts`, which still lists the imps by their records.
 
 | Piece                                                                    | Outcome                                                                                                                                                                                                                                                           | Files it owns                           | Waits for          | Size   | Finished when                                               |
 | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------ | ------ | ----------------------------------------------------------- |

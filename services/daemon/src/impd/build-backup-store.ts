@@ -1,11 +1,10 @@
 import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { listImps, readImpById } from '../core/rows/list-imps';
 import type { Transactions } from '../core/tables/create-transactions';
+import { listStoredImps, readStoredImp } from '../core/write-imp/read-stored-imp';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { BackupServiceDeps } from './create-parts';
 import { readImageArtifact } from './images/create-image';
-import { toBackupHostImp } from './to-backup-host-imp';
 
 interface BackupStoreDeps {
   readonly db: ImpDatabase;
@@ -18,19 +17,12 @@ export function buildBackupStore(deps: BackupStoreDeps): BackupServiceDeps['stor
   const transactions = deps.transactions;
 
   return {
-    listImps: async (trx) => {
+    listImps: (trx) => {
       const queries = trx === undefined ? db : transactions.read(trx);
 
-      const imps = await listImps(queries);
-
-      return imps.map((imp) => toBackupHostImp(imp));
+      return listStoredImps(queries);
     },
-
-    readImp: async (id) => {
-      const imp = await readImpById(db, id);
-
-      return imp === undefined ? undefined : toBackupHostImp(imp);
-    },
+    readImp: (id) => readStoredImp(db, id),
 
     readDiskRevision: async (impID) => {
       const row = await db

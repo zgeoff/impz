@@ -3,9 +3,9 @@ import { match } from 'ts-pattern';
 import { findNameClash } from './require-restorable-name';
 import type { FindNameRefusal, HostImp, RestorableImp } from './types';
 
-type PresentImp = Pick<HostImp, 'id' | 'name' | 'project' | 'servicePorts' | 'state' | 'error'>;
-
 type BackedUpImp = Pick<RestorableImp, 'id' | 'name' | 'project' | 'servicePorts'>;
+
+type PresentImp = BackedUpImp & Pick<HostImp, 'state' | 'error'>;
 
 export interface FailedImp {
   readonly imp: string;

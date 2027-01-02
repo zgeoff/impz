@@ -13,8 +13,8 @@ import { seedRunningImp } from '../../test-utils/platform/seed-running-imp';
 import { buildMockNewImage } from '../../test-utils/services/build-mock-new-image';
 import { listColdBoots } from '../state/list-cold-boots';
 import { commitImpFact } from '../state/write-imp-fact';
+import { JAIL_UIDS } from './constants';
 import {
-  JAIL_UIDS,
   listImps,
   readImpById,
   readImpByName,

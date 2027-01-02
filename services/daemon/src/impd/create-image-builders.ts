@@ -3,8 +3,8 @@ import { checkStoredClaim } from '../core/claims/check-stored-claim';
 import { ImpClaimError } from '../core/claims/imp-claim-error';
 import { toCreateParams } from '../core/create/to-create-params';
 import type { RunCreateRequest } from '../core/create/types';
-import { readImpById } from '../core/rows/list-imps';
 import type { ClaimToken } from '../core/write-imp/claim';
+import { readStoredImp } from '../core/write-imp/read-stored-imp';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { isImpdError } from '../platform/errors/impd-error';
 import { startRealTimer } from '../platform/process/start-real-timer';
@@ -63,7 +63,7 @@ async function probeStaleClaim(
     return false;
   }
 
-  const current = await toSettledResult(readImpById(db, id));
+  const current = await toSettledResult(readStoredImp(db, id));
 
   return (
     current.status === 'fulfilled' &&

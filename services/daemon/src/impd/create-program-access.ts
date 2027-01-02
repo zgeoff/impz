@@ -2,7 +2,7 @@ import { toExactOptional } from '@zgeoff/std';
 import type { Caller } from '../api/types';
 import { toRefused } from '../core/fits/to-refused';
 import { withRefusal } from '../core/fits/with-refusal';
-import type { ImpRecord } from '../core/rows/list-imps';
+import type { Imp } from '../core/write-imp/imp';
 import { createProgramOpener } from '../services/programs/create-program-opener';
 import type { OpenProgram, ProgramGuests } from '../services/programs/types';
 import { createClientAccess } from './create-client-access';
@@ -42,8 +42,8 @@ export function createProgramAccess(core: ProgramAccessCore, parts: ProgramAcces
   const buildGuests = (caller: Caller | null): ProgramGuests => ({
     openGuest: (ask, how) => openGuest(caller, ask, how),
     withImp: (ask, work) => {
-      const workOn = (imp: Pick<ImpRecord, 'state' | 'vmId'>) => {
-        const vmID = imp.state === 'running' ? imp.vmId : null;
+      const workOn = (imp: Pick<Imp, 'state' | 'vmID'>) => {
+        const vmID = imp.state === 'running' ? imp.vmID : null;
 
         return work(vmID);
       };

@@ -1,15 +1,14 @@
-import type { ClaimView } from '../rows/to-imp-claim';
 import { toClaimKey } from '../rows/to-imp-claim';
 import { buildRefused } from '../tables/refused';
-import type { ClaimToken } from '../write-imp/claim';
+import type { Claim, ClaimToken } from '../write-imp/claim';
 import { buildClaimToken } from './build-claim-token';
 
 export function checkStoredClaim(
-  claim: ClaimView | undefined,
+  claim: Omit<Claim, 'token'> | null | undefined,
   token: ClaimToken | undefined,
   action: 'turn' | 'write' | 'run' | 'remove',
 ) {
-  if (claim === undefined) {
+  if (claim === undefined || claim === null) {
     return token === undefined
       ? null
       : buildRefused('CLAIM_ENDED', 'The claim on this imp has ended.');

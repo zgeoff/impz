@@ -36,7 +36,7 @@ async function setupTest() {
 
     onTestFinished(guest.end);
 
-    const vmID = guest.imp.vmId;
+    const vmID = guest.imp.vmID;
 
     invariant(vmID !== null);
 

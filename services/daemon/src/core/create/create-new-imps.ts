@@ -16,6 +16,7 @@ import type { SleepMemory } from '../life/saved-memory/types';
 import type { ImpRecord } from '../rows/list-imps';
 import type { ImpClaimColumns } from '../rows/to-imp-claim';
 import type { Claim } from '../write-imp/claim';
+import { toStoredImp } from '../write-imp/to-stored-imp';
 import { createImpCreation } from './create-imp-creation';
 import { prepareNewImp, requireCreatable } from './prepare-new-imp';
 import type { CreateDiskSizing, CreateImpInput, ImpCreation, NewImpDeps } from './types';
@@ -63,7 +64,7 @@ export function createNewImps(deps: NewImpsDeps): NewImps {
       const columns = claim === undefined ? undefined : deps.encodeClaim(claim);
 
       const writeInserted = async (trx: ImpTransaction, imp: ImpRecord): Promise<void> => {
-        await input.onInserted?.(trx, imp);
+        await input.onInserted?.(trx, toStoredImp(imp));
         await create.onInserted(trx, imp);
       };
 

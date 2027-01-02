@@ -22,6 +22,7 @@ import { openTableCore } from '../tables/open-table-core';
 import { buildRefused, isRefused } from '../tables/refused';
 import type { ImpID } from '../tables/types';
 import { createTurns } from '../turns/create-turns';
+import { toHeldImp } from '../turns/to-held-imp';
 
 async function setupTest() {
   const clock = createFakeClock();
@@ -511,7 +512,7 @@ test('it finishes each ready recovery in owner registration order', async () => 
     await turns.withImp(imp.id, () =>
       turns.withRecord(imp, async (held) => {
         const result = await ctx.core.transact((trx) =>
-          ctx.core.imps.claimImp(trx, held, 'impd', {
+          ctx.core.imps.claimImp(trx, toHeldImp(held), 'impd', {
             token: claim.buildToken(imp.name),
             ownerMay: 'keep',
             isHidden: false,

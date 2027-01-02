@@ -28,6 +28,8 @@ import { createFiles } from '../files/create-files';
 import { readImpById } from '../rows/list-imps';
 import { createTransactions } from '../tables/create-transactions';
 import type { FilesID } from '../tables/types';
+import { toHeldImp } from '../turns/to-held-imp';
+import { RECORD } from '../write-imp/constants';
 import { CAPTURE_KIND, createCaptureOperation } from './create-capture-operation';
 import type { CaptureDiskRequest } from './create-capture-operation';
 import { createSyncedDiskCapture } from './create-synced-disk-capture';
@@ -101,9 +103,13 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
       capture: operation.capture,
       monotonicNow: readMonotonic,
       requireRoom: () => harness.diskBudget.requireRoom(0),
-      requireRunning: harness.imps.requireRunningImp,
+      requireRunning: async (imp) => {
+        const running = await harness.imps.requireRunningImp(toHeldImp(imp));
+
+        return running[RECORD];
+      },
       freezer: (imp) => {
-        const dial = harness.imps.dialImp(imp);
+        const dial = harness.imps.dialImp({ name: imp.name, vmID: imp.vmId });
 
         return {
           freeze: () => sendFreeze(dial, 10_000),
@@ -125,7 +131,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
         const ask = await readAskByName(harness.db, name);
 
         await harness.imps.withImp(ask, (imp) =>
-          synced(imp, {
+          synced(imp[RECORD], {
             kind: 'checkpoint',
             id,
             principal: 'impd',
@@ -139,7 +145,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
         const ask = await readAskByName(harness.db, name);
 
         return harness.imps.withImp(ask, (imp) =>
-          synced(imp, {
+          synced(imp[RECORD], {
             kind: 'backup',
             id: 'bk-ash',
             principal: 'impd',

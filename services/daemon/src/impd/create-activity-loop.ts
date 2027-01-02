@@ -64,7 +64,7 @@ export function createActivityLoop(
 
       const guest = await imps.openGuest(ask, { countAs: null, mode: 'now' });
 
-      const vmID = guest.imp.state === 'running' ? guest.imp.vmId : null;
+      const vmID = guest.imp.state === 'running' ? guest.imp.vmID : null;
 
       return guest.available
         ? { vmID, dial: guest.dial, isGone: false }

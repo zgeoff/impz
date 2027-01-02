@@ -18,7 +18,6 @@ import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { listImps, readImpByName } from '../../core/rows/list-imps';
-import type { ImpRecord } from '../../core/rows/list-imps';
 import { withImpTransaction } from '../../core/rows/with-imp-transaction';
 import { createImage, listImages, readImageByName } from '../../impd/images/create-image';
 import { writeImageName } from '../../impd/images/write-image-name';
@@ -128,7 +127,7 @@ async function setupTest() {
       const imps = await listImps(fresh.db);
 
       const read = await Promise.all(
-        imps.map(async (imp: ImpRecord) => {
+        imps.map(async (imp) => {
           const checkpoints = await listCheckpoints(fresh.db, imp.id);
           const grants = await listGrants(fresh, imp.name);
 

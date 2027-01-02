@@ -1,9 +1,9 @@
 import type { SlotLease } from '../core/drivers/network/slot-lease';
 import type { AgentDial } from '../core/drivers/vm/types';
 import type { StartPart, StartedGuest } from '../core/life/hooks/types';
-import { readImpById } from '../core/rows/list-imps';
-import type { ImpRecord } from '../core/rows/list-imps';
 import type { Refused } from '../core/tables/refused';
+import { readStoredImp } from '../core/write-imp/read-stored-imp';
+import type { StoredImp } from '../core/write-imp/stored-imp';
 import type { ImpDatabase } from '../platform/db/open-database';
 
 interface NetworkStartDeps {
@@ -23,7 +23,7 @@ interface NetworkStartDeps {
     readonly closeGuest: (impID: string) => void;
     readonly endLease: (lease: SlotLease) => Promise<void>;
   };
-  readonly dialImp: (imp: ImpRecord) => AgentDial;
+  readonly dialImp: (imp: StoredImp) => AgentDial;
 }
 
 // What each network service does in a start, and at the end of a slot. The core can't import the
@@ -60,9 +60,9 @@ export function buildNetworkStartParts(deps: Readonly<NetworkStartDeps>): readon
         },
 
         afterStart: async (guest, signal) => {
-          const imp = await readImpById(deps.db, guest.id);
+          const imp = await readStoredImp(deps.db, guest.id);
 
-          if (imp?.vmId === guest.vmId) {
+          if (imp?.vmID === guest.vmId) {
             await broker.setUpGuest(guest, deps.dialImp(imp), signal);
           }
         },

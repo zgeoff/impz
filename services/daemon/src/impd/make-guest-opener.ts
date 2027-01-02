@@ -1,12 +1,12 @@
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { Caller } from '../api/types';
-import type { ImpRecord } from '../core/rows/list-imps';
 import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { OpenImpGuest } from '../core/uses/create-guest-opener';
 import type { OpenGuest, UseRequest } from '../core/uses/types';
 import type { Ask } from '../core/write-imp/ask';
+import type { Imp } from '../core/write-imp/imp';
 import { toCallerError } from './to-caller-error';
 
 interface OpenerDeps {
@@ -47,11 +47,11 @@ export function makeGuestOpener(deps: OpenerDeps): OpenGuestFor {
       return buildAwayRefusal(imp);
     }
 
-    invariant(imp.vmId !== null, 'An open guest has a VM.');
+    invariant(imp.vmID !== null, 'An open guest has a VM.');
 
     return {
       id: ask.id,
-      vmID: imp.vmId,
+      vmID: imp.vmID,
       dial: guest.dial,
       wokeMs: guest.wokeMs,
       end: guest.end,
@@ -59,7 +59,7 @@ export function makeGuestOpener(deps: OpenerDeps): OpenGuestFor {
   };
 }
 
-function buildAwayRefusal(imp: Pick<ImpRecord, 'name' | 'state'>): Refused {
+function buildAwayRefusal(imp: Pick<Imp, 'name' | 'state'>): Refused {
   return imp.state === 'running'
     ? buildRefused('BUSY', `imp ${imp.name} is busy; try again`)
     : buildRefused('INVALID_STATE', `imp ${imp.name} is ${imp.state}`, {

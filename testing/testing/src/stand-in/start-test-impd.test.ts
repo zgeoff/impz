@@ -5,7 +5,7 @@ import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createImpClient } from '@impz/client';
-import { listImps } from '@impz/daemon/host/core/imp-rows';
+import { listStoredImps } from '@impz/daemon/host/core/stored-imps';
 import { buildImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import { createXfsBackend } from '@impz/daemon/host/vm/storage/create-xfs-backend';
 import { getStubPid } from '@impz/daemon/test-utils/core/get-stub-pid';
@@ -56,12 +56,12 @@ test('it boots imps on the stub VMM', async () => {
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dev' });
 
-  const [imp] = await listImps(ctx.db);
+  const [imp] = await listStoredImps(ctx.db);
 
-  invariant(typeof imp?.vmId === 'string');
+  invariant(imp);
 
   expect(imp.state).toBe('running');
-  expect(ctx.fake.alive.has(getStubPid(ctx.fake, imp))).toBeTrue();
+  expect(ctx.fake.alive.has(getStubPid(ctx.fake, { vmId: imp.vmID }))).toBeTrue();
 });
 
 test('it serves the API to its root client', async () => {
@@ -162,15 +162,15 @@ test('it re-adopts a running VM in the impd that restartImpd starts', async () =
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dev' });
 
-  const [before] = await listImps(ctx.db);
+  const [before] = await listStoredImps(ctx.db);
 
   await ctx.restartImpd();
 
-  const [after] = await listImps(ctx.db);
+  const [after] = await listStoredImps(ctx.db);
 
   invariant(before);
 
-  expect(after).toMatchObject({ state: 'running', vmId: before.vmId });
+  expect(after).toMatchObject({ state: 'running', vmID: before.vmID });
 });
 
 test('it starts the impd that restartImpd starts with the settings an earlier restart changed, and records the namespace each slot setup builds', async () => {
@@ -256,7 +256,7 @@ test('it has its database closed by the stack', async () => {
 
   await ctx.stack.disposeAsync();
 
-  await expect(listImps(ctx.db)).rejects.toThrow();
+  await expect(listStoredImps(ctx.db)).rejects.toThrow();
 });
 
 test('it keeps a data dir the caller passed', async () => {
@@ -605,7 +605,7 @@ test('it adopts a VM whose first state probe fails, with no test advance', async
 
   await ctx.restartImpd();
 
-  const [imp] = await listImps(ctx.db);
+  const [imp] = await listStoredImps(ctx.db);
 
   expect(imp?.state).toBe('running');
 }, 5000);

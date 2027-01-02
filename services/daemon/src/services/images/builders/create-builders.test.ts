@@ -2044,7 +2044,7 @@ test('it hides a claimed helper from callers and requires its token for guest us
 
   guest.end();
 
-  expect(guest.imp.id).toBe(helper.id);
+  expect<string>(guest.imp.id).toBe(helper.id);
 
   await ctx.imps.destroyImpId(helper.id, token);
 

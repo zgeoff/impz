@@ -11,6 +11,8 @@ import type { HeldRecord } from '../turns/types';
 import type { CallAsk, RequireCheck } from '../write-imp/ask';
 import type { ClaimToken } from '../write-imp/claim';
 import { requireAskAllowed } from '../write-imp/require-ask-allowed';
+import type { StoredImp } from '../write-imp/stored-imp';
+import { toStoredImp } from '../write-imp/to-stored-imp';
 import type { UseTracker } from './create-use-tracker';
 import { dialImpAgent } from './dial-imp-agent';
 import { openGuest } from './open-guest';
@@ -42,7 +44,7 @@ interface GuestUse extends UseRequest {
 }
 
 interface FoundGuest {
-  readonly imp: ImpRecord;
+  readonly imp: StoredImp;
 
   // leads to the VM that the imp runs now, and refuses for an imp that runs none
   readonly dial: AgentDial;
@@ -149,6 +151,10 @@ export function createGuestOpener(deps: Readonly<GuestOpenerDeps>): OpenImpGuest
       },
     });
 
-    return { ...opened, dial: dialImpAgent(deps.vms, opened.imp) };
+    return {
+      ...opened,
+      imp: toStoredImp(opened.imp),
+      dial: dialImpAgent(deps.vms, opened.imp),
+    };
   };
 }

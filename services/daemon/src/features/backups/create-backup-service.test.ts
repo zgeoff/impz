@@ -25,9 +25,10 @@ import invariant from 'tiny-invariant';
 import { toRefusalError } from '../../api/to-refusal-error';
 import { toImpDefinition } from '../../core/definition/to-imp-definition';
 import { createDiskBudget } from '../../core/files/disk-budget';
-import { listImps, readImpById, readImpByName } from '../../core/rows/list-imps';
+import { listImps, readImpByName } from '../../core/rows/list-imps';
 import { readImpByRef } from '../../core/rows/read-imp-by-ref';
 import type { ImpID } from '../../core/tables/types';
+import { readStoredImp } from '../../core/write-imp/read-stored-imp';
 import { readImageByName } from '../../impd/images/create-image';
 import { readRestoredImage } from '../../impd/read-restored-image';
 import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
@@ -516,13 +517,13 @@ test('#restoreBackup brings back every carried field of an imp, each with a valu
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork);
 
-  const original = await readImpById(ctx.db, imp.id);
-  const other = await readImpById(ctx.db, plain.id);
+  const original = await readStoredImp(ctx.db, imp.id);
+  const other = await readStoredImp(ctx.db, plain.id);
 
   await ctx.imps.destroyImpId(imp.id);
   await backups.restoreBackup({ name: imp.id });
 
-  const restored = await readImpById(ctx.db, imp.id);
+  const restored = await readStoredImp(ctx.db, imp.id);
 
   invariant(original && other && restored);
 

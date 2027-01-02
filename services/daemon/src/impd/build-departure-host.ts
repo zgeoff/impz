@@ -1,25 +1,25 @@
 import { formatImpRef } from '@impz/api';
 import invariant from 'tiny-invariant';
-import type { createSyncedDiskCapture } from '../core/capture/create-synced-disk-capture';
 import { exportImp } from '../core/definition/export-imp';
 import { parseCopy } from '../core/definition/parse-copy';
 import { toImpDefinition } from '../core/definition/to-imp-definition';
 import { buildNotFoundError } from '../core/errors/build-not-found-error';
-import { appendImpEvent } from '../core/events/append-imp-event';
+import { appendEventAboutImp } from '../core/events/append-event-about-imp';
 import { isArtifactHolder } from '../core/files/artifacts/is-artifact-holder';
 import type { ArtifactHolder } from '../core/files/artifacts/types';
 import { withRefusal } from '../core/fits/with-refusal';
 import type { SleepMemoryRecord } from '../core/life/saved-memory/types';
 import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
 import type { MoveOmission } from '../core/life/stop/types';
-import { readImpById } from '../core/rows/list-imps';
 import type { ClaimToken } from '../core/rows/types';
 import { listColdBoots } from '../core/state/list-cold-boots';
 import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { ImpID, Trx } from '../core/tables/types';
-import type { HeldRecord } from '../core/turns/types';
+import type { HeldImp } from '../core/turns/types';
+import type { Captures } from '../core/types';
 import type { CallAsk, Check } from '../core/write-imp/ask';
+import { readStoredImp } from '../core/write-imp/read-stored-imp';
 import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
 import { ImpdError } from '../platform/errors/impd-error';
 import type { PolicyStore } from '../services/network-policy/types';
@@ -36,12 +36,12 @@ export interface DepartureParts {
   readonly db: ImpDatabase;
   readonly guestArch: string;
   readonly imps: {
-    readonly withImp: <T>(ask: CallAsk, work: (held: HeldRecord) => Promise<T>) => Promise<T>;
+    readonly withImp: <T>(ask: CallAsk, work: (held: HeldImp) => Promise<T>) => Promise<T>;
     readonly haltImp: (
-      held: HeldRecord,
+      held: HeldImp,
       how: 'asked' | 'forced',
       owner: Readonly<{ token: ClaimToken }>,
-    ) => Promise<HeldRecord>;
+    ) => Promise<HeldImp>;
     readonly requireMovable: (id: string) => Promise<void>;
     readonly readMoveOmissions: (id: string) => Promise<readonly MoveOmission[]>;
     readonly destroyImpId: (id: string, token?: ClaimToken) => Promise<void>;
@@ -49,7 +49,7 @@ export interface DepartureParts {
 
   // no while the imp has something that can't leave this host with it
   readonly mayMove: (id: ImpID, trx: Trx) => Promise<boolean>;
-  readonly captureDisk: ReturnType<typeof createSyncedDiskCapture>;
+  readonly captureDisk: Captures['captureDisk'];
   readonly storage: Pick<StorageBackend, 'resolveImpPaths'>;
   readonly memory: ReturnType<typeof createDepartingMemory>;
   readonly checkpoints: {
@@ -86,7 +86,7 @@ export function buildDepartureHost(
     ];
   };
 
-  const buildDeparting = (turn: HeldRecord, by: Check): DepartingImp => {
+  const buildDeparting = (turn: HeldImp, by: Check): DepartingImp => {
     let held = turn;
     let saved: SleepMemoryRecord | null = null;
 
@@ -176,7 +176,7 @@ export function buildDepartureHost(
     arch: parts.guestArch,
     writeImp: core.imps.writeImp,
     readDeparture: async (id) => {
-      const imp = await readImpById(parts.db, id);
+      const imp = await readStoredImp(parts.db, id);
 
       if (imp === undefined) {
         return refuseGone(id);
@@ -189,7 +189,7 @@ export function buildDepartureHost(
     },
     withImp: (id, by, work) =>
       withDepartureRefusal(async () => {
-        const imp = await readImpById(parts.db, id);
+        const imp = await readStoredImp(parts.db, id);
 
         if (imp === undefined) {
           return refuseGone(id);
@@ -204,7 +204,7 @@ export function buildDepartureHost(
     exportImp: async (trx, id, left) => {
       const queries = core.readLegacyQueries(trx);
 
-      const imp = await readImpById(queries, id);
+      const imp = await readStoredImp(queries, id);
 
       if (imp === undefined) {
         return refuseGone(id);
@@ -259,13 +259,16 @@ export function buildDepartureHost(
     beforeHandover: parts.releaseName,
     appendEvent: (trx, id, event) =>
       core.transactions.write(trx, async (active) => {
-        const imp = await readImpById(active.db, id);
-
-        invariant(imp, `the imp ${id} is here while its move begins or ends`);
-
         active.markMutation();
 
-        await appendImpEvent(active.db, { ev: event, name: imp.name, impId: id, imp }, active.atMs);
+        const isHere = await appendEventAboutImp(
+          active.db,
+          id,
+          { ev: event, impId: id },
+          active.atMs,
+        );
+
+        invariant(isHere, `the imp ${id} is here while its move begins or ends`);
       }),
   };
 }

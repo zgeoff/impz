@@ -1,5 +1,4 @@
 import type { Imp } from '@impz/api';
-import type { ImpRecord } from '@impz/daemon/host/core/imp-rows';
 import type { Impd } from '@impz/daemon/host/impd/create-impd';
 
 export type RunCreate = Impd['governed']['creates']['runCreate'];
@@ -10,7 +9,7 @@ type CreateImpInput = Awaited<ReturnType<Parameters<RunCreate>[0]['readInput']>>
 // imps.create route does.
 export type SeedImpInput = Omit<CreateImpInput, 'image'> & {
   readonly image?: string | CreateImpInput['image'] | undefined;
-  readonly kind?: ImpRecord['kind'];
+  readonly kind?: Parameters<RunCreate>[0]['params']['kind'];
 
   // false leaves the new imp stopped; left out, it boots
   readonly start?: boolean;

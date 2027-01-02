@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { buildMockDefinition } from '../../test-utils/core/build-mock-definition';
 import { buildMockImpRecord } from '../../test-utils/core/build-mock-imp-record';
+import { toStoredImp } from '../write-imp/to-stored-imp';
 import { toImpDefinition } from './to-imp-definition';
 
 test('it uses the digest for an imp that predates image names and leaves out the runtime fields', () => {
@@ -25,7 +26,7 @@ test('it uses the digest for an imp that predates image names and leaves out the
     isDiskGrowPending: true,
   });
 
-  expect(toImpDefinition(row, expected.coldBoots)).toStrictEqual({
+  expect(toImpDefinition(toStoredImp(row), expected.coldBoots)).toStrictEqual({
     ...expected,
     imageName: expected.imageDigest,
   });

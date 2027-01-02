@@ -9,9 +9,9 @@ import { createImpClient } from '@impz/client';
 import { loadConfig } from '@impz/daemon/host/config';
 import type { Config } from '@impz/daemon/host/config';
 import type { DirectImpDatabase, LoggedDatabase } from '@impz/daemon/host/core/imp-database';
-import { readImpById } from '@impz/daemon/host/core/imp-rows';
 import type { Ipv6Plan } from '@impz/daemon/host/core/network-driver';
 import { buildRefused } from '@impz/daemon/host/core/refused';
+import { readStoredImp } from '@impz/daemon/host/core/stored-imps';
 import type { VmHandle } from '@impz/daemon/host/core/vm-handle';
 import { createImpd } from '@impz/daemon/host/impd/create-impd';
 import type { Impd } from '@impz/daemon/host/impd/create-impd';
@@ -783,9 +783,9 @@ export async function startTestImpd(
 
   // the name of the imp a VM belongs to, when that imp takes a test guest
   const readGuestImpName = async (impId: string): Promise<string | null> => {
-    const imp = await readImpById(db, impId);
+    const imp = await readStoredImp(db, impId);
 
-    return imp === undefined || imp.kind === 'builder' ? null : imp.name;
+    return imp === undefined || imp.isBuilder ? null : imp.name;
   };
 
   const startGuests = (guest: TestGuestOptions): TestGuests => {

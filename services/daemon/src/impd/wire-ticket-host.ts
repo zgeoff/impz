@@ -1,5 +1,4 @@
 import type { Config } from '../config';
-import type { createSyncedDiskCapture } from '../core/capture/create-synced-disk-capture';
 import type { ArtifactService } from '../core/files/artifacts/types';
 import type { Files } from '../core/files/types';
 import { createSleepMemory } from '../core/life/saved-memory/create-sleep-memory';
@@ -41,7 +40,7 @@ interface TicketHostParts extends Pick<DepartureParts, 'mayMove' | 'releaseName'
   readonly checkpoints: ArrivalParts['checkpoints'] & DepartureParts['checkpoints'];
   readonly grants: ArrivalParts['grants'] & DepartureParts['grants'];
   readonly grantCopies: ArrivalParts['grantCopies'];
-  readonly captureDisk: ReturnType<typeof createSyncedDiskCapture>;
+  readonly captureDisk: DepartureParts['captureDisk'];
   readonly governed: Pick<ArrivalParts, 'creates'> & {
     readonly artifacts: ArtifactService;
     readonly identity: HostIdentity;

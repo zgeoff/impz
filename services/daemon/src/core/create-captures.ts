@@ -12,6 +12,7 @@ import type { DiskBudget } from './files/disk-budget';
 import type { PausedGuests } from './life/sleep/create-paused-guests';
 import type { HeldRecord } from './turns/types';
 import type { CaptureDeps, Captures } from './types';
+import { RECORD } from './write-imp/constants';
 
 interface CaptureGuests {
   readonly dialImp: (imp: HeldRecord) => AgentDial;
@@ -66,38 +67,44 @@ export function createCaptures(deps: Readonly<CaptureDeps>) {
       },
     });
 
+    const captureDisk = createSyncedDiskCapture({
+      capture: operation.capture,
+      monotonicNow: () => performance.now(),
+      requireRoom: () => budget.requireRoom(0),
+      requireRunning: imps.requireRunningImp,
+      freezer: (imp) => {
+        const dial = imps.dialImp(imp);
+
+        return {
+          freeze: () => (freezer?.freeze ?? sendFreeze)(dial, 10_000),
+          thaw: async () => {
+            if (freezer === undefined) {
+              return sendThawProof(dial);
+            }
+
+            await freezer.thaw(dial);
+
+            return 'unknown';
+          },
+        };
+      },
+    });
+
+    const capturePaused = createPausedCapture({
+      ...paused,
+      readPlan: guests.readPlan,
+      writeMemory: (work) => findMemory().write(work),
+    });
+
     return {
-      captureDisk: createSyncedDiskCapture({
-        capture: operation.capture,
-        monotonicNow: () => performance.now(),
-        requireRoom: () => budget.requireRoom(0),
-        requireRunning: imps.requireRunningImp,
-        freezer: (imp) => {
-          const dial = imps.dialImp(imp);
-
-          return {
-            freeze: () => (freezer?.freeze ?? sendFreeze)(dial, 10_000),
-            thaw: async () => {
-              if (freezer === undefined) {
-                return sendThawProof(dial);
-              }
-
-              await freezer.thaw(dial);
-
-              return 'unknown';
-            },
-          };
-        },
-      }),
-      capturePaused: createPausedCapture({
-        ...paused,
-        readPlan: guests.readPlan,
-        writeMemory: (work) => findMemory().write(work),
-      }),
+      captureDisk: (imp, request) => captureDisk(imp[RECORD], request),
+      capturePaused: (imp, request) => capturePaused(imp[RECORD], request),
       captureDiagnosis: async (imp, request) => {
-        const plan = await guests.readDiagnosisPlan(imp, request.trigger);
+        const record = imp[RECORD];
 
-        return captureHeld(imp, request, plan);
+        const plan = await guests.readDiagnosisPlan(record, request.trigger);
+
+        return captureHeld(record, request, plan);
       },
     };
   };
