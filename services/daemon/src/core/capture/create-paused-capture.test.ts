@@ -20,6 +20,7 @@ import { readBrokenInvariants } from '../../test-utils/core/read-broken-invarian
 import { waitForFreeSlots } from '../../test-utils/core/wait-for-free-slots';
 import { withNamedImp } from '../../test-utils/core/with-named-imp';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { buildOperationTrace } from '../../test-utils/platform/build-operation-trace';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestCatalog } from '../../test-utils/platform/create-test-catalog';
 import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
@@ -956,25 +957,10 @@ test('it boots a fork fresh on its first wake once namespaces are off, and never
 });
 
 test('it never loads the memory of a fork when a restart with jails off resumes its queued first wake', async () => {
-  const baseline = buildOperationKiller({
-    stopAt: Number.MAX_SAFE_INTEGER,
-    moment: 'after-commit',
-  });
-
-  await using baselineStack = new AsyncDisposableStack();
-
-  const baselineCtx = await setupTest(baselineStack, { wrapDatabase: baseline.wrap });
-
-  await createReadyImp(baselineCtx.client, { name: 'dev' });
-
-  await baselineCtx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
-
-  const setupWrites = baseline.countWrites();
-
   await using stack = new AsyncDisposableStack();
 
   // the cut falls right after the wake's operation is queued, before its launch
-  const killer = buildOperationKiller({ stopAt: setupWrites + 1, moment: 'after-commit' });
+  const killer = buildOperationKiller({ stopAt: 'unarmed', moment: 'after-commit' });
 
   const ctx = await setupTest(stack, { wrapDatabase: killer.wrap });
 
@@ -982,12 +968,25 @@ test('it never loads the memory of a fork when a restart with jails off resumes 
 
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
+  const trace = buildOperationTrace(ctx.db);
+  const resumesBefore = ctx.fake.resumes.length;
+
+  killer.arm(1);
+
   ignoreRejection(
     ctx.client.imps.wake({ name: 'copy' }),
     'the test replaces impd during this call, and reads what the next impd finds',
   );
 
   await killer.stopped;
+
+  expect(trace.read()).toStrictEqual({
+    writes: ['vm.claim-wake queued'],
+    rolledBack: [],
+  });
+
+  expect(ctx.fake.resumes).toHaveLength(resumesBefore);
+  expect(ctx.fake.loads).toHaveLength(0);
 
   const loadsAtCut = ctx.fake.loads.length;
 
@@ -1073,25 +1072,10 @@ test('it wakes a fork made while the setting was on once the setting is off', as
 });
 
 test('it patches the drive of a fork before the guest resumes when a restart cut its first wake between the load and the resume', async () => {
-  const baseline = buildOperationKiller({
-    stopAt: Number.MAX_SAFE_INTEGER,
-    moment: 'after-commit',
-  });
-
-  await using baselineStack = new AsyncDisposableStack();
-
-  const baselineCtx = await setupTest(baselineStack, { wrapDatabase: baseline.wrap });
-
-  await createReadyImp(baselineCtx.client, { name: 'dev' });
-
-  await baselineCtx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
-
-  const setupWrites = baseline.countWrites();
-
   await using stack = new AsyncDisposableStack();
 
   // the cut falls after the load step ends and before the resume step starts
-  const killer = buildOperationKiller({ stopAt: setupWrites + 6, moment: 'after-commit' });
+  const killer = buildOperationKiller({ stopAt: 'unarmed', moment: 'after-commit' });
 
   const ctx = await setupTest(stack, { wrapDatabase: killer.wrap });
 
@@ -1099,12 +1083,31 @@ test('it patches the drive of a fork before the guest resumes when a restart cut
 
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
+  const trace = buildOperationTrace(ctx.db);
+  const resumesBefore = ctx.fake.resumes.length;
+
+  killer.arm(6);
+
   ignoreRejection(
     ctx.client.imps.wake({ name: 'copy' }),
     'the test replaces impd during this call, and reads what the next impd finds',
   );
 
   await killer.stopped;
+
+  expect(trace.read()).toStrictEqual({
+    writes: [
+      'vm.claim-wake queued',
+      'vm.claim-wake running, launch running',
+      'launch undo',
+      'launch succeeded, loadMemory running',
+      'loadMemory undo',
+      'loadMemory succeeded, resume running',
+    ],
+    rolledBack: [],
+  });
+
+  expect(ctx.fake.resumes).toHaveLength(resumesBefore);
 
   const copy = await readImpByName(ctx.db, 'copy');
 

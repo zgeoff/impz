@@ -1611,23 +1611,17 @@ test('it fails the restore of a stopped imp cut after its claim answered and bef
 });
 
 test('it fails a template restore that a restart cut before its launch, and launches nothing, whatever params it stored', async () => {
-  const baseline = buildOperationKiller({
-    stopAt: Number.MAX_SAFE_INTEGER,
-    moment: 'after-commit',
-  });
-
-  const baselineCtx = await setupTest({ wrapDatabase: baseline.wrap });
-
-  await baselineCtx.prepareShape();
-  await baselineCtx.client.imps.stop({ name: 'first' });
-
-  const setupWrites = baseline.countWrites();
-  const killer = buildOperationKiller({ stopAt: setupWrites + 1, moment: 'after-commit' });
+  const killer = buildOperationKiller({ stopAt: 'unarmed', moment: 'after-commit' });
 
   const ctx = await setupTest({ wrapDatabase: killer.wrap });
 
   await ctx.prepareShape();
   await ctx.client.imps.stop({ name: 'first' });
+
+  const trace = buildOperationTrace(ctx.db);
+  const plansBefore = ctx.fake.restorePlans.length;
+
+  killer.arm(1);
 
   ignoreRejection(
     ctx.client.imps.start({ name: 'first' }),
@@ -1635,6 +1629,9 @@ test('it fails a template restore that a restart cut before its launch, and laun
   );
 
   await killer.stopped;
+
+  expect(trace.read()).toStrictEqual({ writes: ['vm.template-restore queued'], rolledBack: [] });
+  expect(ctx.fake.restorePlans).toHaveLength(plansBefore);
 
   const [cut] = await readOperationsOfKind(ctx.db, TEMPLATE_RESTORE_KIND);
 
