@@ -88,6 +88,7 @@ qemu_pid=
 cleanup() {
   [ -z "$tail_pid" ] || kill "$tail_pid" 2> /dev/null || true
   [ -z "$qemu_pid" ] || kill "$qemu_pid" 2> /dev/null || true
+  [ -z "$tail_pid" ] || wait "$tail_pid" 2> /dev/null || true
   restore_acl
   rm -f "$log"
 }
