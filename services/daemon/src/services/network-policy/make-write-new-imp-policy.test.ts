@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { withImpTransaction } from '../../core/rows/with-imp-transaction';
+import { withRefusableTransaction } from '../../core/rows/with-refusable-transaction';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedImp } from '../../test-utils/platform/seed-imp';
 import { createTestPolicyCore } from '../../test-utils/services/create-test-policy-core';
@@ -16,7 +17,7 @@ test('it refuses a network that the host lacks, and keeps nothing it wrote', asy
   const ctx = await setupTest();
   const imp = await seedImp(ctx);
 
-  const writing = withImpTransaction(ctx.db, (trx) =>
+  const answer = await withRefusableTransaction(ctx.db, (trx) =>
     ctx.core.writeNewPolicy(trx, imp.id, {
       policy: { mode: 'open', allow: [] },
       networks: ['lab'],
@@ -24,7 +25,7 @@ test('it refuses a network that the host lacks, and keeps nothing it wrote', asy
     }),
   );
 
-  await expect(writing).rejects.toMatchObject({
+  expect(answer).toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'network', name: 'lab' },
   });
