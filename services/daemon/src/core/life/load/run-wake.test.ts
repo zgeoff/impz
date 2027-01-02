@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import {
   appendFileSync,
   existsSync,
@@ -13,6 +13,7 @@ import { buildAdvancingClock } from '@impz/shared/test-utils/build-advancing-clo
 import { STUB_AGENT_VERSION, buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { createStubUffdHandler } from '@impz/testing/stand-in/vm/create-stub-uffd-handler';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { systemClock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
@@ -222,16 +223,51 @@ test('#wakeVM waits 15 s for the agent of a resumed guest before it fails the wa
   const paths = ctx.createImpDir('vm');
   const argv = buildStubFirecrackerArgv({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
   const clock = createFakeClock();
+  const runnerClock = { now: systemClock.now, sleep: systemClock.sleep };
 
-  const waking = ctx
-    .createRuntime(buildStubJails({ argv }).jails, {
-      clock: buildAdvancingClock(clock),
-    })
-    .wakeVM(ctx.buildWake());
+  const runtime = ctx.createRuntime(buildStubJails({ argv }).jails, {
+    clock: runnerClock,
+    spawn: new Proxy(Bun.spawn, {
+      apply(spawn, _, args: Parameters<typeof Bun.spawn>) {
+        const child = spawn(...args);
 
-  await expect(waking).rejects.toThrow(
+        onTestFinished(async () => {
+          child.kill('SIGKILL');
+
+          await child.exited;
+        });
+
+        return child;
+      },
+    }),
+  });
+
+  const waitForGuest = runtime.wakes.waitForGuest;
+
+  // Only the guest wait can skip time. The runner also waits for a real child to exit.
+  const waiting = spyOn(runtime.wakes, 'waitForGuest').mockImplementation(async (plan) => {
+    Object.assign(runnerClock, buildAdvancingClock(clock));
+
+    try {
+      return await waitForGuest(plan);
+    } finally {
+      Object.assign(runnerClock, systemClock);
+    }
+  });
+
+  onTestFinished(() => {
+    waiting.mockRestore();
+  });
+
+  await expect(runtime.wakeVM(ctx.buildWake())).rejects.toThrow(
     /^wake failed: agent did not answer within 15000 ms \(last error: /u,
   );
+
+  const pid = Number(readFileSync(paths.pidFile, 'utf8'));
+
+  expect(clock.now()).toBeWithin(15_000, 15_100);
+  expect(probeProcessAlive(pid, paths.apiSocket)).toBeFalse();
+  expect(readGroupRecord(paths)).toBeNull();
 });
 
 test('#wakeVM removes the userfaultfd node of the jail after the load and before the seal', async () => {
