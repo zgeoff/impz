@@ -280,7 +280,7 @@ test('it hands a Unix target Host: localhost with the client’s Host in X-Forwa
   const peer = `${ctx.container}-peer`;
   const caller = `${ctx.container}-caller`;
 
-  const [peerIP] = await Promise.all([
+  const [peerIP, callerIP] = await Promise.all([
     startNode(peer, ['-v', `${folder}:/sockets`]),
     startNode(caller, []),
   ]);
@@ -296,20 +296,33 @@ test('it hands a Unix target Host: localhost with the client’s Host in X-Forwa
     'unix:/sockets/backend.sock',
   ]);
 
-  // Disco pings bring the direct path up in about 2 s, where a first connection waits about 10 s.
-  await waitFor('the caller’s path to the peer', () =>
-    runChecked([
-      'docker',
-      'exec',
-      caller,
-      'tailscale',
-      'ping',
-      '--c',
-      '30',
-      '--timeout',
-      '1s',
-      peerIP,
-    ]),
+  // Disco pings until each node has a direct path to the other. With no DERP relay that tailscaled
+  // accepts, a first connection waits for its path; the pings bring both paths up side by side.
+  // A path in one direction alone leaves the first request to the serve hanging until it times out.
+  const paths: readonly (readonly [string, string])[] = [
+    [caller, peerIP],
+    [peer, callerIP],
+  ];
+
+  // A node that just joined pings before its netmap holds the other node, and tailscale fails that
+  // ping at once with "unknown peer", so each ping runs again until the peer is known.
+  await Promise.all(
+    paths.map(([from, address]) =>
+      waitFor(`${from}’s path to ${address}`, () =>
+        runChecked([
+          'docker',
+          'exec',
+          from,
+          'tailscale',
+          'ping',
+          '--c',
+          '30',
+          '--timeout',
+          '1s',
+          address,
+        ]),
+      ),
+    ),
   );
 
   // serve answers 404 to a Host that is none of the node's names
