@@ -65,6 +65,8 @@ import { revokeGrant } from '../../test-utils/services/revoke-grant';
 import { seedGrant } from '../../test-utils/services/seed-grant';
 import { seedUncheckedGrant } from '../../test-utils/services/seed-unchecked-grant';
 import { buildStubStoragePressure } from '../../test-utils/vm/build-stub-storage-pressure';
+import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
+import { readArtifacts } from '../../test-utils/vm/read-artifacts';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { seedLegacyImageFiles } from '../../test-utils/vm/seed-legacy-image-files';
 import { BACKUP_TREE, buildBackupPaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
@@ -211,6 +213,77 @@ test('#runBackup freezes a running imp and copies stopped and sleeping imps as t
     ['stopped', true],
     ['sleeping', false],
   ]);
+});
+
+test('#runBackup captures the current disk without archiving the watchdog diagnostic', async () => {
+  updateEnv('IMP_WATCHDOG_ACTION', 'snapshot');
+  updateEnv('IMP_WATCHDOG_TIMEOUT_S', '10');
+
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  await ctx.imps.createImp({ name: 'dev' });
+
+  const dev = await readImpByName(ctx.db, 'dev');
+
+  const watchdog = ctx.impd.watchdog;
+
+  invariant(dev && watchdog);
+
+  const disk = ctx.storage.resolveImpPaths(dev.id).disk;
+
+  await Bun.write(disk, 'disk at the watchdog restart');
+
+  // the guest hangs, and the watchdog keeps its memory with a clone of its disk
+  watchdog.follow({ ...dev, vmID: dev.vmId }, { kind: 'silent' });
+  ctx.advance(11_000);
+  ctx.fake.queue('agentReady', 'fail', 'fail');
+  watchdog.follow({ ...dev, vmID: dev.vmId }, { kind: 'silent' });
+
+  await watchdog.settle();
+
+  const stored = await readArtifacts(ctx.db);
+
+  const keptDisk = stored.find((artifact) => artifact.kind === 'watchdog');
+  const keptMemory = stored.find((artifact) => artifact.kind === 'sleep');
+
+  // without both, the backup has nothing to leave out
+  invariant(keptDisk && keptMemory);
+
+  await Bun.write(disk, 'disk at the backup');
+
+  const run = await backups.runBackup();
+
+  const snapshotDir = join(ctx.repoDir, run.snapshotID);
+  const manifest = readFileSync(join(snapshotDir, BACKUP_TREE.manifest), 'utf8');
+  const archivedDisk = BACKUP_TREE.buildDisk(dev.id);
+  const archived = [...new Bun.Glob('**').scanSync(snapshotDir)];
+
+  expect(archived).toIncludeSameMembers([
+    BACKUP_TREE.manifest,
+    archivedDisk,
+    'images/base/config.json',
+    'images/base/rootfs.ext4',
+  ]);
+
+  expect({
+    disk: readFileSync(join(snapshotDir, archivedDisk), 'utf8'),
+    namesKeptDisk: manifest.includes(keptDisk.id),
+    namesKeptMemory: manifest.includes(keptMemory.id),
+    diskHolders: await readArtifactHolders(ctx.db, keptDisk.id),
+    memoryHolders: await readArtifactHolders(ctx.db, keptMemory.id),
+  }).toStrictEqual({
+    disk: 'disk at the backup',
+    namesKeptDisk: false,
+    namesKeptMemory: false,
+    diskHolders: [`watchdog:${dev.id}`],
+    memoryHolders: [`watchdog:${dev.id}`],
+  });
 });
 
 test('#runBackup records the time of impd’s clock in its manifest and its last run', async () => {

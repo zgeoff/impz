@@ -131,6 +131,47 @@ test('it moves the last active time of a busy guest and leaves its last request 
   }).toStrictEqual({ lastActiveAt: new Date(ctx.now()), lastRequestAt: null });
 });
 
+test('it keeps the activity clock through an impd restart and waits the whole idle time', async () => {
+  const ctx = await setupTest();
+
+  await ctx.impd.imps.createImp({ name: 'cedar' });
+
+  ctx.cpu.readTicks = () => 0;
+
+  await ctx.impd.idle.runCheck();
+
+  ctx.advance(20_000);
+
+  const activeAt = new Date(ctx.now());
+
+  ctx.cpu.readTicks = () => 1000;
+
+  await ctx.impd.idle.runCheck();
+
+  // the restart comes later than the use, so a clock that starts again at the restart shows
+  ctx.advance(10_000);
+
+  await ctx.restartImpd();
+
+  ctx.advance(49_999);
+
+  await ctx.impd.idle.runCheck();
+
+  const before = await readImpByName(ctx.db, 'cedar');
+
+  ctx.advance(1);
+
+  await ctx.impd.idle.runCheck();
+
+  const after = await readImpByName(ctx.db, 'cedar');
+
+  expect({
+    before: before?.state,
+    activeAt: before?.lastActiveAt,
+    after: after?.state,
+  }).toStrictEqual({ before: 'running', activeAt, after: 'sleeping' });
+});
+
 test('it shows a caller the last request as now while a proxied WebSocket stays open', async () => {
   const ctx = await setupTest();
 
