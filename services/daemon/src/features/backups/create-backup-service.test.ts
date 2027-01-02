@@ -4392,7 +4392,9 @@ test('#runScheduled ends the backoff of a failed scheduled run after a manual ru
 
   ctx.restic.state.failBackup = true;
 
-  const failed = await backups.runScheduled().catch((error: unknown) => error);
+  await expect(backups.runScheduled()).rejects.toThrowWithMessage(Error, /bucket full/u);
+
+  expect(ctx.restic.readSnapshots()).toBeEmpty();
 
   ctx.restic.state.failBackup = false;
 
@@ -4402,12 +4404,23 @@ test('#runScheduled ends the backoff of a failed scheduled run after a manual ru
 
   const before = ctx.restic.calls.length;
 
-  ctx.advance(5 * 60 * 1000);
+  ctx.advance(5 * 60_000);
 
   await backups.runScheduled();
 
-  expect(failed).toBeInstanceOf(Error);
+  ctx.advance(55 * 60_000 - 1);
+
+  await backups.runScheduled();
+
+  expect(ctx.restic.readSnapshots()).toHaveLength(1);
   expect(ctx.restic.calls.slice(before)).toStrictEqual([]);
+
+  ctx.advance(1);
+
+  await backups.runScheduled();
+
+  expect(ctx.restic.readSnapshots()).toHaveLength(2);
+  expect(ctx.restic.calls.slice(before)).toStrictEqual(['unlock', 'backup', 'forget']);
 });
 
 test('#runScheduled waits twice as long after each failed scheduled run, up to the interval', async () => {
@@ -4418,21 +4431,93 @@ test('#runScheduled waits twice as long after each failed scheduled run, up to t
     backup: buildMockBackupConfig({ intervalS: 3600 }),
   });
 
-  const ticks: boolean[] = [];
+  const start = ctx.now();
+  const attempts: Record<'backup' | 'check', number[]> = { backup: [], check: [] };
 
   ctx.restic.state.failBackup = true;
 
-  for (const minutes of [0, 4, 1, 9, 1, 20, 40, 59, 1]) {
-    ctx.advance(minutes * 60 * 1000);
+  ctx.restic.state.onCommand = (command) => {
+    attempts[command].push((ctx.now() - start) / 60_000);
 
-    const before = ctx.restic.calls.length;
+    return Promise.resolve();
+  };
 
-    await backups.runScheduled().catch(() => {});
+  await expect(backups.runScheduled()).rejects.toThrowWithMessage(Error, /bucket full/u);
 
-    ticks.push(ctx.restic.calls.length > before);
-  }
+  const first = ctx.restic.calls.length;
 
-  expect(ticks).toStrictEqual([true, false, true, false, true, true, true, false, true]);
+  ctx.advance(4 * 60_000);
+
+  await backups.runScheduled();
+
+  ctx.advance(60_000 - 1);
+
+  await backups.runScheduled();
+
+  expect(ctx.restic.calls.slice(first)).toStrictEqual([]);
+
+  ctx.advance(1);
+
+  await expect(backups.runScheduled()).rejects.toThrowWithMessage(Error, /bucket full/u);
+
+  const second = ctx.restic.calls.length;
+
+  ctx.advance(9 * 60_000);
+
+  await backups.runScheduled();
+
+  ctx.advance(60_000 - 1);
+
+  await backups.runScheduled();
+
+  expect(ctx.restic.calls.slice(second)).toStrictEqual([]);
+
+  ctx.advance(1);
+
+  await expect(backups.runScheduled()).rejects.toThrowWithMessage(Error, /bucket full/u);
+
+  const third = ctx.restic.calls.length;
+
+  ctx.advance(20 * 60_000 - 1);
+
+  await backups.runScheduled();
+
+  expect(ctx.restic.calls.slice(third)).toStrictEqual([]);
+
+  ctx.advance(1);
+
+  await expect(backups.runScheduled()).rejects.toThrowWithMessage(Error, /bucket full/u);
+
+  const fourth = ctx.restic.calls.length;
+
+  ctx.advance(40 * 60_000 - 1);
+
+  await backups.runScheduled();
+
+  expect(ctx.restic.calls.slice(fourth)).toStrictEqual([]);
+
+  ctx.advance(1);
+
+  await expect(backups.runScheduled()).rejects.toThrowWithMessage(Error, /bucket full/u);
+
+  const fifth = ctx.restic.calls.length;
+
+  ctx.advance(59 * 60_000);
+
+  await backups.runScheduled();
+
+  ctx.advance(60_000 - 1);
+
+  await backups.runScheduled();
+
+  expect(ctx.restic.calls.slice(fifth)).toStrictEqual([]);
+
+  ctx.advance(1);
+
+  await expect(backups.runScheduled()).rejects.toThrowWithMessage(Error, /bucket full/u);
+
+  expect(attempts.backup).toStrictEqual([0, 5, 15, 35, 75, 135]);
+  expect(ctx.restic.readSnapshots()).toBeEmpty();
 });
 
 test('#runScheduled waits the whole interval again after a scheduled run that succeeds past a failure', async () => {
@@ -4445,7 +4530,9 @@ test('#runScheduled waits the whole interval again after a scheduled run that su
 
   ctx.restic.state.failBackup = true;
 
-  await backups.runScheduled().catch(() => {});
+  await expect(backups.runScheduled()).rejects.toThrowWithMessage(Error, /bucket full/u);
+
+  expect(ctx.restic.readSnapshots()).toBeEmpty();
 
   ctx.restic.state.failBackup = false;
 
@@ -4453,19 +4540,30 @@ test('#runScheduled waits the whole interval again after a scheduled run that su
 
   await backups.runScheduled();
 
-  const ticks: boolean[] = [];
+  expect(ctx.restic.readSnapshots()).toHaveLength(1);
 
-  for (const minutes of [5, 25, 30]) {
-    ctx.advance(minutes * 60 * 1000);
+  const before = ctx.restic.calls.length;
 
-    const before = ctx.restic.calls.length;
+  ctx.advance(5 * 60_000);
 
-    await backups.runScheduled();
+  await backups.runScheduled();
 
-    ticks.push(ctx.restic.calls.length > before);
-  }
+  ctx.advance(25 * 60_000);
 
-  expect(ticks).toStrictEqual([false, false, true]);
+  await backups.runScheduled();
+
+  ctx.advance(30 * 60_000 - 1);
+
+  await backups.runScheduled();
+
+  expect(ctx.restic.calls.slice(before)).toStrictEqual([]);
+
+  ctx.advance(1);
+
+  await backups.runScheduled();
+
+  expect(ctx.restic.readSnapshots()).toHaveLength(2);
+  expect(ctx.restic.calls.slice(before)).toStrictEqual(['unlock', 'backup', 'forget']);
 });
 
 test('#listWarnings says that another process has the repository, and never what restic said', async () => {

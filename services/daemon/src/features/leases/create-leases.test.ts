@@ -9,7 +9,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { RPCHandler } from '@orpc/server/fetch';
-import { ignoreRejection, isRecord, toSettledResult } from '@zgeoff/std';
+import { isRecord, toSettledResult } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../core/rows/list-imps';
@@ -22,7 +22,9 @@ import { NOTHING_LEFT, readMoveLeftovers } from '../../test-utils/features/read-
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { seedImpClaim } from '../../test-utils/platform/seed-imp-claim';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
+import { waitForInterruption } from '../../test-utils/platform/wait-for-interruption';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { buildHostFault } from './test-utils/build-host-fault';
 import { createLeaseReadGate } from './test-utils/create-lease-read-gate';
 import { seedStoredLeases } from './test-utils/seed-leases';
 import type { Principal } from './types';
@@ -99,8 +101,19 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   const sendToImpd = (request: Request) => harness.impd.api.app.handle(request);
 
   return Object.assign(harness, {
+    stack,
     events,
     observeSilentAgent,
+    readFault: async (id: string) => {
+      const [ended] = await harness.impd.tableCore.readViewImps([id]);
+
+      return {
+        state: ended?.state,
+        fault: ended?.hasHostFaultHold,
+        boot: ended?.hostFaultBootID,
+        rows: await readLeaseRows(id),
+      };
+    },
     readLeaseRows,
     readRelease,
     sendToImpd,
@@ -2586,9 +2599,7 @@ test.each([
 
     const stopping = ctx.client.imps[row.command]({ name: imp.id, force: true });
 
-    ignoreRejection(stopping, 'the restarted daemon finishes the forced stop');
-
-    await Promise.race([killer.stopped, stopping]);
+    await waitForInterruption(killer.stopped, stopping);
 
     const cut = await ctx.readRelease(imp.id, head);
     const [cutImp] = await ctx.impd.tableCore.readViewImps([imp.id]);
@@ -2653,9 +2664,7 @@ test('it finishes the lease cleanup when a forced sleep resumes under a claim', 
 
   const sleeping = ctx.client.imps.sleep({ name: imp.id, force: true });
 
-  ignoreRejection(sleeping, 'the restarted daemon finishes the forced sleep');
-
-  await Promise.race([killer.stopped, sleeping]);
+  await waitForInterruption(killer.stopped, sleeping);
 
   const cut = await ctx.readRelease(imp.id, head);
 
@@ -3021,11 +3030,12 @@ test.each([
 
     const restarting = ctx.observeSilentAgent(imp.id);
 
-    ignoreRejection(restarting, 'the restarted daemon finishes the restart');
-
-    await Promise.race([killer.stopped, restarting]);
+    await waitForInterruption(killer.stopped, restarting);
 
     const cut = await ctx.readLeaseRows(imp.id);
+    const [interrupted] = await readOperationsOfKind(ctx.db, 'imp.restart');
+
+    expect(interrupted?.steps.find((step) => step.name === 'stop')?.state).toBe('succeeded');
 
     await ctx.restartImpd(undefined, {
       env: { IMP_RAM_BUDGET_MIB: row.budget, IMP_BOOT_RESERVE_PERCENT: '100' },
@@ -3078,9 +3088,7 @@ test.each([
 
     const removing = ctx.client.imps.remove({ name: imp.id });
 
-    ignoreRejection(removing, 'the restarted daemon finishes the removal');
-
-    await Promise.race([killer.stopped, removing]);
+    await waitForInterruption(killer.stopped, removing);
 
     const cut = await ctx.readLeaseRows(imp.id);
     const [record] = await ctx.impd.tableCore.readViewImps([imp.id]);
@@ -3539,29 +3547,14 @@ test.each([
   { kind: 'imp.restart', name: 'stop', state: 'running', expected: 'stopped' },
   { kind: 'vm.restore-boot', name: 'launch', state: 'succeeded', expected: 'error' },
   { kind: 'imp.restart', name: 'boot', state: 'succeeded', expected: 'error' },
-  { kind: 'vm.sleep', name: 'writeMemory', state: 'running', expected: 'stopped' },
 ] as const)('it keeps lease rows when a kernel fault interrupts $kind at $name', async (row) => {
   const killer = buildOperationKiller({ moment: 'after-commit', stopAt: 1, step: row });
-
-  const faulted = new Set<string>();
-
-  const boot = '4139d5fe-7cfd-4d5c-bfd7-f181776def53';
+  const fault = buildHostFault();
 
   const ctx = await setupTest({
     env: { IMP_WATCHDOG_ACTION: 'snapshot', IMP_WATCHDOG_TIMEOUT_S: '10' },
+    boundaries: { imps: { kernelOops: fault.watch } },
     wrapDatabase: killer.wrap,
-    boundaries: {
-      imps: {
-        kernelOops: {
-          readFlag: () => (faulted.size === 0 ? 'clear' : 'set'),
-          isOopsed: () => faulted.size > 0,
-          readOopsSeenAt: (baseline) =>
-            baseline === true && faulted.size > 0 ? Date.UTC(2026, 0, 1, 1) : null,
-          readCurrentBootId: () => boot,
-          readOopsOwners: () => faulted,
-        },
-      },
-    },
   });
 
   await ctx.createTestImage('ubuntu');
@@ -3575,19 +3568,19 @@ test.each([
 
   const restarting = ctx.observeSilentAgent(imp.id);
 
-  ignoreRejection(restarting, 'the next daemon recovers the kernel fault');
-
-  await Promise.race([killer.stopped, restarting]);
+  await waitForInterruption(killer.stopped, restarting);
 
   const [cut] = await ctx.impd.tableCore.readViewImps([imp.id]);
-  const [child] = await readOperationsOfKind(ctx.db, 'vm.restore-boot');
+  const [interrupted] = await readOperationsOfKind(ctx.db, row.kind);
 
-  const params = child?.params;
+  expect(interrupted?.steps.find((step) => step.name === row.name)?.state).toBe(row.state);
+
+  const params = interrupted?.params;
   const vmID = row.kind === 'vm.restore-boot' && isRecord(params) ? params['vmId'] : cut?.vmID;
 
   invariant(typeof vmID === 'string');
 
-  faulted.add(vmID);
+  fault.owners.add(vmID);
   ctx.fake.alive.clear();
 
   await ctx.restartImpd();
@@ -3598,13 +3591,107 @@ test.each([
     expect(work?.state).toBe('succeeded');
   });
 
-  const [ended] = await ctx.impd.tableCore.readViewImps([imp.id]);
-  const rows = await ctx.readLeaseRows(imp.id);
+  const result = await ctx.readFault(imp.id);
 
-  expect({
-    state: ended?.state,
-    fault: ended?.hasHostFaultHold,
-    boot: ended?.hostFaultBootID,
-    rows,
-  }).toStrictEqual({ state: row.expected, fault: true, boot, rows: before });
+  expect(result).toStrictEqual({
+    state: row.expected,
+    fault: true,
+    boot: fault.bootID,
+    rows: before,
+  });
+});
+
+test('it keeps lease rows when a kernel fault follows a completed watchdog restart', async () => {
+  const fault = buildHostFault();
+
+  const ctx = await setupTest({
+    env: { IMP_WATCHDOG_ACTION: 'snapshot', IMP_WATCHDOG_TIMEOUT_S: '10' },
+    boundaries: { imps: { kernelOops: fault.watch } },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'willow' });
+
+  await ctx.client.leases.acquire({ name: imp.id, label: 'build', ttlSeconds: 900 });
+  await ctx.client.imps.hold({ name: imp.id, seconds: 600 });
+
+  const before = await ctx.readLeaseRows(imp.id);
+
+  await ctx.observeSilentAgent(imp.id);
+
+  const [work] = await readOperationsOfKind(ctx.db, 'imp.restart');
+  const [cut] = await ctx.impd.tableCore.readViewImps([imp.id]);
+
+  invariant(
+    work?.state === 'succeeded' && typeof cut?.vmID === 'string' && cut.vmID.length > 0,
+    'The watchdog restart must finish first.',
+  );
+
+  fault.owners.add(cut.vmID);
+  ctx.fake.alive.clear();
+
+  await ctx.restartImpd();
+
+  const after = await readOperationsOfKind(ctx.db, 'imp.restart');
+  const result = await ctx.readFault(imp.id);
+
+  expect(after.map((entry) => [entry.id, entry.state])).toStrictEqual([[work.id, 'succeeded']]);
+  expect(result).toStrictEqual({ state: 'stopped', fault: true, boot: fault.bootID, rows: before });
+});
+
+test('it keeps lease rows when a kernel fault interrupts the watchdog memory write', async () => {
+  const fault = buildHostFault();
+
+  const ctx = await setupTest({
+    env: { IMP_WATCHDOG_ACTION: 'snapshot', IMP_WATCHDOG_TIMEOUT_S: '10' },
+    boundaries: { imps: { kernelOops: fault.watch } },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'willow' });
+
+  await ctx.client.leases.acquire({ name: imp.id, label: 'build', ttlSeconds: 900 });
+  await ctx.client.imps.hold({ name: imp.id, seconds: 600 });
+
+  const before = await ctx.readLeaseRows(imp.id);
+
+  const writing = ctx.fake.holdCall('writeMemory', 'before');
+
+  // If a check failed before restart, park the old caller before it can recreate the run directory.
+  ctx.stack.defer(() => {
+    ctx.fake.startGeneration();
+    writing.release();
+  });
+
+  await waitForInterruption(writing.reached, ctx.observeSilentAgent(imp.id));
+
+  const [capture] = await readOperationsOfKind(ctx.db, 'files.capture');
+  const restarts = await readOperationsOfKind(ctx.db, 'imp.restart');
+  const [cut] = await ctx.impd.tableCore.readViewImps([imp.id]);
+
+  invariant(
+    capture &&
+      capture.steps.some((step) => step.name === 'stage' && step.state === 'running') &&
+      restarts.length === 0 &&
+      typeof cut?.vmID === 'string' &&
+      cut.vmID.length > 0,
+    'The watchdog must still be capturing memory before the restart.',
+  );
+
+  fault.owners.add(cut.vmID);
+  ctx.fake.alive.clear();
+
+  const restarting = ctx.restartImpd();
+
+  writing.release();
+
+  await restarting;
+
+  const after = await readOperationsOfKind(ctx.db, 'files.capture');
+  const result = await ctx.readFault(imp.id);
+
+  expect(after.map((entry) => [entry.id, entry.state])).toStrictEqual([[capture.id, 'failed']]);
+  expect(result).toStrictEqual({ state: 'stopped', fault: true, boot: fault.bootID, rows: before });
 });

@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 import { readOperationsOfKind } from '@impz/durable';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { getStubPid } from '../../../test-utils/core/get-stub-pid';
@@ -10,8 +9,9 @@ import { buildCatalogStop } from '../../../test-utils/platform/build-catalog-sto
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { buildTransactionFailure } from '../../../test-utils/platform/build-transaction-failure';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
+import { waitForInterruption } from '../../../test-utils/platform/wait-for-interruption';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
-import { removeGroupRecord } from '../../../vm/backends/firecracker/group-record';
+import { readGroupRecord, removeGroupRecord } from '../../../vm/backends/firecracker/group-record';
 import { buildImpVmPaths } from '../../../vm/storage/vm-paths';
 import { readTaggedArtifact } from '../../files/artifacts/read-tagged-artifact';
 import { buildSleepTag } from '../../files/build-sleep-tag';
@@ -167,9 +167,7 @@ test.each([
 
   const sleeping = ctx.client.imps.sleep({ name: 'sumac', force: true });
 
-  ignoreRejection(sleeping, 'interrupted by the simulated crash');
-
-  await Promise.race([killer.stopped, sleeping]);
+  await waitForInterruption(killer.stopped, sleeping);
 
   const cut = await read();
 
@@ -212,13 +210,19 @@ test('it finishes staged memory when rollback removed the dead VM group before r
 
   const sleeping = ctx.client.imps.sleep({ name: 'hazel', force: true });
 
-  ignoreRejection(sleeping, 'impd restarts during the memory commit');
-
-  await Promise.race([killer.stopped, sleeping]);
+  await waitForInterruption(killer.stopped, sleeping);
 
   const paths = buildImpVmPaths(ctx.storage.resolveImpPaths(imp.id));
 
+  const [interrupted] = await readOperationsOfKind(ctx.db, 'vm.forced-sleep');
+
+  expect(interrupted?.steps.find((step) => step.name === 'commitMemory')?.state).toBe('running');
+  expect(ctx.fake.alive.size).toBe(0);
+  expect(readGroupRecord(paths)?.vmm?.pid).toBeNumber();
+
   removeGroupRecord(paths);
+
+  expect(readGroupRecord(paths)).toBeNull();
 
   await ctx.restartImpd();
 

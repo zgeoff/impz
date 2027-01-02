@@ -1164,7 +1164,7 @@ test('it closes the ports it opened when a later startup step fails', async () =
         IMP_BROKER_PORT: String(taken.port),
       },
     }),
-  ).rejects.toThrow();
+  ).rejects.toMatchObject({ code: 'EADDRINUSE', syscall: 'listen', port: taken.port });
 
   const api = Bun.listen({ hostname: '0.0.0.0', port: apiPort, socket: { data: () => {} } });
 
@@ -3401,8 +3401,12 @@ test('it goes on with a create whose boot fails once impd is stopping', async ()
   ctx.fake.queue('boot', 'fail');
   gate.release();
 
-  await creating;
-  await closing;
+  const [created] = await Promise.all([creating, closing]);
+
+  expect(created).toMatchObject({
+    status: 'rejected',
+    reason: { message: expect.stringMatching(/^boot failed: no agent(?:\n|$)/u) },
+  });
 
   const [cut] = await readOperationsOfKind(ctx.db, 'imp.new');
 
@@ -3463,9 +3467,12 @@ test('it refuses a call that waits behind a restore that a stop of impd cuts', a
   swap.reject(new Error('the swap was interrupted'));
 
   const waited = await waiting;
+  const [restored] = await Promise.all([restoring, closing]);
 
-  await restoring;
-  await closing;
+  expect(restored).toMatchObject({
+    status: 'rejected',
+    reason: { code: 'SERVICE_UNAVAILABLE', message: 'impd is stopping' },
+  });
 
   const [cut] = await readOperationsOfKind(ctx.db, 'imp.restore');
 
@@ -3536,7 +3543,11 @@ test('it releases the resolver UDP port after a failed TCP bind', async () => {
     occupied.stop(true);
   });
 
-  await expect(setupTest({ env: { IMP_EGRESS_DNS_PORT: String(port) } })).rejects.toThrow();
+  await expect(setupTest({ env: { IMP_EGRESS_DNS_PORT: String(port) } })).rejects.toMatchObject({
+    code: 'EADDRINUSE',
+    syscall: 'listen',
+    port,
+  });
 
   const socket = await Bun.udpSocket({ hostname: '0.0.0.0', port });
 

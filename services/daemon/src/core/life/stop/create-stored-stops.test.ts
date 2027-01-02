@@ -10,6 +10,7 @@ import { buildCatalogStop } from '../../../test-utils/platform/build-catalog-sto
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
 import { seedImpClaim } from '../../../test-utils/platform/seed-imp-claim';
+import { waitForInterruption } from '../../../test-utils/platform/wait-for-interruption';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { readImpById } from '../../rows/list-imps';
 import { withImpTransaction } from '../../rows/with-imp-transaction';
@@ -127,9 +128,7 @@ test.each([
 
     const stopping = ctx.client.imps.stop({ name: ctx.name, force: true });
 
-    ignoreRejection(stopping, 'the next daemon finishes the forced stop');
-
-    await Promise.race([killer.stopped, stopping]);
+    await waitForInterruption(killer.stopped, stopping);
 
     const cut = await ctx.read();
 
@@ -822,6 +821,8 @@ test('it records a startup kernel fault when the stored stop precedes VM reconci
   await Promise.race([killer.stopped, stopping]);
 
   const current = await ctx.read();
+
+  expect(current.work?.steps.find((step) => step.name === 'stop')?.state).toBe('running');
 
   invariant(typeof current.row?.vmId === 'string');
 

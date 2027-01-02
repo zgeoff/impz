@@ -16,6 +16,7 @@ import {
   encodeMessageFrame,
 } from '@impz/agent-protocol';
 import type { ImpClient } from '@impz/client';
+import { readOperationsOfKind } from '@impz/durable';
 import { awaitWhileAdvancing } from '@impz/shared/test-utils/await-while-advancing';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { readInBackground } from '@impz/shared/test-utils/read-in-background';
@@ -2468,10 +2469,16 @@ test.each([
 
   const sleeping = ctx.client.imps.sleep({ name: imp.name, force: example.force });
 
-  ignoreRejection(sleeping, 'the daemon exits at the sleep commit');
+  const first = await Promise.race([
+    sleeping.then(() => 'slept'),
+    killer.stopped.then(() => 'interrupted'),
+  ]);
 
-  await Promise.race([killer.stopped, sleeping]);
+  invariant(first === 'interrupted', 'The sleep finished before impd reached the interruption.');
 
+  const [sleep] = await readOperationsOfKind(ctx.db, example.kind);
+
+  expect(sleep?.steps.find((step) => step.name === 'commitMemory')?.state).toBe('running');
   expect(ctx.fake.alive.size).toBe(0);
 
   await ctx.restartImpd();
@@ -2876,6 +2883,7 @@ test.each([
     moment: 'after-commit',
     stopAt: 1,
     sent: 0,
+    reconciles: 0,
     services: [],
     ports: [],
   },
@@ -2884,6 +2892,7 @@ test.each([
     moment: 'after-commit',
     stopAt: 2,
     sent: 0,
+    reconciles: 1,
     services: [],
     ports: [],
   },
@@ -2892,6 +2901,7 @@ test.each([
     moment: 'before-commit',
     stopAt: 3,
     sent: 1,
+    reconciles: 1,
     services: ['web'],
     ports: [3000],
   },
@@ -2900,6 +2910,7 @@ test.each([
     moment: 'after-commit',
     stopAt: 3,
     sent: 1,
+    reconciles: 0,
     services: ['web'],
     ports: [3000],
   },
@@ -2925,9 +2936,17 @@ test.each([
     port: 3000,
   });
 
-  ignoreRejection(adding, 'the daemon exits before the add is answered');
+  const first = await Promise.race([
+    adding.then(() => 'added'),
+    killer.stopped.then(() => 'interrupted'),
+  ]);
 
-  await Promise.race([killer.stopped, adding]);
+  invariant(first === 'interrupted', 'The add finished before impd reached the interruption.');
+
+  const reserved = await ctx.readPorts('dev');
+
+  expect(reserved).toStrictEqual([{ name: 'web', port: 3000 }]);
+
   await ctx.restartImpd();
 
   await waitFor(() => expect(ctx.impd.imps.checkMovable(imp.id)).resolves.toBeNull());
@@ -2938,12 +2957,14 @@ test.each([
   expect({
     commits: killer.countWrites(),
     sent: guest.requests.filter((request) => request.op === 'services.add-checked').length,
+    reconciles: guest.requests.filter((request) => request.op === 'services.reconcile').length,
     services: listed.services.map((service) => service.name),
     withoutService: listed.addressesWithoutService ?? [],
     ports: ports.map((entry) => entry.port),
   }).toStrictEqual({
     commits: row.stopAt,
     sent: row.sent,
+    reconciles: row.reconciles,
     services: [...row.services],
     withoutService: [],
     ports: [...row.ports],
