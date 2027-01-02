@@ -1,5 +1,479 @@
 # Changelog
 
+## [9.0.0-rc.17](https://github.com/zgeoff/impz/compare/v9.0.0-rc.16...v9.0.0-rc.17) (2027-01-02)
+
+### ⚠ BREAKING CHANGES
+
+- **api:** make an event position name its log ([#2037](https://github.com/zgeoff/impz/issues/2037))
+- **api:** impId, originImpId, operationId, parentId, logId, bootId, snapshotId and clientId are now
+  impID, originImpID, operationID, parentID, logID, bootID, snapshotID and clientID in the API, and
+  ticketId is ticketID in the JSON of impz explain.
+- **api:** answer a backup or a clean-up with its operation
+  ([#2021](https://github.com/zgeoff/impz/issues/2021))
+- **api:** moves.send answers { ticket } before the move has ended. Follow the ticket with
+  moves.status({ ticket, waitSeconds }), which answers why and left, until isOpen is false.
+- **api:** answer a create and a resize with their operations
+  ([#2017](https://github.com/zgeoff/impz/issues/2017))
+- **api:** make a template with a call of its own
+  ([#2000](https://github.com/zgeoff/impz/issues/2000))
+- **api:** give the memory ceiling, backup and cpu of each imp
+  ([#2011](https://github.com/zgeoff/impz/issues/2011))
+- **daemon:** give what an imp's disk takes as one figure
+  ([#1997](https://github.com/zgeoff/impz/issues/1997))
+- **daemon:** give every new imp an identity of its own
+  ([#2003](https://github.com/zgeoff/impz/issues/2003))
+- **api:** answer a fork with its operation ([#1985](https://github.com/zgeoff/impz/issues/1985))
+- **api:** answer a checkpoint or restore with its operation
+  ([#1979](https://github.com/zgeoff/impz/issues/1979))
+- **api:** answer a change or removal with its operation
+  ([#1970](https://github.com/zgeoff/impz/issues/1970))
+- **api:** imps.start, imps.wake, imps.sleep and imps.stop no longer answer with the imp. Read it
+  from result, after the operation has succeeded.
+- **daemon:** list the addresses of an imp, each with its kind
+  ([#1957](https://github.com/zgeoff/impz/issues/1957))
+- **daemon:** say why an imp is awake and when it booted cold
+  ([#1953](https://github.com/zgeoff/impz/issues/1953))
+- **api:** list what a caller may do with an imp
+  ([#1950](https://github.com/zgeoff/impz/issues/1950))
+- **daemon:** remove the unused zfs send and receive
+  ([#1938](https://github.com/zgeoff/impz/issues/1938))
+- **daemon:** say when a move hides the imp that a call wants
+  ([#1935](https://github.com/zgeoff/impz/issues/1935))
+- **daemon:** hide image builders from the imps calls
+  ([#1930](https://github.com/zgeoff/impz/issues/1930))
+- **daemon:** audit.list and audit.refused name an imp in a project as project/name in the field
+  imp, and its identity token does so in the claim imp_name. Both held the bare name.
+- **daemon:** a program that requires the broker is refused with BROKER_NOT_READY in place of
+  PRECONDITION_FAILED with the reason broker_not_ready. The message holds the reason.
+- **daemon:** moves.send answers a ticket, moves.status reads it, and `impz explain` shows the phase
+  of a move and its reason.
+- **daemon:** let telemetry take its own samples
+  ([#1909](https://github.com/zgeoff/impz/issues/1909))
+- **daemon:** let the broker answer its audit calls
+  ([#1870](https://github.com/zgeoff/impz/issues/1870))
+- **daemon:** move tunnels onto the core and the services
+  ([#1873](https://github.com/zgeoff/impz/issues/1873))
+- **daemon:** in system.info, public.records is { live, error, nextAt }.
+- **daemon:** a NOT_FOUND refusal can name the kind "trusted host"
+- **daemon:** answer forks in their own feature
+  ([#1849](https://github.com/zgeoff/impz/issues/1849))
+- **daemon:** say which connections a policy leaves open
+  ([#1855](https://github.com/zgeoff/impz/issues/1855))
+- **daemon:** give tailnet names a part of their own
+  ([#1845](https://github.com/zgeoff/impz/issues/1845))
+- **daemon:** a build that fails in its helper answers BUILD_FAILED with status 422.
+- **daemon:** keep an imp's totals over a restart of impd
+  ([#1810](https://github.com/zgeoff/impz/issues/1810))
+- **daemon:** take a grant from an imp that is moving
+  ([#1807](https://github.com/zgeoff/impz/issues/1807))
+- **daemon:** give the watchdog its own folder ([#1788](https://github.com/zgeoff/impz/issues/1788))
+- events.stream and events.list need after. Call events.snapshot for the imps and the position to go
+  on from. A Reset ends the stream, and is the one event of a page.
+- **daemon:** run an api create as one stored operation
+  ([#1748](https://github.com/zgeoff/impz/issues/1748))
+
+### Features
+
+- answer whether an imp fits a host ([#1750](https://github.com/zgeoff/impz/issues/1750))
+  ([1ffa2ec](https://github.com/zgeoff/impz/commit/1ffa2eca58edf9727e31e41140f96e2e7c69b863))
+- **api:** answer a backup or a clean-up with its operation
+  ([#2021](https://github.com/zgeoff/impz/issues/2021))
+  ([733f599](https://github.com/zgeoff/impz/commit/733f599db7f7fe30d0feb3ddef179c86c50b6fb8))
+- **api:** answer a change or removal with its operation
+  ([#1970](https://github.com/zgeoff/impz/issues/1970))
+  ([ce0246b](https://github.com/zgeoff/impz/commit/ce0246bef6c9c17c9545af9be433f40749f0f9dd))
+- **api:** answer a checkpoint or restore with its operation
+  ([#1979](https://github.com/zgeoff/impz/issues/1979))
+  ([9798387](https://github.com/zgeoff/impz/commit/9798387d0df12cf5747d0b0c35fc560e137ba3d2))
+- **api:** answer a create and a resize with their operations
+  ([#2017](https://github.com/zgeoff/impz/issues/2017))
+  ([8871586](https://github.com/zgeoff/impz/commit/8871586d6ee5c0b1553ae1b880ee749722cd2acb))
+- **api:** answer a fork with its operation ([#1985](https://github.com/zgeoff/impz/issues/1985))
+  ([e3b2168](https://github.com/zgeoff/impz/commit/e3b21688de273e8d0b605e17eacb1dcb867e735c))
+- **api:** answer a move with its ticket ([#2016](https://github.com/zgeoff/impz/issues/2016))
+  ([edf85c4](https://github.com/zgeoff/impz/commit/edf85c4dfaeb110a7207aeeab8738c0e6526c3ac))
+- **api:** answer a start, sleep and stop with its operation
+  ([#1962](https://github.com/zgeoff/impz/issues/1962))
+  ([bf6a5f3](https://github.com/zgeoff/impz/commit/bf6a5f3405d4fbb1813ccb944b461b819e06c998))
+- **api:** give every id on the wire one spelling
+  ([#2032](https://github.com/zgeoff/impz/issues/2032))
+  ([18d2d61](https://github.com/zgeoff/impz/commit/18d2d61e08d5ad0693e3b114e4fdfb9fa74d7ba7))
+- **api:** give the memory ceiling, backup and cpu of each imp
+  ([#2011](https://github.com/zgeoff/impz/issues/2011))
+  ([e9fab98](https://github.com/zgeoff/impz/commit/e9fab982e11b0199e023ee6ec547f3f23cd47994))
+- **api:** list what a caller may do with an imp
+  ([#1950](https://github.com/zgeoff/impz/issues/1950))
+  ([c689aab](https://github.com/zgeoff/impz/commit/c689aabcdae482b54d18db05fd79677bd09cf306))
+- **api:** make a template with a call of its own
+  ([#2000](https://github.com/zgeoff/impz/issues/2000))
+  ([902c006](https://github.com/zgeoff/impz/commit/902c006d4c7ee88c7ec2eb33a5c1578481bd8135))
+- **api:** make an event position name its log ([#2037](https://github.com/zgeoff/impz/issues/2037))
+  ([bfd6335](https://github.com/zgeoff/impz/commit/bfd633518e0859d8ca4ba3121f298f4e1cf9311d))
+- **checkpoints:** make checkpoint capture durable
+  ([#1721](https://github.com/zgeoff/impz/issues/1721))
+  ([bc074b1](https://github.com/zgeoff/impz/commit/bc074b1c96e1d6e95f82933a341a961323b8d422))
+- **daemon:** add artifact arrival storage ([#1712](https://github.com/zgeoff/impz/issues/1712))
+  ([d77f3a1](https://github.com/zgeoff/impz/commit/d77f3a110eb90decbded0beddf8790b889a2e44d))
+- **daemon:** add move tickets with phases ([#1881](https://github.com/zgeoff/impz/issues/1881))
+  ([84afb5a](https://github.com/zgeoff/impz/commit/84afb5a1c9d31f04eccdf2e1cefff879f281a279))
+- **daemon:** answer forks in their own feature
+  ([#1849](https://github.com/zgeoff/impz/issues/1849))
+  ([6507239](https://github.com/zgeoff/impz/commit/6507239c491ed7d525e77a1e7212d25681410d7b))
+- **daemon:** answer the checkpoint calls in their feature
+  ([#1830](https://github.com/zgeoff/impz/issues/1830))
+  ([efc4e01](https://github.com/zgeoff/impz/commit/efc4e010e25a22ca7da4faecf3de80c50d71f6d0))
+- **daemon:** ask impd's parts around each start and free slot
+  ([#1814](https://github.com/zgeoff/impz/issues/1814))
+  ([885bded](https://github.com/zgeoff/impz/commit/885bded918adc65128fd967eda5642709958aaad))
+- **daemon:** charge host memory by vm ([#1739](https://github.com/zgeoff/impz/issues/1739))
+  ([daa27aa](https://github.com/zgeoff/impz/commit/daa27aa1a67c29c42ee952dae9cc1164bba00844))
+- **daemon:** end a failed build with its step and last lines
+  ([#1811](https://github.com/zgeoff/impz/issues/1811))
+  ([4819a5a](https://github.com/zgeoff/impz/commit/4819a5af96679b69c458f95bc6e8555c78d72f0e))
+- **daemon:** end a guest's broker connections when it stops
+  ([#1877](https://github.com/zgeoff/impz/issues/1877))
+  ([b45412c](https://github.com/zgeoff/impz/commit/b45412c5a4f17591d67cf41ff4295c0ceca87559))
+- **daemon:** enforce and recover imp claims ([#1705](https://github.com/zgeoff/impz/issues/1705))
+  ([4a15ef6](https://github.com/zgeoff/impz/commit/4a15ef6b8d972a99a4d947682fce80e229cac85b))
+- **daemon:** export telemetry from a stored place in the log
+  ([#1804](https://github.com/zgeoff/impz/issues/1804))
+  ([e1caf18](https://github.com/zgeoff/impz/commit/e1caf183eb88c103e69d06fc928275b1193b6498))
+- **daemon:** find imps by label and report ports it can't open
+  ([#1835](https://github.com/zgeoff/impz/issues/1835))
+  ([0a72f37](https://github.com/zgeoff/impz/commit/0a72f37f5dff4432eca5ae025ca4fdca833dd3c6))
+- **daemon:** give a moved imp its grants as it is made
+  ([#1812](https://github.com/zgeoff/impz/issues/1812))
+  ([0a2e77e](https://github.com/zgeoff/impz/commit/0a2e77e50f285f6dc6d7ccbd48335d89a63ba86d))
+- **daemon:** give every new imp an identity of its own
+  ([#2003](https://github.com/zgeoff/impz/issues/2003))
+  ([1a6053f](https://github.com/zgeoff/impz/commit/1a6053fa9393d6df8eb4bfcaff1fb1ac8340e7e4))
+- **daemon:** give host warnings a code in system.info
+  ([#1785](https://github.com/zgeoff/impz/issues/1785))
+  ([aaee934](https://github.com/zgeoff/impz/commit/aaee93455386493b3cebab767b19a5e17db2c794))
+- **daemon:** give public exposure a table of its own
+  ([#1852](https://github.com/zgeoff/impz/issues/1852))
+  ([9fd4fde](https://github.com/zgeoff/impz/commit/9fd4fde68422c835f31d624e47d89107d3bdfe5b))
+- **daemon:** give the broker's refusal a code of its own
+  ([#1892](https://github.com/zgeoff/impz/issues/1892))
+  ([98385d6](https://github.com/zgeoff/impz/commit/98385d6a7f3a51509c4d32da4bb282d427952b32))
+- **daemon:** give what an imp's disk takes as one figure
+  ([#1997](https://github.com/zgeoff/impz/issues/1997))
+  ([c428f4e](https://github.com/zgeoff/impz/commit/c428f4ee359d5f8afa3182ae0593cd50743c2e8f))
+- **daemon:** hand the broker a finished credential
+  ([#1813](https://github.com/zgeoff/impz/issues/1813))
+  ([3de06e4](https://github.com/zgeoff/impz/commit/3de06e42c8415e20f18dd84773185b652c65dc45))
+- **daemon:** hide image builders from the imps calls
+  ([#1930](https://github.com/zgeoff/impz/issues/1930))
+  ([cb660e3](https://github.com/zgeoff/impz/commit/cb660e32e086abebd0f41e3b1c0bdae6fa49ce9a))
+- **daemon:** hold an image's files only while a disk needs them
+  ([#1801](https://github.com/zgeoff/impz/issues/1801))
+  ([b2cb57c](https://github.com/zgeoff/impz/commit/b2cb57ccc81d155dba144b0212ec4610d8bbdc4e))
+- **daemon:** install the broker's certificate at a start
+  ([#1891](https://github.com/zgeoff/impz/issues/1891))
+  ([b2c71b8](https://github.com/zgeoff/impz/commit/b2c71b8662d215bfc455cea8385d27bf5abdeef1))
+- **daemon:** keep a hung guest's memory as its imp's files
+  ([#1884](https://github.com/zgeoff/impz/issues/1884))
+  ([f11898c](https://github.com/zgeoff/impz/commit/f11898c65d8aad1c0bde20f4158885de1fc2c7a3))
+- **daemon:** keep a removed imp's audit by label and owner
+  ([#1819](https://github.com/zgeoff/impz/issues/1819))
+  ([f04a901](https://github.com/zgeoff/impz/commit/f04a901908ab65b87946adf00ece791a23c054a1))
+- **daemon:** keep an ended session ended after a restart
+  ([#1829](https://github.com/zgeoff/impz/issues/1829))
+  ([8f0bbcd](https://github.com/zgeoff/impz/commit/8f0bbcd5a1113208fb31c5b6903a93ecf1897b56))
+- **daemon:** keep an imp's totals over a restart of impd
+  ([#1810](https://github.com/zgeoff/impz/issues/1810))
+  ([c0a93af](https://github.com/zgeoff/impz/commit/c0a93af34b982b9bd80d769fdff45c8e4784bde2))
+- **daemon:** keep checkpoint ids in a restore ([#1841](https://github.com/zgeoff/impz/issues/1841))
+  ([f349eb8](https://github.com/zgeoff/impz/commit/f349eb8f821db53ab727048f08d2b187e4bc4244))
+- **daemon:** keep checkpoints and pins under their own holds
+  ([#1842](https://github.com/zgeoff/impz/issues/1842))
+  ([f50f435](https://github.com/zgeoff/impz/commit/f50f435597c8eb0e9c5f830331bb958aba178d87))
+- **daemon:** keep image names and aliases in rows of their own
+  ([#1787](https://github.com/zgeoff/impz/issues/1787))
+  ([76ddd29](https://github.com/zgeoff/impz/commit/76ddd29657f69e80143fc1dfa9d399b8ea8a6fa4))
+- **daemon:** let a restored copy share its checkpoint files
+  ([#2015](https://github.com/zgeoff/impz/issues/2015))
+  ([e0b9e6d](https://github.com/zgeoff/impz/commit/e0b9e6d24e765089690c56ee204ca916087d145e))
+- **daemon:** let each part report its own gauges
+  ([#1899](https://github.com/zgeoff/impz/issues/1899))
+  ([201ea5b](https://github.com/zgeoff/impz/commit/201ea5b21ac16385a8cc7a0545b5b2a9365a3216))
+- **daemon:** list the addresses of an imp, each with its kind
+  ([#1957](https://github.com/zgeoff/impz/issues/1957))
+  ([176291d](https://github.com/zgeoff/impz/commit/176291d6c77886bbb65bf783a1f12aac6fa97d76))
+- **daemon:** make a moved imp with the one create
+  ([#1774](https://github.com/zgeoff/impz/issues/1774))
+  ([11541a7](https://github.com/zgeoff/impz/commit/11541a7557bd30c24084c6c5082d3ae1c90ff72a))
+- **daemon:** make a restored imp with the one create
+  ([#1773](https://github.com/zgeoff/impz/issues/1773))
+  ([82b76b4](https://github.com/zgeoff/impz/commit/82b76b4f32966f8ae5f05b98892a6a19983c76e3))
+- **daemon:** make templates in a feature of their own
+  ([#1795](https://github.com/zgeoff/impz/issues/1795))
+  ([899c244](https://github.com/zgeoff/impz/commit/899c24468e7a92131a5e1131da10bfd377cfefd7))
+- **daemon:** migrate artifact tags to labelled file holds
+  ([#1699](https://github.com/zgeoff/impz/issues/1699))
+  ([e1c2a4c](https://github.com/zgeoff/impz/commit/e1c2a4c6795b473293058a36c326733badca04e7))
+- **daemon:** migrate guest services to feature ownership
+  ([#1735](https://github.com/zgeoff/impz/issues/1735))
+  ([9fa4539](https://github.com/zgeoff/impz/commit/9fa4539276c1994b4c1952b6490c65a8d40b390a))
+- **daemon:** name the project in identity tokens and audits
+  ([#1896](https://github.com/zgeoff/impz/issues/1896))
+  ([4db5544](https://github.com/zgeoff/impz/commit/4db55445531c9aedfbf0784ab552c8a5a924614c))
+- **daemon:** refuse a create when the image's files are gone
+  ([#1779](https://github.com/zgeoff/impz/issues/1779))
+  ([774f280](https://github.com/zgeoff/impz/commit/774f2809325cd87ce0a0874ae207f3aee96329e9))
+- **daemon:** register part-owned migrations ([#1726](https://github.com/zgeoff/impz/issues/1726))
+  ([17a632e](https://github.com/zgeoff/impz/commit/17a632e7f6e8984f2a77e38383b05333655a5eab))
+- **daemon:** run an api create as one stored operation
+  ([#1748](https://github.com/zgeoff/impz/issues/1748))
+  ([b6a94a0](https://github.com/zgeoff/impz/commit/b6a94a0231433f9df3c6f52d09c500e286653586))
+- **daemon:** say when a move hides the imp that a call wants
+  ([#1935](https://github.com/zgeoff/impz/issues/1935))
+  ([8d25944](https://github.com/zgeoff/impz/commit/8d259442a2a098593c443f07c20e535b21ce3182))
+- **daemon:** say which connections a policy leaves open
+  ([#1855](https://github.com/zgeoff/impz/issues/1855))
+  ([be950fb](https://github.com/zgeoff/impz/commit/be950fbd96502b05a95c07b655cba6b3910043d1))
+- **daemon:** say why an imp is awake and when it booted cold
+  ([#1953](https://github.com/zgeoff/impz/issues/1953))
+  ([db969d0](https://github.com/zgeoff/impz/commit/db969d0a78b53a3091ec1e980e1031255a858780))
+- **daemon:** send an imp to another host by ticket
+  ([#1913](https://github.com/zgeoff/impz/issues/1913))
+  ([4a45c17](https://github.com/zgeoff/impz/commit/4a45c17ddfd03bf2d0286a453e2936e8e592ce66))
+- **daemon:** serve mcp and the oauth pages from their parts
+  ([#1843](https://github.com/zgeoff/impz/issues/1843))
+  ([cf28474](https://github.com/zgeoff/impz/commit/cf284749234cd5ceb8d99ac5e34f51a5ecf074d8))
+- **daemon:** show the certificate's state in host info
+  ([#1888](https://github.com/zgeoff/impz/issues/1888))
+  ([cd5c22f](https://github.com/zgeoff/impz/commit/cd5c22fd7f685ff9937f6666a2b0eff02be1cdd8))
+- **daemon:** take a grant from an imp that is moving
+  ([#1807](https://github.com/zgeoff/impz/issues/1807))
+  ([fd56271](https://github.com/zgeoff/impz/commit/fd56271741dd23422cc35c07a3f8b9c2bfd12aac))
+- **daemon:** take an imp from another host by ticket
+  ([#1894](https://github.com/zgeoff/impz/issues/1894))
+  ([a935f01](https://github.com/zgeoff/impz/commit/a935f01925d18133729d0a9d745dbf7f56541d81))
+- **daemon:** tell a client when an imp leaves or enters sight
+  ([#1770](https://github.com/zgeoff/impz/issues/1770))
+  ([b896d41](https://github.com/zgeoff/impz/commit/b896d41221a0110402b2796132321016745f4c1c))
+- **daemon:** track disk changes and preserve host fault holds
+  ([#1687](https://github.com/zgeoff/impz/issues/1687))
+  ([9533419](https://github.com/zgeoff/impz/commit/95334193f95e4f6a920e95ff8c077f3b8a220909))
+- **daemon:** warn when no backup works for two intervals
+  ([#1834](https://github.com/zgeoff/impz/issues/1834))
+  ([c3a5217](https://github.com/zgeoff/impz/commit/c3a5217d49af76d26394991c641686905597b389))
+- **daemon:** write backups in the new form with their parts
+  ([#1775](https://github.com/zgeoff/impz/issues/1775))
+  ([3e050e9](https://github.com/zgeoff/impz/commit/3e050e9e0717d6e3da9472ec0e4ce7797c4a8424))
+- **dashboard:** find a create again after a break
+  ([#1838](https://github.com/zgeoff/impz/issues/1838))
+  ([fafcd60](https://github.com/zgeoff/impz/commit/fafcd603f1d86eec573b8c8b34edda757b142f0e))
+- **db:** stage nullable imp claim storage ([#1691](https://github.com/zgeoff/impz/issues/1691))
+  ([137ee40](https://github.com/zgeoff/impz/commit/137ee403b561dfedd9a18dc7d794ac88b535fc53))
+- **deploy:** refuse an upgrade while a move is open
+  ([#1780](https://github.com/zgeoff/impz/issues/1780))
+  ([70d5498](https://github.com/zgeoff/impz/commit/70d5498383b36087547a6e1d41a4477f58da1471))
+- give the event snapshot a call of its own ([#1771](https://github.com/zgeoff/impz/issues/1771))
+  ([bb5dba6](https://github.com/zgeoff/impz/commit/bb5dba684e03da51107c7e65171876a413ca6717))
+- **images:** manage image holds through saved files
+  ([#1720](https://github.com/zgeoff/impz/issues/1720))
+  ([24c8278](https://github.com/zgeoff/impz/commit/24c82781f157f713fb929683a05cdd373099b147))
+- **mcp:** wait for any change with operation_wait
+  ([#2024](https://github.com/zgeoff/impz/issues/2024))
+  ([3233ea7](https://github.com/zgeoff/impz/commit/3233ea7245fc4bcfcf9a5553f99f49aaafae7737))
+- preserve checkpoint identity through moves and backups
+  ([#1665](https://github.com/zgeoff/impz/issues/1665))
+  ([e173e6b](https://github.com/zgeoff/impz/commit/e173e6bc5c3524ae50b4b7defad40444636427e4))
+- recover disk growth and measure imp disks at startup
+  ([#1681](https://github.com/zgeoff/impz/issues/1681))
+  ([b6f2c40](https://github.com/zgeoff/impz/commit/b6f2c40dbf69e7c6436ad8c694cee1312c9f3fd1))
+- recover stored checkpoint restores after interruption
+  ([#1666](https://github.com/zgeoff/impz/issues/1666))
+  ([1fb6dce](https://github.com/zgeoff/impz/commit/1fb6dcea4a89d81c351190bbf866550c2ec2e92e))
+- recover watchdog snapshots and cold restarts ([#1679](https://github.com/zgeoff/impz/issues/1679))
+  ([d23f7b5](https://github.com/zgeoff/impz/commit/d23f7b52efbce828cd40b284d051001b425008e3))
+- resume interrupted imp removals under their turns
+  ([#1683](https://github.com/zgeoff/impz/issues/1683))
+  ([b231f87](https://github.com/zgeoff/impz/commit/b231f878f91a392e990cc936a19c3d72af55a02c))
+- stage checkpoint disks by operation and verify swaps on replay
+  ([#1662](https://github.com/zgeoff/impz/issues/1662))
+  ([261c1a4](https://github.com/zgeoff/impz/commit/261c1a47ee6a5693a5d05b6cb7b3b890131a62a9))
+- start and follow durable checkpoint restores ([#1673](https://github.com/zgeoff/impz/issues/1673))
+  ([b19287b](https://github.com/zgeoff/impz/commit/b19287bc9f83a33cb9c1e28ae25f179a1dd96b03))
+- **storage:** finish saved files and streams ([#1719](https://github.com/zgeoff/impz/issues/1719))
+  ([a3a51ab](https://github.com/zgeoff/impz/commit/a3a51ab85b8f77f6484afe51ada80a47f480ae9a))
+- store stops and commit lease releases with imp state
+  ([#1676](https://github.com/zgeoff/impz/issues/1676))
+  ([b58b769](https://github.com/zgeoff/impz/commit/b58b769ece6ddd9949633da58e5a14d102043b46))
+
+### Bug Fixes
+
+- **api:** preserve shared refusals when leases are omitted
+  ([#1713](https://github.com/zgeoff/impz/issues/1713))
+  ([247c55c](https://github.com/zgeoff/impz/commit/247c55c7c39ab4a8fb70fc9b2b30f48c6327f41d))
+- **ci:** isolate move receive restart trials ([#1692](https://github.com/zgeoff/impz/issues/1692))
+  ([b754b7e](https://github.com/zgeoff/impz/commit/b754b7e42924224d534fe5d8d37c97c566adf5ce))
+- **ci:** isolate the disk fork kill trials from unit workers
+  ([a94aeb6](https://github.com/zgeoff/impz/commit/a94aeb6e67753cc141ade5926191130d55e44186))
+- **ci:** run the heavy unit files in two processes
+  ([fa42524](https://github.com/zgeoff/impz/commit/fa42524c19d07893c71097bd7706965fd822d07c))
+- **ci:** steady the unit memory, image push and memory journey
+  ([1b867df](https://github.com/zgeoff/impz/commit/1b867dfc4783635dc1368e7cf9c63e07e704b524))
+- **client:** publish the internal entry @impz/testing imports
+  ([2776b1e](https://github.com/zgeoff/impz/commit/2776b1e6708f960412353628d55fea922d706b5c))
+- **client:** take the internal entry out of the package again
+  ([#1982](https://github.com/zgeoff/impz/issues/1982))
+  ([a6ef0d3](https://github.com/zgeoff/impz/commit/a6ef0d39ed9e27d043d729a40e3896a52b9f674c))
+- **cli:** name a destroyed imp in a lost reverse forward
+  ([#1986](https://github.com/zgeoff/impz/issues/1986))
+  ([c0c9323](https://github.com/zgeoff/impz/commit/c0c932312753a9077253fe6ee2323642aa4f0f84))
+- **cli:** support builds without leases ([#1716](https://github.com/zgeoff/impz/issues/1716))
+  ([6ea731e](https://github.com/zgeoff/impz/commit/6ea731e9babedc5476c4b0dd49e2a24a0fe97597))
+- **daemon:** boot cold from used memory on an old database copy
+  ([#1847](https://github.com/zgeoff/impz/issues/1847))
+  ([8fc153a](https://github.com/zgeoff/impz/commit/8fc153ac023c9471f8eea68f59e911f188996758))
+- **daemon:** bring back every image name from a backup
+  ([#1827](https://github.com/zgeoff/impz/issues/1827))
+  ([99a96df](https://github.com/zgeoff/impz/commit/99a96dff5ba5e576cc3abd514a6028820f52189d))
+- **daemon:** carry an imp's boot history through a move
+  ([#1926](https://github.com/zgeoff/impz/issues/1926))
+  ([0bfb1de](https://github.com/zgeoff/impz/commit/0bfb1de20282f311cd59eb1d8da55d78ecbe8e92))
+- **daemon:** check the caller again once the imp is running
+  ([#1742](https://github.com/zgeoff/impz/issues/1742))
+  ([edfe4e4](https://github.com/zgeoff/impz/commit/edfe4e46d1ff7b34366ee8ea97248af451454aaa))
+- **daemon:** check the write-ahead log before startup
+  ([#1912](https://github.com/zgeoff/impz/issues/1912))
+  ([e81d9d9](https://github.com/zgeoff/impz/commit/e81d9d93039b738ebd40a5cf10bcba52eea504a5))
+- **daemon:** commit optional sleep hooks with sleep state
+  ([#1697](https://github.com/zgeoff/impz/issues/1697))
+  ([d5afeae](https://github.com/zgeoff/impz/commit/d5afeae21e2f2eb60ef4403f8160ce04c96d18af))
+- **daemon:** count a silence anew once somebody has the imp
+  ([#1869](https://github.com/zgeoff/impz/issues/1869))
+  ([8901f21](https://github.com/zgeoff/impz/commit/8901f21a6f38bed1c9a58c009f4170d7851ba4c7))
+- **daemon:** count no claimed imp as one the governor can sleep
+  ([#1765](https://github.com/zgeoff/impz/issues/1765))
+  ([9fb9418](https://github.com/zgeoff/impz/commit/9fb94182349feea32c0074f09559801f93b4fa2c))
+- **daemon:** end a build upload when its session logs out
+  ([#1858](https://github.com/zgeoff/impz/issues/1858))
+  ([7c39a12](https://github.com/zgeoff/impz/commit/7c39a128c59a70c4941877bf3bf7075845430351))
+- **daemon:** end a build's helper when its client leaves early
+  ([#1808](https://github.com/zgeoff/impz/issues/1808))
+  ([7b75453](https://github.com/zgeoff/impz/commit/7b75453558afdf5bcb14c06c26664cc576edb572))
+- **daemon:** end a log follow when its token goes
+  ([39eee53](https://github.com/zgeoff/impz/commit/39eee5309e9f1cfb6270e30f94851dfb76b0a52e))
+- **daemon:** evict unused images whatever fills the disk
+  ([#1689](https://github.com/zgeoff/impz/issues/1689))
+  ([9540c07](https://github.com/zgeoff/impz/commit/9540c075bfab95e1c4f61031ba72eae156fef0d8))
+- **daemon:** file a broker audit row under the imp's project now
+  ([#1793](https://github.com/zgeoff/impz/issues/1793))
+  ([76867af](https://github.com/zgeoff/impz/commit/76867af76b3dedf408088081f5d4543091c76e41))
+- **daemon:** find an image again when it goes during a create
+  ([#2018](https://github.com/zgeoff/impz/issues/2018))
+  ([6628484](https://github.com/zgeoff/impz/commit/662848423a5a347d197e7df322f337ee220a97b1))
+- **daemon:** finish the session logs before impd stops
+  ([#1862](https://github.com/zgeoff/impz/issues/1862))
+  ([cd2fd3e](https://github.com/zgeoff/impz/commit/cd2fd3e3bb406ce088ce48fc95e5ba0f4574a345))
+- **daemon:** go on with cut work after a stop ([#1882](https://github.com/zgeoff/impz/issues/1882))
+  ([709788b](https://github.com/zgeoff/impz/commit/709788b0380d84c036540dcf2cdb0abb77aa0e6d))
+- **daemon:** keep a template's zfs disk when its image goes
+  ([#1794](https://github.com/zgeoff/impz/issues/1794))
+  ([0364044](https://github.com/zgeoff/impz/commit/03640447896618b746928e460e2d0b748165e384))
+- **daemon:** keep lease fixtures with their owner
+  ([#1728](https://github.com/zgeoff/impz/issues/1728))
+  ([5c2d9b2](https://github.com/zgeoff/impz/commit/5c2d9b241b02061a1b4ecbe502e39e72ad03af47))
+- **daemon:** keep one row in the event log for each fact
+  ([#1977](https://github.com/zgeoff/impz/issues/1977))
+  ([e98a454](https://github.com/zgeoff/impz/commit/e98a4541500d11f0d9efc749fc7fa90518ffd112))
+- **daemon:** let an imp sleep after a restore on zfs
+  ([#2030](https://github.com/zgeoff/impz/issues/2030))
+  ([973683c](https://github.com/zgeoff/impz/commit/973683cda550b6049d1727ed12a98a9a4d68540a))
+- **daemon:** name no hidden imp in a refused create
+  ([#1755](https://github.com/zgeoff/impz/issues/1755))
+  ([c2c4a53](https://github.com/zgeoff/impz/commit/c2c4a532e0a4214ccad446a95b24627f3a8c4717))
+- **daemon:** name the unknown table when impd refuses to start
+  ([#1741](https://github.com/zgeoff/impz/issues/1741))
+  ([99903fd](https://github.com/zgeoff/impz/commit/99903fd1920f51d379bb2a2b9dd006b247336154))
+- **daemon:** name unfinished work before a stop returns
+  ([#1762](https://github.com/zgeoff/impz/issues/1762))
+  ([6392e18](https://github.com/zgeoff/impz/commit/6392e18f536704e90f3f85404e985ad128386566))
+- **daemon:** pull again when a builder pull fails to copy a blob
+  ([9c9c4d7](https://github.com/zgeoff/impz/commit/9c9c4d77ad03aebc9295c1fc99da73310ca1bd1a))
+- **daemon:** recover interrupted vm launches during exec
+  ([#1715](https://github.com/zgeoff/impz/issues/1715))
+  ([42e8e4f](https://github.com/zgeoff/impz/commit/42e8e4f5865ac8a62daf1bf9d3ff6722619a8888))
+- **daemon:** refuse a waiting write whose oauth grant ended
+  ([#1833](https://github.com/zgeoff/impz/issues/1833))
+  ([a00e583](https://github.com/zgeoff/impz/commit/a00e583637d3bf42b7610c4623f1572676b6ba87))
+- **daemon:** refuse an image add whose reference gives no name
+  ([#2054](https://github.com/zgeoff/impz/issues/2054))
+  ([9e960e9](https://github.com/zgeoff/impz/commit/9e960e9980de48c6081e358a7f06e498679b8da9))
+- **daemon:** refuse an ssh login whose signature check fails
+  ([#1875](https://github.com/zgeoff/impz/issues/1875))
+  ([1fcb62a](https://github.com/zgeoff/impz/commit/1fcb62a5b520c9ac070b4d87265e96e53253e45c))
+- **daemon:** refuse newer databases before startup cleanup
+  ([#1709](https://github.com/zgeoff/impz/issues/1709))
+  ([3157435](https://github.com/zgeoff/impz/commit/31574359c88c8ced35b6c9ada192afd7613d7473))
+- **daemon:** reject stale vm end reports ([#1693](https://github.com/zgeoff/impz/issues/1693))
+  ([87846ec](https://github.com/zgeoff/impz/commit/87846ec74ebebd9ca90243ad3769d7010f8845df))
+- **daemon:** remember for ever which imps a host handed over
+  ([#1959](https://github.com/zgeoff/impz/issues/1959))
+  ([ac348d6](https://github.com/zgeoff/impz/commit/ac348d6b8dac99ad1081a506e7e6f018c4632a52))
+- **daemon:** require declared imp field providers at startup
+  ([#1700](https://github.com/zgeoff/impz/issues/1700))
+  ([5a03862](https://github.com/zgeoff/impz/commit/5a03862b065dae5e47ca17b2fdbfce40dce01934))
+- **daemon:** restore the client import in the impd test
+  ([574a9d7](https://github.com/zgeoff/impz/commit/574a9d7a606c03fb238124f816e44e51c066a278))
+- **daemon:** stop builder removal retries once impd stops
+  ([8d3ece6](https://github.com/zgeoff/impz/commit/8d3ece6a8563292356f2c77272225783a6e84710))
+- **daemon:** support builds without commands ([#1730](https://github.com/zgeoff/impz/issues/1730))
+  ([aab47fb](https://github.com/zgeoff/impz/commit/aab47fbc830a0c352e3c90b3fb7c4495bda1a3f1))
+- **deploy:** name restore-db.sh in upgrade.sh's rollback line
+  ([#2036](https://github.com/zgeoff/impz/issues/2036))
+  ([bdafce2](https://github.com/zgeoff/impz/commit/bdafce2d7262c57a4a8a90424f207bd413c02418))
+- **deps:** keep a shared mcp sign-in alive ([#2070](https://github.com/zgeoff/impz/issues/2070))
+  ([2177903](https://github.com/zgeoff/impz/commit/21779035c877ec71cfe08fabc7727e85d4eec0d4))
+- **deps:** update minimatch to fix an audit advisory
+  ([be83544](https://github.com/zgeoff/impz/commit/be8354403d4db499b046c6c472621d4ae7b7d9cd))
+- **deps:** update node-forge to fix advisories
+  ([#1690](https://github.com/zgeoff/impz/issues/1690))
+  ([5bf8e02](https://github.com/zgeoff/impz/commit/5bf8e02dabdb0bd140a02d8d4e6dd1817f69c3f9))
+- **host:** retry a registry dial that times out in oci-fetch
+  ([6121f36](https://github.com/zgeoff/impz/commit/6121f3663ae796196ca787ac19143afcffa95df7))
+- **mcp:** load the packed @impz/testing beside the published client
+  ([#1975](https://github.com/zgeoff/impz/issues/1975))
+  ([0cdad8e](https://github.com/zgeoff/impz/commit/0cdad8e0043cb725a59e97da7a24115ff7a6d672))
+- **testing:** dispatch pending signals before bootstrap advances
+  ([#1710](https://github.com/zgeoff/impz/issues/1710))
+  ([7fd9a1f](https://github.com/zgeoff/impz/commit/7fd9a1f6c17bf89bf1890e395137abffade35fa3))
+- **testing:** let stub agents outlive a client that hangs up
+  ([f46897a](https://github.com/zgeoff/impz/commit/f46897ad272e6a6983b91c3465d4e14fe1928b73))
+- **testing:** release interrupted daemons and test contexts
+  ([#1908](https://github.com/zgeoff/impz/issues/1908))
+  ([8d3a749](https://github.com/zgeoff/impz/commit/8d3a74905d379abd45a89f7fb0c8acb1e4082865))
+- **tunnels:** require stable ownership of reverse forwards
+  ([#1682](https://github.com/zgeoff/impz/issues/1682))
+  ([93c661f](https://github.com/zgeoff/impz/commit/93c661ffad5ffdd7a6981c4394085eeeebcb7850))
+
+### Code Refactoring
+
+- **daemon:** give tailnet names a part of their own
+  ([#1845](https://github.com/zgeoff/impz/issues/1845))
+  ([5ecb566](https://github.com/zgeoff/impz/commit/5ecb5665fb7264490346f44e4ed5e8ccebfe6340))
+- **daemon:** give the watchdog its own folder ([#1788](https://github.com/zgeoff/impz/issues/1788))
+  ([fe7fde5](https://github.com/zgeoff/impz/commit/fe7fde5809fa3de35d65c424e1819d408202d603))
+- **daemon:** keep trusted hosts in the moves feature
+  ([#1863](https://github.com/zgeoff/impz/issues/1863))
+  ([1fff47b](https://github.com/zgeoff/impz/commit/1fff47b78cee6d9b17a6db23173194717ae21313))
+- **daemon:** let telemetry take its own samples
+  ([#1909](https://github.com/zgeoff/impz/issues/1909))
+  ([07c15e9](https://github.com/zgeoff/impz/commit/07c15e9a3d25bd55de4c8eccf894ab5cecd3e240))
+- **daemon:** let the broker answer its audit calls
+  ([#1870](https://github.com/zgeoff/impz/issues/1870))
+  ([50655c4](https://github.com/zgeoff/impz/commit/50655c4813a62fd7d1f02ec9e58b6db535177e8e))
+- **daemon:** move tunnels onto the core and the services
+  ([#1873](https://github.com/zgeoff/impz/issues/1873))
+  ([cf514d9](https://github.com/zgeoff/impz/commit/cf514d98866144a5c3edfdeea103ab87dbdbf19e))
+- **daemon:** remove the unused zfs send and receive
+  ([#1938](https://github.com/zgeoff/impz/issues/1938))
+  ([415d8bc](https://github.com/zgeoff/impz/commit/415d8bcdab0b18eb21eaff45dcdfaee3b93aad6a))
+
 ## [9.0.0-rc.16](https://github.com/zgeoff/impz/compare/v9.0.0-rc.15...v9.0.0-rc.16) (2026-12-27)
 
 ### ⚠ BREAKING CHANGES
