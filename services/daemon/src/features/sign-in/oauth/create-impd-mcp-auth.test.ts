@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import invariant from 'tiny-invariant';
+import * as z from 'zod';
 import { buildOAuthDeps } from '../../../impd/build-oauth-deps';
 import { CREDENTIAL_TOOLS } from '../../../impd/credential-tools';
 import { openStandaloneAccessTables } from '../../../impd/open-standalone-access-tables';
@@ -310,10 +311,16 @@ test('it keeps a refresh made while an impd transaction is open, after that tran
   await ctx.held.rollBack();
 
   const answered = await refreshing;
-  const again = await ctx.refresh(grant.clientID, grant.refreshToken);
 
   expect(answered.status).toBe(200);
-  expect(again.status).toBe(400);
+
+  const body: unknown = await answered.json();
+
+  const tokens = z.object({ refresh_token: z.string() }).parse(body);
+
+  const successor = await ctx.refresh(grant.clientID, tokens.refresh_token);
+
+  expect(successor.status).toBe(200);
 });
 
 test('it refuses the token request of a client after a restart with a token file that drops its digest', async () => {
