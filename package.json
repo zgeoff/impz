@@ -71,7 +71,7 @@
       "acme-client": "5.4.0",
       "dns-packet": "5.6.1",
       "elysia": "2.0.0-rc.9",
-      "fast-check": "4.11.1",
+      "fast-check": "5.0.1",
       "graphql": "17.1.0",
       "gunshi": "1.0.0-rc.13",
       "ipaddr.js": "2.5.0",
