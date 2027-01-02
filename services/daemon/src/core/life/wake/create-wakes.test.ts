@@ -683,78 +683,60 @@ test('it binds the system drive and the memory files of the sleep into the jail 
 });
 
 test('it fails a wake whose lease was released after its launch, and keeps the memory and boots nothing fresh', async () => {
-  const outcome: {
-    state: string | undefined;
-    vmId: string | null | undefined;
-    hasSleepTag: boolean;
-    vms: number;
-    freshBoots: number;
-  }[] = [];
-
-  const baseline = buildOperationKiller({
-    stopAt: Number.MAX_SAFE_INTEGER,
+  const killer = buildOperationKiller({
+    stopAt: 1,
     moment: 'after-commit',
+    step: { kind: WAKE_KIND, name: 'loadMemory', state: 'running' },
   });
 
-  const baselineCtx = await setupTest({ wrapDatabase: baseline.wrap });
+  const ctx = await setupTest({ wrapDatabase: killer.wrap });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
-  await createReadyImp(baselineCtx.client, { name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'dev' });
 
-  await baselineCtx.client.imps.sleep({ name: 'dev' });
+  const lease = await ctx.imps.guestNetwork.readImpLease(created.id);
 
-  const setupWrites = baseline.countWrites();
+  invariant(lease);
 
-  for (let stopAt = setupWrites + 1; outcome.length === 0; stopAt += 1) {
-    invariant(stopAt < setupWrites + 40, 'no kill cut the wake between its launch and its load');
+  const bootsBefore = ctx.fake.boots.length;
+  const trace = buildOperationTrace(ctx.db);
+  const waking = ctx.client.imps.wake({ name: 'dev' });
 
-    const killer = buildOperationKiller({ stopAt, moment: 'after-commit' });
-
-    const ctx = await setupTest({ wrapDatabase: killer.wrap });
-    const created = await createReadyImp(ctx.client, { name: 'dev' });
-
-    await ctx.client.imps.sleep({ name: 'dev' });
-
-    const lease = await ctx.imps.guestNetwork.readImpLease(created.id);
-
-    invariant(lease);
-
-    const bootsBefore = ctx.fake.boots.length;
-    const waking = ctx.client.imps.wake({ name: 'dev' });
-
-    const ended = await Promise.race([
-      waking.then(() => 'woke'),
-      killer.stopped.then(() => 'killed'),
-    ]);
-
-    invariant(ended === 'killed', 'the wake ran to its end before a kill cut it');
-
-    const [wake] = await readOperationsOfKind(ctx.db, WAKE_KIND);
-
-    const steps = new Map(wake?.steps.map((step) => [step.name, step.state]));
-
-    if (steps.get('launch') !== 'succeeded' || steps.get('loadMemory') === 'succeeded') {
-      continue;
-    }
-
-    // the dead impd's database hangs every transaction, so setupSlot has nothing to run on
-    await ctx.imps.guestNetwork.releaseSlot(lease);
-    await ctx.restartImpd();
-
-    const imp = await readImpByName(ctx.db, 'dev');
-    const tagged = await readTaggedArtifact(ctx.db, buildSleepTag(created.id));
-
-    outcome.push({
-      state: imp?.state,
-      vmId: imp?.vmId,
-      hasSleepTag: tagged !== undefined,
-      vms: ctx.fake.alive.size,
-      freshBoots: ctx.fake.boots.length - bootsBefore,
-    });
-  }
-
-  expect(outcome).toStrictEqual([
-    { state: 'sleeping', vmId: null, hasSleepTag: true, vms: 0, freshBoots: 0 },
+  const ended = await Promise.race([
+    waking.then(() => 'woke'),
+    killer.stopped.then(() => 'killed'),
   ]);
+
+  invariant(ended === 'killed', 'the wake ran to its end before a kill cut it');
+
+  expect(trace.read()).toStrictEqual({
+    writes: [
+      'vm.wake queued',
+      'vm.wake running, launch running',
+      'launch undo',
+      'launch succeeded, loadMemory running',
+    ],
+    rolledBack: [],
+  });
+
+  expect({ vms: ctx.fake.alive.size, loads: ctx.fake.loads.length }).toStrictEqual({
+    vms: 1,
+    loads: 0,
+  });
+
+  await ctx.imps.guestNetwork.releaseSlot(lease);
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+  const tagged = await readTaggedArtifact(ctx.db, buildSleepTag(created.id));
+
+  expect({
+    state: imp?.state,
+    vmId: imp?.vmId,
+    hasSleepTag: tagged !== undefined,
+    vms: ctx.fake.alive.size,
+    freshBoots: ctx.fake.boots.length - bootsBefore,
+  }).toStrictEqual({ state: 'sleeping', vmId: null, hasSleepTag: true, vms: 0, freshBoots: 0 });
 });
 
 test('it sets the slot up once, in the fresh boot, for a wake whose memory the host cannot load', async () => {
@@ -991,26 +973,22 @@ test('it boots cold from memory that was used, though the database says it wasnâ
 });
 
 // A copy taken at one of these writes has the wake still open, before its resume spends the memory.
-test.each([{ stop: 1 }, { stop: 2 }, { stop: 3 }, { stop: 4 }, { stop: 5 }])(
+test.each([
+  { stop: 1, state: 'queued' },
+  { stop: 2, state: 'running' },
+  { stop: 3, state: 'running' },
+  { stop: 4, state: 'running' },
+  { stop: 5, state: 'running' },
+] as const)(
   'it boots cold from memory that was used, though the database says it wasnâ€™t, on a copy from write $stop of the wake',
   async (row) => {
-    const baseline = buildOperationKiller({
-      stopAt: Number.MAX_SAFE_INTEGER,
-      moment: 'after-commit',
-    });
-
-    const counted = await setupTest({ wrapDatabase: baseline.wrap });
-
-    await createReadyImp(counted.client, { name: 'dev' });
-
-    await counted.client.imps.sleep({ name: 'dev' });
-
-    const copy: { db?: LoggedDatabase; bytes?: Buffer } = {};
+    const copy: { db?: LoggedDatabase; bytes?: Buffer; cut?: ReturnType<typeof trace.read> } = {};
 
     const watcher = buildOperationKiller({
-      stopAt: baseline.countWrites() + row.stop,
+      stopAt: 'unarmed',
       moment: 'after-commit',
       pauseAfterCommit: () => {
+        copy.cut = trace.read();
         copy.bytes = ctx.db.sqlite.serialize();
 
         return Promise.resolve();
@@ -1022,7 +1000,32 @@ test.each([{ stop: 1 }, { stop: 2 }, { stop: 3 }, { stop: 4 }, { stop: 5 }])(
     await createReadyImp(ctx.client, { name: 'dev' });
 
     await ctx.client.imps.sleep({ name: 'dev' });
+
+    const trace = buildOperationTrace(ctx.db);
+
+    watcher.arm(row.stop);
+
     await ctx.client.imps.wake({ name: 'dev' });
+
+    const writes = [
+      'vm.wake queued',
+      'vm.wake running, launch running',
+      'launch undo',
+      'launch succeeded, loadMemory running',
+      'loadMemory undo',
+      'loadMemory succeeded, resume running',
+      'resume succeeded, waitForGuest running',
+      'waitForGuest succeeded',
+      'vm.wake succeeded',
+    ];
+
+    expect(copy.cut).toStrictEqual({ writes: writes.slice(0, row.stop), rolledBack: [] });
+    expect(trace.read()).toStrictEqual({ writes, rolledBack: [] });
+
+    expect({ loads: ctx.fake.loads.length, vms: ctx.fake.alive.size }).toStrictEqual({
+      loads: 1,
+      vms: 1,
+    });
 
     invariant(copy.bytes !== undefined);
 
@@ -1033,6 +1036,10 @@ test.each([{ stop: 1 }, { stop: 2 }, { stop: 3 }, { stop: 4 }, { stop: 5 }])(
     const restored = await openDatabaseFile(path, ctx.now);
 
     onTestFinished(() => restored.destroy());
+
+    const [wake] = await readOperationsOfKind(restored, WAKE_KIND);
+
+    expect(wake?.state).toBe(row.state);
 
     copy.db = restored;
 
@@ -1058,31 +1065,20 @@ test.each([{ stop: 1 }, { stop: 2 }, { stop: 3 }, { stop: 4 }, { stop: 5 }])(
 // The guest may write its disk once its resume begins, so from there on its memory is never loaded
 // again.
 test.each([
-  { stop: 1, boots: 0 },
-  { stop: 2, boots: 0 },
-  { stop: 3, boots: 0 },
-  { stop: 4, boots: 0 },
-  { stop: 5, boots: 0 },
-  { stop: 6, boots: 1 },
-  { stop: 7, boots: 1 },
-  { stop: 8, boots: 1 },
-  { stop: 9, boots: 1 },
+  { stop: 1, vms: 0, loads: 0, boots: 0 },
+  { stop: 2, vms: 0, loads: 0, boots: 0 },
+  { stop: 3, vms: 0, loads: 0, boots: 0 },
+  { stop: 4, vms: 1, loads: 0, boots: 0 },
+  { stop: 5, vms: 1, loads: 0, boots: 0 },
+  { stop: 6, vms: 1, loads: 1, boots: 1 },
+  { stop: 7, vms: 1, loads: 1, boots: 1 },
+  { stop: 8, vms: 1, loads: 1, boots: 1 },
+  { stop: 9, vms: 1, loads: 1, boots: 1 },
 ] as const)(
   'it boots an imp cold $boots times when the host dies after write $stop of its wake',
   async (row) => {
-    const baseline = buildOperationKiller({
-      stopAt: Number.MAX_SAFE_INTEGER,
-      moment: 'after-commit',
-    });
-
-    const counted = await setupTest({ wrapDatabase: baseline.wrap });
-
-    await createReadyImp(counted.client, { name: 'dev' });
-
-    await counted.client.imps.sleep({ name: 'dev' });
-
     const killer = buildOperationKiller({
-      stopAt: baseline.countWrites() + row.stop,
+      stopAt: 'unarmed',
       moment: 'after-commit',
     });
 
@@ -1093,6 +1089,9 @@ test.each([
     await ctx.client.imps.sleep({ name: 'dev' });
 
     const bootsBeforeWake = ctx.fake.boots.length;
+    const trace = buildOperationTrace(ctx.db);
+
+    killer.arm(row.stop);
 
     ignoreRejection(
       ctx.client.imps.wake({ name: 'dev' }),
@@ -1100,6 +1099,25 @@ test.each([
     );
 
     await killer.stopped;
+
+    const writes = [
+      'vm.wake queued',
+      'vm.wake running, launch running',
+      'launch undo',
+      'launch succeeded, loadMemory running',
+      'loadMemory undo',
+      'loadMemory succeeded, resume running',
+      'resume succeeded, waitForGuest running',
+      'waitForGuest succeeded',
+      'vm.wake succeeded',
+    ];
+
+    expect(trace.read()).toStrictEqual({ writes: writes.slice(0, row.stop), rolledBack: [] });
+
+    expect({ vms: ctx.fake.alive.size, loads: ctx.fake.loads.length }).toStrictEqual({
+      vms: row.vms,
+      loads: row.loads,
+    });
 
     ctx.fake.alive.clear();
 
