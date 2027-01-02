@@ -234,12 +234,14 @@ func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { re
 // timeoutOnceTransport fails the first dial after the registry answers its
 // ping with the i/o timeout of a dial that never reaches the registry, then
 // dials as usual. The ping falls back from https to http on its own, so only a
-// dial after it shows whether a request retries. Each request dials afresh.
+// dial after it shows whether a request retries. Each request dials afresh,
+// and none goes through a proxy that the shell sets.
 func timeoutOnceTransport(t *testing.T) (http.RoundTripper, *atomic.Int32) {
 	t.Helper()
 	armed := &atomic.Bool{}
 	timedOut := &atomic.Int32{}
 	base := remote.DefaultTransport.(*http.Transport).Clone()
+	base.Proxy = nil
 	base.DisableKeepAlives = true
 	base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if armed.CompareAndSwap(true, false) {
@@ -276,11 +278,20 @@ func TestConfigRetriesADialThatTimesOut(t *testing.T) {
 	assert.Equal(t, timedOut.Load(), int32(1))
 }
 
-func TestIsTransientCountsADialTimeout(t *testing.T) {
-	_, err := (&net.Dialer{Timeout: time.Nanosecond}).Dial("tcp", "127.0.0.1:1")
+func TestConfigOfAHostThatDNSSaysDoesNotExistFailsWithoutARetry(t *testing.T) {
+	dials := &atomic.Int32{}
+	transport := remote.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	transport.DialContext = func(_ context.Context, network, addr string) (net.Conn, error) {
+		dials.Add(1)
+		return nil, &net.OpError{Op: "dial", Net: network, Err: &net.DNSError{Err: "no such host", Name: addr, IsNotFound: true}}
+	}
+	var out bytes.Buffer
 
-	assert.ErrorContains(t, err, "i/o timeout")
-	assert.Assert(t, isTransient(err))
+	err := runWith([]string{"config", "registry.invalid/builder@sha256:" + strings.Repeat("a", 64)}, transport, &out)
+
+	assert.ErrorContains(t, err, "no such host")
+	assert.Equal(t, dials.Load(), int32(1))
 }
 
 func TestFetchOfAnImageTheRegistryLacksFails(t *testing.T) {

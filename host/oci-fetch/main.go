@@ -12,7 +12,6 @@ import (
 	"os"
 	"runtime"
 	"syscall"
-	"time"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -171,7 +170,6 @@ func readImage(ref string, transport http.RoundTripper) (v1.Image, error) {
 		remote.WithUserAgent("imp-oci-fetch"),
 		remote.WithTransport(transport),
 		remote.WithRetryPredicate(isTransient),
-		remote.WithRetryBackoff(retryBackoff),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("fetch %s: %w", ref, err)
@@ -180,18 +178,22 @@ func readImage(ref string, transport http.RoundTripper) (v1.Image, error) {
 	return img, nil
 }
 
-// Five tries, with 1 s, 3 s, 9 s and 27 s between them. A dial that times out
-// takes 30 s of its own, so the last try starts about three minutes in, well
-// inside the ten minutes that impd gives a builder image fetch.
-var retryBackoff = remote.Backoff{Duration: time.Second, Factor: 3, Jitter: 0.1, Steps: 5}
-
 // isTransient says whether a request that failed may work when it is sent
 // again. go-containerregistry's own predicate retries only an error that calls
 // itself temporary, and a dial that times out calls itself a deadline instead,
 // so the first blip on the way to the registry failed the whole fetch. This
 // predicate keeps the cases that one retries, and adds a timeout and a failed
-// dial.
+// dial, apart from a host name that DNS says doesn't exist.
+//
+// The library's backoff stays: three tries, 1 s and 3 s apart. With 30 s dial
+// timeouts the last one ends about 95 s in, inside the 120 s that impd lets an
+// export go without output.
 func isTransient(err error) bool {
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
+		return false
+	}
+
 	var netErr net.Error
 	if errors.As(err, &netErr) && netErr.Timeout() {
 		return true
