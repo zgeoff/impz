@@ -7,8 +7,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
+	"net/http"
 	"os"
 	"runtime"
+	"syscall"
+	"time"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -24,7 +28,9 @@ type usageError struct{ reason string }
 
 func (err *usageError) Error() string { return err.reason }
 
-var commands = map[string]func(ref string, out io.Writer) error{
+type command func(ref string, transport http.RoundTripper, out io.Writer) error
+
+var commands = map[string]command{
 	"config": writeConfig,
 	"export": writeExport,
 }
@@ -50,15 +56,20 @@ func runMain(args []string, stdout, stderr io.Writer) int {
 }
 
 func run(args []string, out io.Writer) error {
+	return runWith(args, remote.DefaultTransport, out)
+}
+
+// runWith runs one command line over the transport that reaches the registry.
+func runWith(args []string, transport http.RoundTripper, out io.Writer) error {
 	write, ref, err := parseArgs(args)
 	if err != nil {
 		return err
 	}
-	return write(ref, out)
+	return write(ref, transport, out)
 }
 
 // parseArgs reads the command's name and its one image ref.
-func parseArgs(args []string) (func(ref string, out io.Writer) error, string, error) {
+func parseArgs(args []string) (command, string, error) {
 	global := flag.NewFlagSet("oci-fetch", flag.ContinueOnError)
 	global.SetOutput(io.Discard)
 	if err := global.Parse(args); err != nil {
@@ -93,8 +104,8 @@ type imageConfig struct {
 	Config       json.RawMessage `json:"config"`
 }
 
-func writeConfig(ref string, out io.Writer) error {
-	img, err := readImage(ref)
+func writeConfig(ref string, transport http.RoundTripper, out io.Writer) error {
+	img, err := readImage(ref, transport)
 	if err != nil {
 		return err
 	}
@@ -121,8 +132,8 @@ func writeConfig(ref string, out io.Writer) error {
 // guest mounts on them at boot.
 var mountDirs = []string{"dev", "proc", "sys"}
 
-func writeExport(ref string, out io.Writer) error {
-	img, err := readImage(ref)
+func writeExport(ref string, transport http.RoundTripper, out io.Writer) error {
+	img, err := readImage(ref, transport)
 	if err != nil {
 		return err
 	}
@@ -148,7 +159,7 @@ func writeExport(ref string, out io.Writer) error {
 
 // A multi-platform ref resolves to the image for the host's own platform,
 // the one its imps run.
-func readImage(ref string) (v1.Image, error) {
+func readImage(ref string, transport http.RoundTripper) (v1.Image, error) {
 	parsed, err := name.ParseReference(ref)
 	if err != nil {
 		return nil, err
@@ -158,10 +169,44 @@ func readImage(ref string) (v1.Image, error) {
 		remote.WithAuthFromKeychain(authn.DefaultKeychain),
 		remote.WithPlatform(v1.Platform{OS: "linux", Architecture: runtime.GOARCH}),
 		remote.WithUserAgent("imp-oci-fetch"),
+		remote.WithTransport(transport),
+		remote.WithRetryPredicate(isTransient),
+		remote.WithRetryBackoff(retryBackoff),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("fetch %s: %w", ref, err)
 	}
 
 	return img, nil
+}
+
+// Five tries, with 1 s, 3 s, 9 s and 27 s between them. A dial that times out
+// takes 30 s of its own, so the last try starts about three minutes in, well
+// inside the ten minutes that impd gives a builder image fetch.
+var retryBackoff = remote.Backoff{Duration: time.Second, Factor: 3, Jitter: 0.1, Steps: 5}
+
+// isTransient says whether a request that failed may work when it is sent
+// again. go-containerregistry's own predicate retries only an error that calls
+// itself temporary, and a dial that times out calls itself a deadline instead,
+// so the first blip on the way to the registry failed the whole fetch. This
+// predicate keeps the cases that one retries, and adds a timeout and a failed
+// dial.
+func isTransient(err error) bool {
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+
+	var opErr *net.OpError
+	if errors.As(err, &opErr) && opErr.Op == "dial" {
+		return true
+	}
+
+	var temporary interface{ Temporary() bool }
+	if errors.As(err, &temporary) && temporary.Temporary() {
+		return true
+	}
+
+	return errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) ||
+		errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, net.ErrClosed)
 }
