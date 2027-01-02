@@ -148,7 +148,6 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
 
       catalog.requireOwners(owners);
     },
-    readLegacyQueries: transactions.readLegacyQueries,
     writeServicePorts,
     transact: transactions.transact,
     transactions,

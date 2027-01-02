@@ -59,10 +59,10 @@ export function buildHostAnswers(
     }
   }
 
-  const readInfo = async (legacy: HostReaders) => {
+  const readInfo = async (hostReaders: HostReaders) => {
     const readers = new Map([
       ...sections,
-      ...Object.entries(legacy).filter(([name]) => !sections.has(name)),
+      ...Object.entries(hostReaders).filter(([name]) => !sections.has(name)),
     ]);
 
     const shares = await readShares(

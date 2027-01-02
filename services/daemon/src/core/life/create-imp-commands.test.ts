@@ -413,13 +413,16 @@ test('#updateImp runs its second check in the transaction that writes the settin
   const ports = [before?.httpPort, 9999];
 
   // what the second check writes goes with the settings, which the other imp's host label refuses
-  const check: Check = async (trx, imp) => {
-    const queries = ctx.impd.tableCore.readLegacyQueries(trx);
+  const check: Check = (trx, imp) =>
+    ctx.impd.tableCore.transactions.write(trx, async (active) => {
+      active.markMutation();
 
-    await runSql(queries, 'UPDATE imps SET http_port = ? WHERE id = ?', [ports.shift(), imp.id]);
+      const values = [ports.shift(), imp.id];
 
-    return null;
-  };
+      await runSql(active.db, 'UPDATE imps SET http_port = ? WHERE id = ?', values);
+
+      return null;
+    });
 
   const updating = withNamedImp(ctx.db, 'pr-142', (ask) =>
     ctx.imps.updateImp({ ...ask, by: check }, { project: 'shop' }),

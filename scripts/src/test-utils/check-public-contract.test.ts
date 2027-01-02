@@ -7,7 +7,7 @@ import {
   procedureOwners,
   publicParts,
 } from '@impz/api';
-import { bindProcedure } from '@impz/api/legacy';
+import { bindProcedure } from '@impz/api/base';
 import { procedure } from '@impz/api/public';
 import * as z from 'zod';
 import { checkPublicContract } from './check-public-contract';

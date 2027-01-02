@@ -126,8 +126,7 @@ function setupTest() {
     return { original: readFileSync(edited, 'utf8'), edited };
   };
 
-  const readLegacyDeclarations = (): Promise<unknown> =>
-    import(join(root, 'api/src/legacy/index.ts'));
+  const readBaseDeclarations = (): Promise<unknown> => import(join(root, 'api/src/base/index.ts'));
 
   const tree = (directory: string = committed) =>
     readdirSync(directory, { recursive: true, withFileTypes: true })
@@ -179,7 +178,7 @@ function setupTest() {
     setupSchemas,
     runGenerator,
     generateWithout,
-    readLegacyDeclarations,
+    readBaseDeclarations,
   };
 }
 
@@ -358,7 +357,7 @@ test('it regenerates from no previous output a part whose answer holds the field
   expect(api.ImpSchema.shape).toContainKey('orchardName');
 });
 
-test('it preserves the published shared and legacy error schemas without parts', () => {
+test('it preserves the published shared and base error schemas without parts', () => {
   const ctx = setupTest();
   const run = ctx.setupSchemas();
   const result = run();
@@ -526,9 +525,9 @@ test.each([
   await generatePublicApi(ctx.source, ctx.output);
 
   const projection: unknown = await import(join(ctx.root, 'api/src/index.ts'));
-  const legacy = await ctx.readLegacyDeclarations();
+  const base = await ctx.readBaseDeclarations();
 
-  const client = checkPublicContract(projection, legacy);
+  const client = checkPublicContract(projection, base);
   const error = { message: client.IMP_ERRORS[code]?.['message'], ...buildPayload() };
 
   expect(() => {
@@ -537,13 +536,13 @@ test.each([
         ...client,
         IMP_ERRORS: { ...client.IMP_ERRORS, [code]: error },
       },
-      legacy,
+      base,
     );
   }).toThrow(`Changed error ${code}`);
 });
 
 test.each(['VM_ALIVE', 'IN_USE'])(
-  'it rejects a legacy declaration of shared error %s',
+  'it rejects a base declaration of shared error %s',
   async (code) => {
     const ctx = setupTest();
 
@@ -555,8 +554,8 @@ test.each(['VM_ALIVE', 'IN_USE'])(
     await Bun.write(
       path,
       source.replace(
-        'export const LEGACY_ERRORS = {',
-        `export const LEGACY_ERRORS = {\n  ${code}: { message: 'Legacy refusal', data: z.string() },`,
+        'export const BASE_ERRORS = {',
+        `export const BASE_ERRORS = {\n  ${code}: { message: 'Base refusal', data: z.string() },`,
       ),
     );
 
@@ -638,9 +637,9 @@ export const PUBLIC={impFields:{orchardWeight:Weight.optional()}};
   await generatePublicApi(ctx.source, ctx.output);
 
   const projection: unknown = await import(join(ctx.root, 'api/src/index.ts'));
-  const legacy = await ctx.readLegacyDeclarations();
+  const base = await ctx.readBaseDeclarations();
 
-  const weight: unknown = checkPublicContract(projection, legacy).ImpSchema.shape['orchardWeight'];
+  const weight: unknown = checkPublicContract(projection, base).ImpSchema.shape['orchardWeight'];
 
   invariant(weight instanceof z.ZodType);
 
@@ -706,9 +705,9 @@ test('it merges two owners in one group and preserves refinements across nested 
   await generatePublicApi(ctx.source, ctx.output);
 
   const projection: unknown = await import(join(ctx.root, 'api/src/index.ts'));
-  const legacy = await ctx.readLegacyDeclarations();
+  const base = await ctx.readBaseDeclarations();
 
-  const client = checkPublicContract(projection, legacy);
+  const client = checkPublicContract(projection, base);
   const paths = client.procedureOwners;
 
   expect(paths).toStrictEqual({
@@ -932,9 +931,9 @@ test('it preserves held image access for a pin procedure', async () => {
   await generatePublicApi(ctx.source, ctx.output);
 
   const projection: unknown = await import(join(ctx.root, 'api/src/index.ts'));
-  const legacy = await ctx.readLegacyDeclarations();
+  const base = await ctx.readBaseDeclarations();
 
-  const client = checkPublicContract(projection, legacy);
+  const client = checkPublicContract(projection, base);
 
   expect(client.impContract).toHaveProperty('catalog.pin.~orpc.meta.access.held', true);
 });

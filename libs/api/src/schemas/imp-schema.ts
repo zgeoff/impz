@@ -90,7 +90,7 @@ const ImpFieldsAfterSessions = {
   cpu: z.object({ limit: z.number().positive().nullable(), weight: z.int() }),
 };
 
-export const LegacyImpSchema = z.object({
+export const BaseImpSchema = z.object({
   ...ImpFieldsBeforeSessions,
   ...ImpFieldsAfterSessions,
 });

@@ -44,7 +44,7 @@ interface GuestServiceDrivers extends Pick<GuestServiceDeps, 'readLegacyServices
 
 interface GuestServiceCore extends Pick<
   Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>,
-  'imps' | 'openTables' | 'transact' | 'readLegacyQueries' | 'writeServicePorts'
+  'imps' | 'openTables' | 'transact' | 'transactions' | 'writeServicePorts'
 > {
   readonly readCredential: PartAccess['readCredential'];
   readonly stopping: AbortSignal;
@@ -85,9 +85,9 @@ export function wireGuestServiceDeps(
     ...core.imps,
     writeServicePorts: core.writeServicePorts,
     stopping: core.stopping,
-    readCapturedServices: (id, trx) => readCapturedServices(core.readLegacyQueries(trx), id),
+    readCapturedServices: (id, trx) => readCapturedServices(core.transactions.read(trx), id),
     checkAddress: (trx, imp, servicePorts) =>
-      checkFreeHostLabel(core.readLegacyQueries(trx), { ...imp, servicePorts }),
+      checkFreeHostLabel(core.transactions.read(trx), { ...imp, servicePorts }),
     log: {
       warn: (message, fields) => {
         getImpdLogger('imps').warning('{message}: {imp}: {error}', { message, ...fields });

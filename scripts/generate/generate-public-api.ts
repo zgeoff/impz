@@ -15,7 +15,7 @@ export async function generatePublicApi(
 ): Promise<void> {
   const api = await readPublicApiSource(source);
 
-  const files = renderPublicApi(resolvePublicApi(api.parts, api.legacy, api.schemas));
+  const files = renderPublicApi(resolvePublicApi(api.parts, api.inventory, api.schemas));
   const config = { singleQuote: true, printWidth: 100 };
 
   for (const [file, content] of files) {

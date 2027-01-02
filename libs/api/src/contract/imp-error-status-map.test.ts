@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 import { COMMON_ERROR_STATUSES } from '@orpc/client';
 import { IMP_ERROR_STATUS_MAP } from './imp-error-status-map';
-import { CAPTURE_ERRORS, IMP_ERRORS, LEGACY_ERRORS, RESTORE_ERRORS } from './imp-errors';
+import { BASE_ERRORS, CAPTURE_ERRORS, IMP_ERRORS, RESTORE_ERRORS } from './imp-errors';
 
 test('it gives each code of impz its HTTP status', () => {
   const existing = Object.entries(IMP_ERROR_STATUS_MAP).filter(
     ([code]) =>
-      Object.hasOwn(LEGACY_ERRORS, code) ||
+      Object.hasOwn(BASE_ERRORS, code) ||
       Object.hasOwn(RESTORE_ERRORS, code) ||
       Object.hasOwn(CAPTURE_ERRORS, code),
   );
