@@ -23,55 +23,56 @@ async function setupTest() {
 
   stack.defer(() => rm(directory, { recursive: true, force: true }));
 
-  const box = await startImpdHost(stack, { env: {} });
-
-  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(box.db, image);
-
-  writeHostConfig(
-    { HOME: directory, XDG_CONFIG_HOME: directory },
-    { current: 'box', hosts: { box: { url: box.url, token: box.rootToken } } },
-  );
-
   const env = { HOME: directory, XDG_CONFIG_HOME: directory };
 
-  // the host config a CLI run reads, with a token in place of the root one
-  const useToken = (token: string) => {
-    writeHostConfig(env, {
-      current: 'box',
-      hosts: { box: { url: box.url, token } },
-    });
-  };
-
-  const readImp = (name: string) => box.client.imps.get({ name });
-
-  // the CLI of a test reads the host that a run names
-  const explainOn = (host: Readonly<{ url: string }>, token = 'test-token') => {
+  const writeConfig = (host: Readonly<{ url: string }>, token: string) => {
     writeHostConfig(env, {
       current: 'box',
       hosts: { box: { url: host.url, token } },
     });
+  };
+
+  const startHost = async () => {
+    const box = await startImpdHost(stack, { env: {} });
+
+    writeConfig(box, box.rootToken);
+
+    return box;
+  };
+
+  const startImageHost = async () => {
+    const box = await startHost();
+
+    const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+    await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
+
+    await createImage(box.db, image);
+
+    return box;
+  };
+
+  const explainOn = (host: Readonly<{ url: string }>, token = 'test-token') => {
+    writeConfig(host, token);
 
     return runCLIInProcess({ args: ['explain', 'dev', '--human'], env });
   };
 
   return {
-    box,
     env,
+    startHost,
+    startImageHost,
     explainOn,
-    useToken,
-    readImp,
+    writeConfig,
     createDevMove: () => createHeldMove(stack, 'dev'),
   };
 }
 
 test('it says why a running imp is awake, and when it booted cold', async () => {
   const ctx = await setupTest();
+  const box = await ctx.startImageHost();
 
-  await createReadyImp(ctx.box.client, { name: 'web' });
+  await createReadyImp(box.client, { name: 'web' });
 
   const shown = await runCLIInProcess({
     args: ['explain', 'web', '--human'],
@@ -89,12 +90,13 @@ test('it says why a running imp is awake, and when it booted cold', async () => 
 
 test('it counts no wake from memory among the cold boots of a sleeping imp', async () => {
   const ctx = await setupTest();
+  const box = await ctx.startImageHost();
 
-  await createReadyImp(ctx.box.client, { name: 'web' });
+  await createReadyImp(box.client, { name: 'web' });
 
-  await ctx.box.client.imps.sleep({ name: 'web', waitSeconds: 25 });
-  await ctx.box.client.imps.wake({ name: 'web', waitSeconds: 25 });
-  await ctx.box.client.imps.sleep({ name: 'web', waitSeconds: 25 });
+  await box.client.imps.sleep({ name: 'web', waitSeconds: 25 });
+  await box.client.imps.wake({ name: 'web', waitSeconds: 25 });
+  await box.client.imps.sleep({ name: 'web', waitSeconds: 25 });
 
   const shown = await runCLIInProcess({
     args: ['explain', 'web', '--human'],
@@ -112,14 +114,15 @@ test('it counts no wake from memory among the cold boots of a sleeping imp', asy
 
 test('it says why and when a wake booted cold', async () => {
   const ctx = await setupTest();
+  const box = await ctx.startImageHost();
 
-  await createReadyImp(ctx.box.client, { name: 'web' });
+  await createReadyImp(box.client, { name: 'web' });
 
-  await ctx.box.client.imps.sleep({ name: 'web', waitSeconds: 25 });
+  await box.client.imps.sleep({ name: 'web', waitSeconds: 25 });
 
-  ctx.box.fake.queue('load', 'fail');
+  box.fake.queue('load', 'fail');
 
-  await ctx.box.client.imps.wake({ name: 'web', waitSeconds: 25 });
+  await box.client.imps.wake({ name: 'web', waitSeconds: 25 });
 
   const shown = await runCLIInProcess({
     args: ['explain', 'web', '--human'],
@@ -137,14 +140,15 @@ test('it says why and when a wake booted cold', async () => {
 
 test('it prints why a wake booted cold as JSON', async () => {
   const ctx = await setupTest();
+  const box = await ctx.startImageHost();
 
-  await createReadyImp(ctx.box.client, { name: 'web' });
+  await createReadyImp(box.client, { name: 'web' });
 
-  await ctx.box.client.imps.sleep({ name: 'web', waitSeconds: 25 });
+  await box.client.imps.sleep({ name: 'web', waitSeconds: 25 });
 
-  ctx.box.fake.queue('load', 'fail');
+  box.fake.queue('load', 'fail');
 
-  await ctx.box.client.imps.wake({ name: 'web', waitSeconds: 25 });
+  await box.client.imps.wake({ name: 'web', waitSeconds: 25 });
 
   const shown = await runCLIInProcess({
     args: ['explain', 'web'],
@@ -176,6 +180,8 @@ test('it prints why a wake booted cold as JSON', async () => {
 test('it fails for an imp that does not exist', async () => {
   const ctx = await setupTest();
 
+  await ctx.startHost();
+
   const shown = await runCLIInProcess({
     args: ['explain', 'ghost', '--human'],
     env: ctx.env,
@@ -190,16 +196,17 @@ test('it fails for an imp that does not exist', async () => {
 
 test('it fails for an imp the token cannot see', async () => {
   const ctx = await setupTest();
+  const box = await ctx.startImageHost();
 
-  await createReadyImp(ctx.box.client, { name: 'web' });
+  await createReadyImp(box.client, { name: 'web' });
 
-  const made = await ctx.box.client.tokens.create({
+  const made = await box.client.tokens.create({
     name: 'reader',
     scope: 'read',
     imps: ['other-*'],
   });
 
-  ctx.useToken(made.secret);
+  ctx.writeConfig(box, made.secret);
 
   const shown = await runCLIInProcess({
     args: ['explain', 'web', '--human'],
@@ -215,16 +222,17 @@ test('it fails for an imp the token cannot see', async () => {
 
 test('it lists a pinned and an unpinned checkpoint and what destroying the imp keeps', async () => {
   const ctx = await setupTest();
+  const box = await ctx.startImageHost();
 
-  await createReadyImp(ctx.box.client, { name: 'web' });
+  await createReadyImp(box.client, { name: 'web' });
 
   for (const label of ['good', 'scratch']) {
-    await ctx.box.client.checkpoints.create({ name: 'web', label, waitSeconds: 25 });
+    await box.client.checkpoints.create({ name: 'web', label, waitSeconds: 25 });
   }
 
-  await ctx.box.client.checkpoints.pin({ name: 'web', checkpoint: 'good' });
+  await box.client.checkpoints.pin({ name: 'web', checkpoint: 'good' });
 
-  const [dropped, kept] = await ctx.box.client.checkpoints.list({ name: 'web' });
+  const [dropped, kept] = await box.client.checkpoints.list({ name: 'web' });
 
   invariant(dropped);
   invariant(kept);
@@ -248,14 +256,15 @@ test('it lists a pinned and an unpinned checkpoint and what destroying the imp k
 
 test('it shows the owner, project and labels of an imp in a project', async () => {
   const ctx = await setupTest();
+  const box = await ctx.startImageHost();
 
-  await createReadyImp(ctx.box.client, {
+  await createReadyImp(box.client, {
     name: 'pr-142',
     project: 'shop',
     labels: { tier: 'web', env: 'dev' },
   });
 
-  const imp = await ctx.readImp('shop/pr-142');
+  const imp = await box.client.imps.get({ name: 'shop/pr-142' });
 
   const ownerLine = `owner       ${imp.owner?.sub ?? ''} (${imp.owner?.iss ?? ''})\n`;
 
@@ -275,15 +284,16 @@ test('it shows the owner, project and labels of an imp in a project', async () =
 
 test('it explains the imp in the project, not the imp of that name with no project', async () => {
   const ctx = await setupTest();
+  const box = await ctx.startImageHost();
 
-  await createReadyImp(ctx.box.client, { name: 'pr-142', project: 'shop' });
-  await createReadyImp(ctx.box.client, { name: 'pr-142' });
+  await createReadyImp(box.client, { name: 'pr-142', project: 'shop' });
+  await createReadyImp(box.client, { name: 'pr-142' });
 
-  await ctx.box.client.imps.sleep({ name: 'pr-142', waitSeconds: 25 });
-  await ctx.box.client.imps.wake({ name: 'pr-142', waitSeconds: 25 });
-  await ctx.box.client.checkpoints.create({ name: 'pr-142', label: 'bare', waitSeconds: 25 });
+  await box.client.imps.sleep({ name: 'pr-142', waitSeconds: 25 });
+  await box.client.imps.wake({ name: 'pr-142', waitSeconds: 25 });
+  await box.client.checkpoints.create({ name: 'pr-142', label: 'bare', waitSeconds: 25 });
 
-  const kept = await ctx.box.client.checkpoints.create({
+  const kept = await box.client.checkpoints.create({
     name: 'shop/pr-142',
     label: 'in-shop',
     waitSeconds: 25,
@@ -357,7 +367,8 @@ test('it tells a caller that may not see the imp nothing of its move', async () 
 
 test('it preserves an authentication error when explaining an imp', async () => {
   const ctx = await setupTest();
-  const shown = await ctx.explainOn(ctx.box, 'unrecognized');
+  const box = await ctx.startHost();
+  const shown = await ctx.explainOn(box, 'unrecognized');
 
   expect(shown).toStrictEqual({
     stdout: '',

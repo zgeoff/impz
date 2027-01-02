@@ -18,10 +18,7 @@ async function setupTest() {
 
   stack.defer(() => rm(directory, { recursive: true, force: true }));
 
-  // held still, so impd's wait for a young guest takes no real time
-  const impd = await startTestImpd(stack, { frozenClockMs: Date.now() });
-
-  return { directory, impd, scriptPath: join(import.meta.dir, 'bench-wake.sh') };
+  return { directory, stack, scriptPath: join(import.meta.dir, 'bench-wake.sh') };
 }
 
 test('it hands its options to impz bench wake-young at concurrency 1', async () => {
@@ -63,9 +60,12 @@ test('it hands impz its defaults when given no options', async () => {
 test("it runs to the end with a token scoped to bench-wake-*, the pattern in the script's header", async () => {
   const ctx = await setupTest();
 
-  await ctx.impd.createTestImage('base');
+  // held still, so impd's wait for a young guest takes no real time
+  const impd = await startTestImpd(ctx.stack, { frozenClockMs: Date.now() });
 
-  const scoped = await ctx.impd.client.tokens.create({
+  await impd.createTestImage('base');
+
+  const scoped = await impd.client.tokens.create({
     name: 'wake-bench',
     scope: 'manage',
     imps: ['bench-wake-*'],
@@ -76,13 +76,13 @@ test("it runs to the end with a token scoped to bench-wake-*, the pattern in the
       ...process.env,
       HOME: ctx.directory,
       XDG_CONFIG_HOME: ctx.directory,
-      IMP_URL: ctx.impd.url,
+      IMP_URL: impd.url,
       IMP_TOKEN: scoped.secret,
     })
     .nothrow()
     .quiet();
 
-  const imps = await ctx.impd.client.imps.list();
+  const imps = await impd.client.imps.list();
 
   expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toStrictEqual({
     exitCode: 0,
