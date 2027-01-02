@@ -701,25 +701,10 @@ test.each([
 );
 
 test('it finishes a claim wake that a restart cut, with the claim that its stored params hold, and an open lease, once impd starts', async () => {
-  const baseline = buildOperationKiller({
-    stopAt: Number.MAX_SAFE_INTEGER,
-    moment: 'after-commit',
-  });
-
-  await using baselineStack = new AsyncDisposableStack();
-
-  const baselineCtx = await setupTest(baselineStack, {
-    wrapDatabase: baseline.wrap,
-  });
-
-  await baselineCtx.sleepDev();
-
-  const setupWrites = baseline.countWrites();
-
   await using stack = new AsyncDisposableStack();
 
   const killer = buildOperationKiller({
-    stopAt: setupWrites + 1,
+    stopAt: 'unarmed',
     moment: 'after-commit',
   });
 
@@ -727,7 +712,15 @@ test('it finishes a claim wake that a restart cut, with the claim that its store
 
   await ctx.sleepDev();
 
+  const trace = buildOperationTrace(ctx.db);
+  const resumesBefore = ctx.fake.resumes.length;
+
+  killer.arm(1);
+
   const request = await ctx.readClaimWake();
+  const released = await ctx.readLease();
+
+  invariant(released === null, 'The original lease must be gone before the wake claims it.');
 
   ignoreRejection(
     ctx.loads.wakeVM(request),
@@ -735,6 +728,14 @@ test('it finishes a claim wake that a restart cut, with the claim that its store
   );
 
   await killer.stopped;
+
+  expect(trace.read()).toStrictEqual({ writes: ['vm.claim-wake queued'], rolledBack: [] });
+
+  expect({
+    loads: ctx.fake.loads.length,
+    resumes: ctx.fake.resumes.length - resumesBefore,
+    vms: ctx.fake.alive.size,
+  }).toStrictEqual({ loads: 0, resumes: 0, vms: 0 });
 
   const [cut] = await readOperationsOfKind(ctx.db, CLAIM_WAKE_KIND);
 
@@ -744,11 +745,16 @@ test('it finishes a claim wake that a restart cut, with the claim that its store
 
   invariant(lease?.attachment.kind === 'netns');
 
+  const params = WakeParamsSchema.parse(cut.params);
+
+  expect(params.claim).toStrictEqual(ctx.claim);
+  expect(lease.state).toBe('claiming');
+
   // a table that an opening left behind a claiming row
   ctx.netnsRulesets.set(lease.attachment.netns, 'open');
 
   await seedOperationParams(ctx.db, cut.id, {
-    ...WakeParamsSchema.parse(cut.params),
+    ...params,
     claim: { ...ctx.claim, claimId: 'claim-stored' },
   });
 
@@ -787,23 +793,9 @@ test('it finishes a claim wake that a restart cut, with the claim that its store
 });
 
 test('it asks the parts again before it opens the network of a claim wake that a restart cut after the guest resumed', async () => {
-  const baseline = buildOperationKiller({
-    stopAt: Number.MAX_SAFE_INTEGER,
-    moment: 'after-commit',
-  });
-
-  await using baselineStack = new AsyncDisposableStack();
-
-  const baselineCtx = await setupTest(baselineStack, { wrapDatabase: baseline.wrap });
-
-  await baselineCtx.sleepDev();
-
-  const setupWrites = baseline.countWrites();
-
   await using stack = new AsyncDisposableStack();
 
-  // the wake writes its queueing, then the start and the end of the launch, the load and the resume
-  const killer = buildOperationKiller({ stopAt: setupWrites + 7, moment: 'after-commit' });
+  const killer = buildOperationKiller({ stopAt: 'unarmed', moment: 'after-commit' });
   const asked: string[] = [];
 
   const ctx = await setupTest(stack, {
@@ -826,7 +818,16 @@ test('it asks the parts again before it opens the network of a claim wake that a
 
   await ctx.sleepDev();
 
+  const trace = buildOperationTrace(ctx.db);
+  const resumesBefore = ctx.fake.resumes.length;
+  const askedBefore = asked.length;
+
+  killer.arm(7);
+
   const request = await ctx.readClaimWake();
+  const released = await ctx.readLease();
+
+  invariant(released === null, 'The original lease must be gone before the wake claims it.');
 
   ignoreRejection(
     ctx.loads.wakeVM(request),
@@ -835,7 +836,27 @@ test('it asks the parts again before it opens the network of a claim wake that a
 
   await killer.stopped;
 
-  // only what the next impd asks counts
+  expect(trace.read()).toStrictEqual({
+    writes: [
+      'vm.claim-wake queued',
+      'vm.claim-wake running, launch running',
+      'launch undo',
+      'launch succeeded, loadMemory running',
+      'loadMemory undo',
+      'loadMemory succeeded, resume running',
+      'resume succeeded, waitForGuest running',
+    ],
+    rolledBack: [],
+  });
+
+  expect({
+    loads: ctx.fake.loads.length,
+    resumes: ctx.fake.resumes.length - resumesBefore,
+    vms: ctx.fake.alive.size,
+  }).toStrictEqual({ loads: 1, resumes: 1, vms: 1 });
+
+  expect(asked.slice(askedBefore)).toStrictEqual(['dev']);
+
   asked.splice(0);
 
   const shut = await ctx.readLease();
@@ -847,21 +868,18 @@ test('it asks the parts again before it opens the network of a claim wake that a
 
   const askedAtClaim = [...asked];
 
-  hold.release();
-
-  await restarting;
-
+  const [atClaim] = await Promise.all([ctx.readLease().finally(hold.release), restarting]);
   const opened = await ctx.readLease();
 
   expect({
     askedAtClaim,
     asked,
-    leases: [shut?.state, opened?.state],
+    leases: [shut?.state, atClaim?.state, opened?.state],
     imp: await ctx.readImpState(),
   }).toStrictEqual({
     askedAtClaim: ['dev'],
     asked: ['dev'],
-    leases: ['claiming', 'open'],
+    leases: ['claiming', 'claiming', 'open'],
     imp: 'running',
   });
 });
@@ -961,29 +979,23 @@ test.each([
 );
 
 test('#wakeVm of a claim ends the imp stopped with no memory, and the next boot says why, when the lease is lost after the resume committed and impd restarts', async () => {
-  const baseline = buildOperationKiller({
-    stopAt: Number.MAX_SAFE_INTEGER,
-    moment: 'after-commit',
-  });
-
-  await using baselineStack = new AsyncDisposableStack();
-
-  const baselineCtx = await setupTest(baselineStack, { wrapDatabase: baseline.wrap });
-
-  await baselineCtx.sleepDev();
-
-  const setupWrites = baseline.countWrites();
-
   await using stack = new AsyncDisposableStack();
 
-  // the wake writes its queueing, then the start and the end of the launch, the load and the resume
-  const killer = buildOperationKiller({ stopAt: setupWrites + 7, moment: 'after-commit' });
+  const killer = buildOperationKiller({ stopAt: 'unarmed', moment: 'after-commit' });
 
   const ctx = await setupTest(stack, { wrapDatabase: killer.wrap });
 
   await ctx.sleepDev();
 
+  const trace = buildOperationTrace(ctx.db);
+  const resumesBefore = ctx.fake.resumes.length;
+
+  killer.arm(7);
+
   const request = await ctx.readClaimWake();
+  const released = await ctx.readLease();
+
+  invariant(released === null, 'The original lease must be gone before the wake claims it.');
 
   ignoreRejection(
     ctx.loads.wakeVM(request),
@@ -992,11 +1004,37 @@ test('#wakeVm of a claim ends the imp stopped with no memory, and the next boot 
 
   await killer.stopped;
 
+  expect(trace.read()).toStrictEqual({
+    writes: [
+      'vm.claim-wake queued',
+      'vm.claim-wake running, launch running',
+      'launch undo',
+      'launch succeeded, loadMemory running',
+      'loadMemory undo',
+      'loadMemory succeeded, resume running',
+      'resume succeeded, waitForGuest running',
+    ],
+    rolledBack: [],
+  });
+
+  expect({
+    loads: ctx.fake.loads.length,
+    resumes: ctx.fake.resumes.length - resumesBefore,
+    vms: ctx.fake.alive.size,
+  }).toStrictEqual({ loads: 1, resumes: 1, vms: 1 });
+
   const lease = await ctx.readLease();
 
   invariant(lease);
 
+  expect(lease.state).toBe('claiming');
+
   await ctx.imps.guestNetwork.releaseSlot(lease);
+
+  const lost = await ctx.readLease();
+
+  expect(lost).toBeNull();
+
   await ctx.restartImpd();
 
   const imp = await readImpByName(ctx.db, 'dev');
@@ -1055,12 +1093,19 @@ test('#readBrokenInvariants accepts the open lease of a claim wake that impd die
 
   const request = await ctx.readClaimWake();
 
+  const trace = buildOperationTrace(ctx.db);
+
   ignoreRejection(
     ctx.loads.wakeVM(request),
     'the killer hangs this call at its cut, and the test reads what is left',
   );
 
   await killer.stopped;
+
+  const cut = trace.read();
+
+  expect(cut.writes.at(-1)).toBe('vm.claim-wake succeeded');
+  expect(cut.rolledBack).toStrictEqual([cut.writes.length]);
 
   const [claimWake] = await readOperationsOfKind(ctx.db, CLAIM_WAKE_KIND);
   const lease = await ctx.readLease();

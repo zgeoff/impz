@@ -2,9 +2,12 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
 import { readBrokenInvariants } from '../../../test-utils/core/read-broken-invariants';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { buildOperationTrace } from '../../../test-utils/platform/build-operation-trace';
+import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
+import { collectWriteTransaction } from '../../../test-utils/platform/collect-write-transaction';
 import type { LoggedDatabase } from '../../events/open-imp-database';
 import { readImpByName } from '../../rows/list-imps';
 import { buildRefused } from '../../tables/refused';
@@ -117,21 +120,17 @@ test.each([
 ] as const)(
   'it leaves the imp $state with $vms VMs when impd dies $moment of the one write to its row in a cold start',
   async (row) => {
-    const baseline = buildOperationKiller({
-      stopAt: Number.MAX_SAFE_INTEGER,
-      moment: 'after-commit',
-      table: 'imps',
-    });
-
-    await setupTest(baseline.wrap);
-
     const killer = buildOperationKiller({
-      stopAt: baseline.countWrites() + 1,
+      stopAt: 'unarmed',
       moment: row.moment,
       table: 'imps',
     });
 
     const ctx = await setupTest(killer.wrap);
+
+    const log = buildStatementLog(ctx.db);
+
+    killer.arm(1);
 
     ignoreRejection(
       ctx.client.imps.start({ name: 'dev' }),
@@ -139,6 +138,14 @@ test.each([
     );
 
     await killer.stopped;
+
+    const transaction = log.statements.slice(log.statements.lastIndexOf('begin'));
+    const end = { 'before-commit': 'rollback', 'after-commit': 'commit' };
+
+    expect({
+      end: collectWriteTransaction(transaction, 'imps').at(-1),
+      vms: ctx.fake.alive.size,
+    }).toStrictEqual({ end: end[row.moment], vms: 1 });
 
     await ctx.restartImpd();
     await ctx.imps.waitForLifecycle();
@@ -167,21 +174,17 @@ test.each([
 ] as const)(
   'it leaves the imp $state with $vms VMs when impd dies $moment of write $stop to $table in a start on a new subnet, and $boots boots then run it there',
   async (row) => {
-    const baseline = buildOperationKiller({
-      stopAt: Number.MAX_SAFE_INTEGER,
-      moment: 'after-commit',
-      table: row.table,
-    });
-
-    await setupTest(baseline.wrap);
-
     const killer = buildOperationKiller({
-      stopAt: baseline.countWrites() + row.stop,
+      stopAt: 'unarmed',
       moment: row.moment,
       table: row.table,
     });
 
     const ctx = await setupTest(killer.wrap);
+
+    const log = buildStatementLog(ctx.db);
+
+    killer.arm(row.stop);
 
     await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.70.0.0/16' } });
     await ctx.imps.waitForLifecycle();
@@ -192,6 +195,27 @@ test.each([
     );
 
     await killer.stopped;
+
+    const transaction = log.statements.slice(log.statements.lastIndexOf('begin'));
+    const end = { 'before-commit': 'rollback', 'after-commit': 'commit' };
+    const lease = { tables: ['imps', 'slot_leases'], vms: 0 };
+
+    const writes = {
+      imps: [{ tables: ['imps'], vms: 0 }, lease, { tables: ['imps'], vms: 1 }],
+      slot_leases: [lease],
+    };
+
+    const cut = writes[row.table][row.stop - 1];
+
+    invariant(cut);
+
+    expect({
+      tables: ['imps', 'slot_leases'].filter(
+        (table) => collectWriteTransaction(transaction, table).length > 0,
+      ),
+      vms: ctx.fake.alive.size,
+      end: transaction.at(-1),
+    }).toStrictEqual({ ...cut, end: end[row.moment] });
 
     await ctx.restartImpd();
     await ctx.imps.waitForLifecycle();
