@@ -17,7 +17,11 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { buildRefused } from '../../core/tables/refused';
 import { getGenerationBounds } from '../../features/sessions/logs/get-generation-bounds';
-import type { GenerationLog, GenerationLogOptions } from '../../features/sessions/types';
+import type {
+  GenerationLog,
+  GenerationLogOptions,
+  GenerationMeta,
+} from '../../features/sessions/types';
 import {
   createGenerationLog,
   getSegmentPath,
@@ -780,6 +784,7 @@ test.each([0, 1, 2, 3])(
     );
 
     const outcomes: unknown[] = [];
+    const appended: GenerationMeta[] = [];
 
     for (const stopAt of stops) {
       const directory = join(ctx.directory, String(stopAt));
@@ -805,6 +810,9 @@ test.each([0, 1, 2, 3])(
       const recovered = `${output.slice(0, reopened.logStart)}${readSegments()}`;
 
       await log.append(new TextEncoder().encode(output.slice(end)));
+
+      appended.push(log.readMeta());
+
       await log.finish({ end: output.length, exitCode: 0 });
 
       const start = getGenerationBounds(log.readMeta()).logStart;
@@ -812,6 +820,7 @@ test.each([0, 1, 2, 3])(
       outcomes.push({
         stopAt,
         signal: killed.signal,
+        finished: readGenerationMeta(directory),
         uncountedBytesKept: end - counted,
         countedBytesLost: Math.max(0, killed.counted - end),
         oldestBytesLost: reopened.logStart - countedStart,
@@ -823,9 +832,16 @@ test.each([0, 1, 2, 3])(
     expect(outcomes).not.toBeEmpty();
 
     expect(outcomes).toStrictEqual(
-      stops.map((stopAt) => ({
+      stops.map((stopAt, index) => ({
         stopAt,
         signal: 'SIGKILL',
+        finished: {
+          ...appended[index],
+          state: 'ended',
+          endedAt: 1000,
+          end: output.length,
+          exitCode: 0,
+        },
         uncountedBytesKept: 0,
         countedBytesLost: 0,
         oldestBytesLost: 0,
