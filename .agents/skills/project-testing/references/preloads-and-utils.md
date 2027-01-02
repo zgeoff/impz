@@ -40,7 +40,8 @@ To give impd a setting:
 ## Shared test utils
 
 Look in [the shared test utils](../../../../libs/shared/src/test-utils/) for a helper that isn't
-specific to imp. Each package keeps its own stand-ins in its `src/test-utils/` folder.
+specific to imp. Find the folders of the other utils in the Test utils row of
+[Facts](../SKILL.md#facts).
 
 - Wait on a condition with `waitFor` from `@zgeoff/testing`.
 - Script a dependency's answers with
@@ -84,8 +85,8 @@ Read a util's signature and its test to tell how it releases its resource:
 
 - **A util that takes a stack as its first parameter**, such as
   [`startTestImpd`](../../../../testing/testing/src/stand-in/start-test-impd.ts), defers its release
-  into that stack and registers nothing. Search the `src/test-utils/` folders for
-  `stack: Readonly<AsyncDisposableStack>` to find the others.
+  into that stack and registers nothing. Search the repo for `stack: Readonly<AsyncDisposableStack>`
+  to find the others.
 - **A util that returns a function**, such as
   [`startImpdLogCapture`](../../../../testing/testing/src/stand-in/platform/start-impd-log-capture.ts),
   returns its release. Register that function with `onTestFinished`, or defer it into your stack, on

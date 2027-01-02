@@ -35,9 +35,9 @@ bun verify terminal screen
 - See impd refuse, because backups are off.
 - Make `wv-move` with `create-imp`, type `impz checkpoints create wv-move cp1` in `shell`, and run
   `bun verify action try-move-set --name wv-move`. See `data.moveSets` true, `data.refused`
-  `PRECONDITION_FAILED` with a `data.message` that names `wv-untrusted-host` as not trusted,
-  `wv-move` still `running` in `imps list`, and `cp1` still listed by
-  `impz checkpoints list wv-move`. End with `destroy-imp`.
+  `UNTRUSTED_HOST` with a `data.message` that names `wv-untrusted-host` as not trusted, `wv-move`
+  still `running` in `imps list`, and `cp1` still listed by `impz checkpoints list wv-move`. End
+  with `destroy-imp`.
 - Make `wv-explain` with `create-imp`, type `impz explain wv-explain --human` in `shell`, and see
   its name and state with no `move` line. End with `destroy-imp`.
 - Name the move between hosts, the `move` line of `impz explain` and the backup in `--not-reached`.

@@ -23,10 +23,10 @@ metadata:
 
 ## Facts
 
-| Fact       | Where                                                                                                                                                                                               |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lanes      | [`rig.config.ts`](../../../rig.config.ts): each lane's suffix, time limit and start hook; [`services/daemon/e2e/`](../../../services/daemon/e2e/) holds the e2e and zfs journeys                    |
-| Test utils | [`libs/shared/src/test-utils/`](../../../libs/shared/src/test-utils/) for a util that knows nothing about imp, then the `src/test-utils/` folder of the package whose code the util starts or fakes |
+| Fact       | Where                                                                                                                                                                                                                                                                                                                                                                                          |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lanes      | [`rig.config.ts`](../../../rig.config.ts): each lane's suffix, time limit and start hook; [`services/daemon/e2e/`](../../../services/daemon/e2e/) holds the e2e and zfs journeys                                                                                                                                                                                                               |
+| Test utils | [`libs/shared/src/test-utils/`](../../../libs/shared/src/test-utils/) for a util that knows nothing about imp, then the `src/test-utils/` folder of the package, or the `test-utils/` folder of the feature or driver, whose code the util starts or fakes; [`testing/testing/src/stand-in/`](../../../testing/testing/src/stand-in/) holds `startTestImpd` and the stand-ins it boots impd on |
 
 ## Departures
 
@@ -80,7 +80,7 @@ job, because it builds the host image that job boots.
 
 ## Where a test lives
 
-- Search both folders in the Test utils row of [Facts](#facts) before you write a test util, and put
+- Search the folders in the Test utils row of [Facts](#facts) before you write a test util, and put
   a new one in the folder that row names for it.
 - Put a client or MCP server test that needs a real impd beside the module it tests, and boot impd
   by the rule in [Boundaries](#boundaries), from `@impz/testing/stand-in/start-test-impd`. Keep
@@ -91,7 +91,7 @@ job, because it builds the host image that job boots.
   KVM. Keep [`services/daemon/e2e/`](../../../services/daemon/e2e/) for the journeys and their
   fixtures.
 - Name a journey file by the rule at the top of the [End to end reference](./references/e2e.md).
-- Test a guest's disk contents in a journey. A test impd runs no guest, and its imp disks start
+- Test a guest's disk contents in a journey. A test impd runs no real guest, and its imp disks start
   empty.
 - Give a Go test that needs root the `root` build tag.
 - Put only the cases that need a lane's real system in the lane file, such as `<name>.host.test.ts`.
