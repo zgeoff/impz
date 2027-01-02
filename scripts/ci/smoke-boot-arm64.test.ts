@@ -54,10 +54,15 @@ function setupTest() {
     return restored;
   };
 
+  // The stub forwards SIGTERM only to its child. Replace the shell so the sleeper gets it.
+  const stayRunning = 'exec sleep 30';
+
   return {
     stubAcl,
     ext4Line: 'echo "imp-agent: boot: user disk mounted"',
     fatalLine: 'echo "imp-agent: fatal: vsock listen: address family not supported"',
+    stayRunning,
+    readyAndRunning: ['echo "boot: ready on vsock port 1024"', stayRunning].join('\n'),
     stubs,
     summary,
     flag,
@@ -166,7 +171,7 @@ test('it fails when the agent takes no shutdown request', () => {
 
   createStubBin(ctx.stubs, 'socat', { script: '#!/bin/bash\nexit 1\n' });
 
-  ctx.stubQemu('echo "boot: ready on vsock port 1024"\nsleep 30');
+  ctx.stubQemu(ctx.readyAndRunning);
 
   const result = ctx.runScript({ VHOST_VSOCK_DEVICE: '/dev/null' });
 
@@ -219,7 +224,7 @@ test('it fails when QEMU exits before the console shows the mount', () => {
 test('it fails when the console shows no mount within the timeout', () => {
   const ctx = setupTest();
 
-  ctx.stubQemu('exec sleep 30');
+  ctx.stubQemu(ctx.stayRunning);
 
   const result = ctx.runScript({ SMOKE_BOOT_TIMEOUT_S: '2' });
 
@@ -233,7 +238,7 @@ test('it fails when the console shows no mount within the timeout', () => {
 test('it fails on a runner with no vsock device when the guest stays up after the mount', () => {
   const ctx = setupTest();
 
-  ctx.stubQemu([ctx.ext4Line, 'echo "boot: ready on vsock port 1024"', 'exec sleep 30'].join('\n'));
+  ctx.stubQemu([ctx.ext4Line, ctx.readyAndRunning].join('\n'));
 
   const result = ctx.runScript({ SMOKE_BOOT_TIMEOUT_S: '2' });
 
@@ -294,7 +299,7 @@ test('it fails when a panic follows the shutdown request and QEMU exits with sta
 test('it fails when QEMU keeps running after the shutdown request', () => {
   const ctx = setupTest();
 
-  ctx.stubQemu(['echo "boot: ready on vsock port 1024"', 'exec sleep 30'].join('\n'));
+  ctx.stubQemu(ctx.readyAndRunning);
 
   const result = ctx.runScript({ VHOST_VSOCK_DEVICE: '/dev/null', SMOKE_BOOT_TIMEOUT_S: '2' });
 
