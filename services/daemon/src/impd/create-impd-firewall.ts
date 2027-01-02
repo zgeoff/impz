@@ -1,11 +1,8 @@
-import { lookup } from 'node:dns/promises';
-import { readFile } from 'node:fs/promises';
 import { parseIpv4 } from '@impz/shared/addresses/parse-ipv4';
 import { runChecked } from '@impz/shared/commands/run-checked';
 import type { Config } from '../config';
 import { deriveGuestIp6 } from '../core/drivers/network/derive-guest-ip6';
 import type { Ipv6Plan } from '../core/drivers/network/types';
-import type { GuestNetwork } from '../core/life/leases/types';
 import { listImps } from '../core/rows/list-imps';
 import { createNftRunner } from '../drivers/enforcement/create-nft-writer';
 import { createNftablesDriver } from '../drivers/enforcement/create-nftables-driver';
@@ -14,15 +11,12 @@ import {
   runForwardRulesList,
   runPairFlush,
 } from '../drivers/enforcement/run-forward-rules-list';
-import type { BrokerTables } from '../features/credential-broker/audit/types';
-import type { BrokerDeps, BrokerService } from '../features/credential-broker/broker-service';
+import type { BrokerService } from '../features/credential-broker/broker-service';
 import { createUpstreamResolver } from '../features/credential-broker/create-upstream-resolver';
 import { resolvePublicUpstream } from '../features/credential-broker/tls/resolve-public-upstream';
 import { createSendWithCA } from '../platform/http/send-with-ca';
 import { startInterval } from '../platform/process/start-interval';
 import { startRealTimer } from '../platform/process/start-real-timer';
-import { resolveTestRegistry } from '../resolve-test-registry';
-import type { BuilderTestRegistry } from '../services/images/types';
 import type { NetworkPolicyCalls } from '../services/network-policy/create-network-policy-part';
 import { createReachPolicy } from '../services/network-policy/create-reach-policy';
 import { createEgressService } from '../services/network-policy/egress-service';
@@ -36,24 +30,22 @@ import {
   readUplinks,
 } from '../services/network-policy/read-uplinks';
 import { createPolicyStore } from '../services/network-policy/storage/create-policy-store';
-import type { PolicyTables } from '../services/network-policy/storage/open-policy-tables';
-import type { PolicyImps, PolicyStore } from '../services/network-policy/types';
+import type { PolicyStore } from '../services/network-policy/types';
+import { createSecretsAndGrants } from '../services/secrets-and-grants/create-secrets-and-grants';
 import type { SecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
 import type { SecretsAndGrants } from '../services/secrets-and-grants/types';
 import { buildImpdLog } from './build-impd-log';
 import { buildSecretTools } from './build-secret-tools';
 import { createImpdBroker } from './create-impd-broker';
 import { createNewPolicyWriter } from './create-new-policy-writer';
-import type { NewPolicyCore } from './create-new-policy-writer';
-import { createSecretsAndGrants } from './create-parts';
-import type { SecretsAndGrantsDeps } from './create-parts';
 import { createPolicyGuests } from './create-policy-guests';
 import { createPolicyLeases } from './create-policy-leases';
-import type { LeaseReads } from './create-policy-leases';
 import type { ImpdDeps } from './impd-deps';
+import type { loadImpdFirewall } from './load-impd-firewall';
 import type { ImpdStopParts } from './stop-impd';
+import type { PartSources } from './types';
 
-interface FirewallParts extends Pick<GuestNetwork, 'findLease'> {
+export interface FirewallSources extends Readonly<Awaited<ReturnType<typeof loadImpdFirewall>>> {
   readonly secretFiles: SecretFiles;
   readonly ipv6: Ipv6Plan | null;
   readonly plan: Pick<ImpdStopParts, 'secrets' | 'broker' | 'egress'>;
@@ -67,29 +59,23 @@ export interface ImpdFirewall {
   readonly networks: NetworkService;
   readonly policy: NetworkPolicyCalls;
   readonly writeNewPolicy: ReturnType<typeof createNewPolicyWriter>;
-  readonly testRegistry: BuilderTestRegistry | null;
 }
 
-export async function createImpdFirewall(
+// Makes the secrets, the broker and the firewall. Each goes into the stop plan at once, so a start
+// that fails while it makes a later part still stops them.
+export function createImpdFirewall(
   config: Config,
   deps: Readonly<ImpdDeps>,
-  parts: Readonly<FirewallParts>,
-  core: Readonly<
-    Pick<SecretsAndGrantsDeps, 'secretTables'> &
-      Pick<NewPolicyCore, 'transact'> &
-      LeaseReads & {
-        readonly policyTables: PolicyTables;
-        readonly brokerTables: BrokerTables;
-        readonly imps: PolicyImps & BrokerDeps['imps'];
-      }
-  >,
-): Promise<ImpdFirewall> {
-  const plan = parts.plan;
+  sources: Readonly<Pick<PartSources, 'core' | 'firewall' | 'tables'>>,
+): ImpdFirewall {
+  const core = sources.tables;
+  const parts = sources.firewall;
   const ipv6 = parts.ipv6;
+  const plan = parts.plan;
 
   // the broker and the resolver admit a source only through its open lease, with namespaces on or
   // off
-  const findLease = parts.findLease;
+  const findLease = sources.core.imps.guestNetwork.findLease;
   const runIp = (argv: readonly string[]): Promise<string> => runChecked(argv, {}, deps.runCommand);
   const runNft = deps.egress?.runNft ?? createNftRunner(deps.spawn);
 
@@ -112,7 +98,7 @@ export async function createImpdFirewall(
   const sendWithCA = createSendWithCA(deps.fetch);
   const brokerNow = deps.broker?.now ?? deps.clock.now;
 
-  const secrets = await createSecretsAndGrants({
+  const secrets = createSecretsAndGrants({
     secretTables: core.secretTables,
     imps: core.imps,
     listImps: async () => {
@@ -141,8 +127,9 @@ export async function createImpdFirewall(
     log: buildImpdLog('egress'),
   };
 
-  const broker = await createImpdBroker({
+  const broker = createImpdBroker({
     config,
+    ca: parts.ca,
     db: deps.db,
     storage: core.brokerTables,
     imps: core.imps,
@@ -162,16 +149,6 @@ export async function createImpdFirewall(
 
   plan.broker = broker;
 
-  const testRegistry = await resolveTestRegistry(config.build.testRegistry, {
-    readAddress: async (name) => {
-      const resolved = await lookup(name, { family: 4 });
-
-      return resolved.address;
-    },
-    readCA: (path) => readFile(path, 'utf8'),
-    ...deps.testRegistry,
-  });
-
   const egress = createEgressService({
     config,
     ...policyDeps,
@@ -184,7 +161,7 @@ export async function createImpdFirewall(
     reach,
     startTimer: startRealTimer,
     repeat: startInterval,
-    testRegistry,
+    testRegistry: parts.testRegistry,
     isGranted: secrets.isGranted,
     closeTunnels: broker.closeTunnels,
     findLease,
@@ -201,8 +178,6 @@ export async function createImpdFirewall(
 
   plan.egress = egress;
 
-  await egress.start();
-
   const networks = createNetworkService({ ...policyDeps, egress, owed: egress.owed });
 
   const writeNewPolicy = createNewPolicyWriter(
@@ -218,6 +193,5 @@ export async function createImpdFirewall(
     networks,
     policy: { egress, networks, store: policies, nowMs: deps.clock.now },
     writeNewPolicy,
-    testRegistry,
   };
 }

@@ -24,6 +24,7 @@ import type { BuilderExecBackend } from '../services/images/types';
 import type { ReachBoundaries } from '../services/network-policy/create-reach-policy';
 import type { EgressDeps } from '../services/network-policy/egress-service';
 import type { ExecBackend } from '../services/programs/types';
+import type { SecretsAndGrantsDeps } from '../services/secrets-and-grants/create-secrets-and-grants';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import type { VmRunner } from '../vm/backends/firecracker/vm-runner';
 import type { HostResources } from '../vm/host/host-resources';
@@ -32,7 +33,6 @@ import type { SystemFiles } from '../vm/storage/setup-system-files';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import type { ImageServiceDeps } from './create-image-service';
 import type { ImpdBrokerDeps } from './create-impd-broker';
-import type { SecretsAndGrantsDeps } from './create-parts';
 import type { ImpdStartupStep } from './impd-startup-steps';
 import type { ImpdShutdown } from './types';
 

@@ -41,7 +41,15 @@ async function setupTest(options: Options, wrapCall: WrapCall = (_method, run) =
   vmm.startGeneration = () =>
     wrapAsyncCalls(
       startGeneration(),
-      ['launch', 'configureBoot', 'resume', 'stopVm', 'removeOrphanJails'],
+      [
+        'launch',
+        'configureBoot',
+        'loadMemory',
+        'resume',
+        'readVmState',
+        'stopVm',
+        'removeOrphanJails',
+      ],
       wrapCall,
     );
 
@@ -220,6 +228,87 @@ test('it runs the steps in order', async () => {
     'open',
     '- listen',
   ]);
+});
+
+test('it touches no VM after a kill until the table of the firewall is in force', async () => {
+  const wake = buildOperationKiller({
+    step: { kind: WAKE_KIND, name: 'loadMemory' },
+    stopAt: 1,
+    moment: 'after-commit',
+  });
+
+  const asked = Promise.withResolvers<void>();
+  const table = Promise.withResolvers<void>();
+  const next = { wrap: wake.wrap, isHeld: false };
+  const calls: string[] = [];
+
+  const ctx = await setupTest({ wrapDatabase: (db) => next.wrap(db) }, async (method, run) => {
+    calls.push(method);
+
+    if (next.isHeld && method === 'runNft') {
+      asked.resolve();
+
+      await table.promise;
+    }
+
+    return run();
+  });
+
+  await createReadyImp(ctx.client, { name: 'awake' });
+
+  await ctx.createSleepingImp('waking');
+
+  const boot = ctx.fake.hold('boot');
+
+  ignoreRejection(createReadyImp(ctx.client, { name: 'making' }), 'impd dies during this call');
+
+  await boot.reached;
+
+  ignoreRejection(ctx.client.imps.wake({ name: 'waking' }), 'impd dies during this call');
+
+  await wake.stopped;
+
+  boot.release();
+
+  next.wrap = buildKillPoints(1).wrapDatabase;
+  next.isHeld = true;
+  calls.length = 0;
+
+  const starting = ctx.restartImpd();
+
+  await asked.promise;
+
+  ctx.advance(10_000);
+
+  const held = { calls: [...calls], logs: ctx.logs.filter((line) => line.includes('waiting for')) };
+
+  table.resolve();
+
+  await starting;
+
+  await ctx.waitForWork();
+  await ctx.imps.waitForLifecycle();
+
+  const imps = await listImps(ctx.db);
+
+  expect({
+    held,
+    calls: [...new Set(calls)],
+    imps: imps.map((imp) => [imp.name, imp.state]),
+  }).toStrictEqual({
+    held: {
+      calls: ['start', 'runNft'],
+      logs: ['INFO impd.imps waiting for network-policy in beforeImps'],
+    },
+
+    // the running imp is taken over, the cut wake goes on, and the cut create boots its imp
+    calls: expect.toIncludeAllMembers(['readVmState', 'resume', 'launch']),
+    imps: [
+      ['awake', 'running'],
+      ['making', 'running'],
+      ['waking', 'running'],
+    ],
+  });
 });
 
 test.each([

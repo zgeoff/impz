@@ -75,6 +75,7 @@ export function createSecretsAndGrantsPart(
   return {
     name: 'secrets-and-grants',
     procedures,
+    beforeImps: service.recoverFiles,
     loops: [{ name: 'grants', everyMs: 60_000, run: service.applyGrants }],
   } as const;
 }

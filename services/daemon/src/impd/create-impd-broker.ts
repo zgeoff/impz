@@ -18,6 +18,7 @@ export interface ImpdBrokerDeps
   extends
     Pick<
       BrokerDeps,
+      | 'ca'
       | 'dialTunnel'
       | 'imps'
       | 'now'
@@ -36,7 +37,7 @@ export interface ImpdBrokerDeps
   readonly findLease: GuestNetwork['findLease'];
 }
 
-export function createImpdBroker(deps: ImpdBrokerDeps): Promise<BrokerService> {
+export function createImpdBroker(deps: ImpdBrokerDeps): BrokerService {
   const { db, reach, readRouteDevice, resolveTunnelTarget, sendWithCA, ...brokerDeps } = deps;
   const rules = createTunnelRules({ reach, readRouteDevice });
 

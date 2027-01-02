@@ -16,7 +16,7 @@ import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
 import type { ImpPaths } from '../vm/storage/build-imp-paths';
 import type { ImageService, ImageServiceDeps } from './create-image-service';
 import type { createImpdFiles } from './create-impd-files';
-import type { ImpdFirewall } from './create-impd-firewall';
+import type { FirewallSources } from './create-impd-firewall';
 import type { ImpdHost } from './create-impd-host';
 import type { ImpdStorage } from './create-impd-storage';
 import type { ImpdAccess } from './load-impd-access';
@@ -99,7 +99,7 @@ export interface PartSources {
   readonly core: WiredCore;
   readonly storage: ImpdStorage;
   readonly saved: Awaited<ReturnType<typeof createImpdFiles>>;
-  readonly firewall: ImpdFirewall;
+  readonly firewall: FirewallSources;
   readonly access: ImpdAccess;
   readonly peers: ForwardedPeers;
   readonly readTailscale: () => Promise<TailscaleStatus>;
