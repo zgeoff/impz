@@ -768,7 +768,17 @@ test('it settles imps a restarted impd finds in every state', async () => {
   ctx.fake.queue('boot', 'fail');
 
   await ctx.client.imps.stop({ name: 'failed' });
-  await Promise.allSettled([ctx.client.imps.start({ name: 'failed' })]);
+
+  const start = await toSettledResult(ctx.client.imps.start({ name: 'failed' }));
+  const failed = await readImpByName(ctx.db, 'failed');
+
+  invariant(
+    failed?.error === 'boot failed: no agent' &&
+      start.status === 'rejected' &&
+      isRecord(start.reason) &&
+      start.reason['code'] === 'INTERNAL_SERVER_ERROR',
+    'The boot must fail before impd restarts.',
+  );
 
   const dead = await readImpByName(ctx.db, 'dead');
   const deadFresh = await readImpByName(ctx.db, 'dead-fresh-snapshot');
@@ -1971,10 +1981,25 @@ test('it wakes and creates priority imps up to their kept RAM after other imps t
 
   await ctx.client.imps.sleep({ name: 'chat-a' });
 
-  await Promise.allSettled(
+  const attempts = await Promise.allSettled(
     ['agent-a', 'agent-b', 'agent-c', 'agent-d', 'agent-e', 'agent-f', 'agent-g', 'agent-h'].map(
       (name) => createReadyImp(ctx.client, { name, memoryMib: 256 }),
     ),
+  );
+
+  const refused = attempts.filter((attempt) => attempt.status === 'rejected');
+
+  const usage = await ctx.governor.readUsage();
+
+  invariant(
+    attempts.length - refused.length === 4 &&
+      usage.usedMib >= 1024 &&
+      usage.priorityKeptMib === 1024 &&
+      refused.length === 4 &&
+      refused.every(
+        (attempt) => isRecord(attempt.reason) && attempt.reason['code'] === 'RAM_BUDGET_EXCEEDED',
+      ),
+    'Four ordinary imps must fill the unreserved 1024 MiB and the pool must refuse the other four.',
   );
 
   const outcomes = await Promise.allSettled([
@@ -3635,9 +3660,21 @@ test.each([
 
         ctx.hugePool.freeMib = 0;
 
+        const snapshots = ctx.fake.snapshotTypes.length;
+
         ctx.fake.queue('sleep', 'fail');
 
-        await Promise.allSettled([ctx.client.imps.sleep({ name })]);
+        const sleep = await toSettledResult(ctx.client.imps.sleep({ name }));
+        const imp = await readImpByName(ctx.db, name);
+
+        invariant(
+          sleep.status === 'rejected' &&
+            isRecord(sleep.reason) &&
+            sleep.reason['code'] === 'INTERNAL_SERVER_ERROR' &&
+            ctx.fake.snapshotTypes.length > snapshots &&
+            imp?.state === 'running',
+          `The snapshot of ${name} must fail after wake and leave it running.`,
+        );
       }
     },
   },
@@ -3920,7 +3957,12 @@ test('it releases a survivor after commit and replies running with only a booted
 
   ctx.fake.queue('stop', 'fail');
 
-  await toSettledResult(ctx.client.imps.stop({ name: 'spruce' }));
+  const stop = await toSettledResult(ctx.client.imps.stop({ name: 'spruce' }));
+
+  invariant(
+    stop.status === 'rejected' && isRecord(stop.reason) && stop.reason['code'] === 'VM_ALIVE',
+    'The VM must survive the stop.',
+  );
 
   const previous = await readImpByName(ctx.db, 'spruce');
 
