@@ -93,7 +93,7 @@ export const PUBLIC = {
       create: procedure({
         ...READ,
         access: { on: 'create', scope: 'manage' },
-        refusals: [...REFUSALS, 'FILES_MISSING'],
+        refusals: [...REFUSALS, 'BAD_REQUEST', 'FILES_MISSING', 'POLICY_NOT_IN_FORCE'],
         canRepeat: 'with a key',
         onClaimedImp: 'names no imp',
       })
@@ -127,7 +127,7 @@ export const PUBLIC = {
         .output(ChangedImpSchema),
 
       // a bigger disk spends the host's disk budget, as a create does
-      resizeDisk: procedure({ ...MANAGE, refusals: [...REFUSALS, 'VM_ALIVE'] })
+      resizeDisk: procedure({ ...MANAGE, refusals: [...REFUSALS, 'BAD_REQUEST', 'VM_ALIVE'] })
         .input(z.strictObject({ name: ImpRefSchema, diskMib: z.int().min(1024), ...WAITS }))
         .output(ChangedImpSchema),
 
@@ -136,7 +136,7 @@ export const PUBLIC = {
       // A CPU limit or weight takes from, or gives back to, the other imps. A new HTTP port moves the
       // URL to another service, and a new project to the host label of that project. A change of
       // settings alone has no operation.
-      update: procedure(MANAGE)
+      update: procedure({ ...MANAGE, refusals: [...REFUSALS, 'BAD_REQUEST'] })
         .input(
           z.strictObject({
             name: ImpRefSchema,

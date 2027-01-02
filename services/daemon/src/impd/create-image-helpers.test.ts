@@ -17,6 +17,7 @@ import invariant from 'tiny-invariant';
 import { loadConfig } from '../config';
 import { createDiskBudget } from '../core/files/disk-budget';
 import type { DiskBudget } from '../core/files/disk-budget';
+import { buildRefused } from '../core/tables/refused';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import { buildMockNewImp } from '../test-utils/core/build-mock-new-imp';
 import { createTestImageBuilds } from '../test-utils/impd/create-test-image-builds';
@@ -2111,6 +2112,44 @@ test('it writes nothing into the host directory an /etc/imp link names', async (
   });
 
   expect(existsSync(join(hostDir, 'image.json'))).toBeFalse();
+});
+
+test('it reports a build whose helper has no image left as a failed build', async () => {
+  const ctx = await setupTest();
+
+  const images = createTestImageBuilds({
+    ...ctx.artifactDeps,
+    config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
+    db: ctx.db,
+    storage: ctx.storage,
+    diskBudget: ctx.recordedBudget,
+    createBuilders: () => ({
+      withBuilder: () =>
+        Promise.resolve(
+          buildRefused('NOT_FOUND', 'image imp-builder not found', {
+            kind: 'image',
+            name: 'imp-builder',
+          }),
+        ),
+    }),
+  });
+
+  await Bun.write(
+    join(ctx.directoryPath, 'context.tar'),
+    createFilesTar(ctx.directoryPath, { Dockerfile: 'FROM base.test/a:1\nRUN true\n' }),
+  );
+
+  const building = images.runContextBuild(
+    join(ctx.directoryPath, 'context.tar'),
+    'web',
+    undefined,
+    {},
+  );
+
+  await expect(building).rejects.toMatchObject({
+    code: 'BUILD_FAILED',
+    message: 'image imp-builder not found',
+  });
 });
 
 test('it refuses a caller whose token went while the helper booted, and builds and writes nothing', async () => {

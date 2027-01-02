@@ -2,11 +2,10 @@ import type { ServicesList } from '@impz/agent-protocol';
 import type { Operation, OperationIdSource, OperationRunner } from '@impz/durable';
 import type { TryResult } from '@impz/shared/limits/keyed-mutex';
 import type { ImpTransaction } from '../../platform/db/open-database';
-import { ImpdError } from '../../platform/errors/impd-error';
 import type { MemoryWarm } from '../../vm/runtime';
+import { checkFreeName } from '../create/check-free-name';
 import { createNewImps } from '../create/create-new-imps';
 import type { NewImps } from '../create/create-new-imps';
-import { requireFreeName } from '../create/require-free-name';
 import type { NewImpDeps } from '../create/types';
 import type { AgentDial, VmDriver } from '../drivers/vm/types';
 import { CREATE_KIND, GROW_KIND, RESTART_KIND, RESTORE_KIND } from '../events/constants';
@@ -15,6 +14,7 @@ import type { ImpRecord } from '../rows/list-imps';
 import type { ServicePorts } from '../rows/service-ports-schema';
 import type { ImpClaimColumns } from '../rows/to-imp-claim';
 import { isRefused } from '../tables/refused';
+import type { Refused } from '../tables/refused';
 import { createImpTurns } from '../turns/create-imp-turns';
 import type { ImpTurns } from '../turns/create-imp-turns';
 import type { Turns } from '../turns/create-turns';
@@ -101,13 +101,13 @@ interface ImpWork {
     ask: CallAsk,
     action: (imp: HeldRecord) => Promise<T>,
     options?: CallerTurn,
-  ) => Promise<T>;
+  ) => Promise<T | Refused>;
 
   readonly withImpId: <T>(
     id: string,
     action: (imp: HeldRecord | undefined) => Promise<T>,
     options?: MoveTurn,
-  ) => Promise<T>;
+  ) => Promise<T | Refused>;
 
   readonly tryWithImp: <T>(
     id: string,
@@ -130,7 +130,7 @@ interface ImpWork {
   readonly readStopGuest: (imp: ImpRecord, signal: AbortSignal) => Promise<StopNotice['guest']>;
   readonly pausedGuests: ImpVmOps['pausedGuests'];
   readonly readMoveOmissions: (id: string) => Promise<readonly MoveOmission[]>;
-  readonly requireMovable: (id: string) => Promise<void>;
+  readonly checkMovable: (id: string) => Promise<Refused | null>;
   readonly creates: NewImps;
 }
 
@@ -188,14 +188,14 @@ export interface Life
     Pick<Restarts, 'startRestart'>,
     Pick<Restores, 'startRestore'> {
   // refuses a name that clashes with the API host, before anything is written
-  readonly requireFreeName: (
+  readonly checkFreeName: (
     name: string,
     project?: string | null,
     servicePorts?: ServicePorts,
-  ) => void;
+  ) => Refused | null;
 
   // A memory snapshot fixes the vCPU count, so it changes only while the imp is stopped.
-  readonly updateImp: (ask: CallAsk, change: ImpUpdate) => Promise<UpdatedImp>;
+  readonly updateImp: (ask: CallAsk, change: ImpUpdate) => Promise<UpdatedImp | Refused>;
 }
 
 // The whole life of every imp: its create, its starts, sleeps and wakes, its changes and its end
@@ -263,10 +263,9 @@ export function createLife(context: Readonly<LifeDeps>): Life {
 
   return {
     ...createImpReads({ db, turns }),
-    ...createImpCommands({ requireCheck: context.requireCheck, turns, ops }),
-    requireFreeName: (name, project, servicePorts) => {
-      requireFreeName(context.config.https, name, project, servicePorts);
-    },
+    ...createImpCommands({ checkAsk: context.checkAsk, turns, ops }),
+    checkFreeName: (name, project, servicePorts) =>
+      checkFreeName(context.config.https, name, project, servicePorts),
     updateImp: (ask, change) => updateImp({ context, turns }, ask, change),
     stopImp: stops.stopImp,
     destroyImp: removals.destroyImp,
@@ -316,14 +315,16 @@ export function createLife(context: Readonly<LifeDeps>): Life {
 
       return reports.filter((report) => report !== null);
     },
-    requireMovable: async (id) => {
+    checkMovable: async (id) => {
       for (const part of readParts()) {
         const refused = await part.checkMovable?.(id);
 
         if (isRefused(refused)) {
-          throw new ImpdError(refused.code, { message: refused.message, data: refused.data });
+          return refused;
         }
       }
+
+      return null;
     },
     requireRunningImp: ops.requireRunningImp,
     pausedGuests: ops.pausedGuests,

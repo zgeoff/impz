@@ -1,26 +1,25 @@
 import { stat } from 'node:fs/promises';
-import { toSettledResult } from '@zgeoff/std';
-import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import type { ImpTransaction } from '../../platform/db/open-database';
 import { resolveMaxMemoryMib } from '../host-memory/elastic/resolve-max-memory-mib';
-import { ImpClashError } from '../rows/imp-clash-error';
+import { checkFreeHostLabel } from '../rows/check-free-host-label';
 import type { ImpRecord } from '../rows/list-imps';
-import { requireFreeHostLabel } from '../rows/require-free-host-label';
 import type { ImpClaimColumns } from '../rows/to-imp-claim';
-import { buildImpClashError } from './build-imp-clash-error';
+import { isRefused } from '../tables/refused';
+import type { Refused } from '../tables/refused';
+import { checkFreeName } from './check-free-name';
+import { checkGuestArch } from './check-guest-arch';
+import { checkProjectImpName } from './check-project-imp-name';
 import { createImpRecord } from './create-imp-record';
-import { requireFreeName } from './require-free-name';
-import { requireProjectImpName } from './require-project-imp-name';
 import { resolveDiskBytes } from './resolve-disk-bytes';
 import type { CreateImpInput, NewImpDeps } from './types';
 
 interface NewImpInput extends Omit<CreateImpInput, 'onInserted'> {
-  readonly onInserted?: (trx: ImpTransaction, imp: ImpRecord) => Promise<void>;
+  readonly onInserted?: (trx: ImpTransaction, imp: ImpRecord) => Promise<Refused | null>;
 }
 
 interface PreparedImp {
   readonly id: string;
-  readonly writeRecord: () => Promise<ImpRecord>;
+  readonly writeRecord: () => Promise<ImpRecord | Refused>;
 }
 
 // Refuses a create that can't work, before anything of the imp exists
@@ -28,11 +27,14 @@ export async function prepareNewImp(
   context: NewImpDeps,
   input: NewImpInput,
   claimColumns?: ImpClaimColumns,
-): Promise<PreparedImp> {
+): Promise<PreparedImp | Refused> {
   const image = input.image;
   const held = 'kind' in image ? null : image;
+  const invalid = checkValidInput(context, input);
 
-  requireValidInput(context, input);
+  if (invalid !== null) {
+    return invalid;
+  }
 
   const diskBytes = await resolveDiskBytes(
     {
@@ -48,8 +50,17 @@ export async function prepareNewImp(
     held,
   );
 
+  if (isRefused(diskBytes)) {
+    return diskBytes;
+  }
+
   const memoryMib = input.memoryMib ?? context.config.defaultMemoryMib;
   const maxMemoryMib = resolveMaxMemoryMib(memoryMib, input.maxMemoryMib);
+
+  if (isRefused(maxMemoryMib)) {
+    return maxMemoryMib;
+  }
+
   const id = input.id ?? Bun.randomUUIDv7();
 
   // An image's disk can hold a machine-id and SSH host keys, which each imp made from it would share.
@@ -70,7 +81,7 @@ export async function prepareNewImp(
       image,
     );
 
-    if (input.priorityName !== undefined) {
+    if (!isRefused(imp) && input.priorityName !== undefined) {
       context.priorityNames.set(id, input.priorityName);
     }
 
@@ -84,35 +95,42 @@ export async function prepareNewImp(
 
 // Refuses a named imp that no create could make now, and changes nothing. The transaction that
 // writes the imp's row checks the caller and the name again.
-export async function requireCreatable(
+export async function checkCreatable(
   context: NewImpDeps,
   input: CreateImpInput & { readonly name: string },
-): Promise<void> {
-  requireValidInput(context, input);
+): Promise<Refused | null> {
+  const invalid = checkValidInput(context, input);
 
-  await input.checkCreate?.(context.db);
-
-  const project = input.project ?? null;
-  const claim = { project, name: input.name, servicePorts: input.servicePorts ?? {} };
-
-  const checked = await toSettledResult(requireFreeHostLabel(context.db, claim));
-
-  if (checked.status === 'rejected') {
-    throw checked.reason instanceof ImpClashError
-      ? buildImpClashError(checked.reason, project, input.name)
-      : checked.reason;
+  if (invalid !== null) {
+    return invalid;
   }
+
+  const denied = await input.checkCreate?.(context.db);
+
+  if (isRefused(denied)) {
+    return denied;
+  }
+
+  return checkFreeHostLabel(context.db, {
+    project: input.project ?? null,
+    name: input.name,
+    servicePorts: input.servicePorts ?? {},
+  });
 }
 
-function requireValidInput(context: NewImpDeps, input: Omit<CreateImpInput, 'onInserted'>): void {
-  if (input.name !== undefined) {
-    requireProjectImpName(input.name, input.project ?? null);
-  }
+function checkValidInput(
+  context: NewImpDeps,
+  input: Omit<CreateImpInput, 'onInserted'>,
+): Refused | null {
+  const config = context.config;
+  const image = input.image;
+  const name = input.name;
+  const project = input.project ?? null;
 
-  requireFreeName(context.config.https, input.name, input.project ?? null, input.servicePorts);
-  requireGuestArch(`image ${input.image.name}`, input.image.arch, context.config.guestArch);
-
-  if (input.policy !== undefined) {
-    context.egress.requirePolicy(input.policy);
-  }
+  return (
+    (name === undefined ? null : checkProjectImpName(name, project)) ??
+    checkFreeName(config.https, name, project, input.servicePorts) ??
+    checkGuestArch(`image ${image.name}`, image.arch, config.guestArch) ??
+    (input.policy === undefined ? null : context.egress.checkPolicy(input.policy))
+  );
 }

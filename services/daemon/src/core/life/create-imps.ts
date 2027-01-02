@@ -2,6 +2,8 @@ import type { TryResult } from '@impz/shared/limits/keyed-mutex';
 import type { NewImps } from '../create/create-new-imps';
 import type { AgentDial } from '../drivers/vm/types';
 import type { ImpRecord } from '../rows/list-imps';
+import { isRefused } from '../tables/refused';
+import type { Refused } from '../tables/refused';
 import { toHeldImp } from '../turns/to-held-imp';
 import type { HeldImp, HeldRecord } from '../turns/types';
 import type { CallAsk } from '../write-imp/ask';
@@ -16,11 +18,13 @@ type Commands = Pick<
 >;
 
 type StoredCommands = {
-  readonly [Name in keyof Commands]: (...args: Parameters<Commands[Name]>) => Promise<StoredImp>;
+  readonly [Name in keyof Commands]: (
+    ...args: Parameters<Commands[Name]>
+  ) => Promise<StoredImp | Refused>;
 };
 
 interface StoredCreates extends Omit<NewImps, 'resumeCreate' | 'runCreate' | 'steps'> {
-  readonly runCreate: (...args: Parameters<NewImps['runCreate']>) => Promise<StoredImp>;
+  readonly runCreate: (...args: Parameters<NewImps['runCreate']>) => Promise<StoredImp | Refused>;
 }
 
 // The life that the rest of impd calls. An imp that goes in or comes out is a StoredImp, so the
@@ -48,10 +52,10 @@ export interface Imps
     >,
     StoredCommands {
   // leaves out the imps that a claim hides
-  readonly listImps: (include?: (imp: StoredImp) => boolean) => Promise<StoredImp[]>;
+  readonly listImps: (include?: (imp: StoredImp) => boolean) => Promise<StoredImp[] | Refused>;
   readonly updateImp: (
     ...args: Parameters<Life['updateImp']>
-  ) => Promise<{ readonly imp: StoredImp; readonly warning?: string }>;
+  ) => Promise<{ readonly imp: StoredImp; readonly warning?: string } | Refused>;
 
   // null when the imp is gone
   readonly repairImp: (id: string) => Promise<StoredImp | null>;
@@ -62,13 +66,13 @@ export interface Imps
     ask: CallAsk,
     action: (imp: HeldImp) => Promise<T>,
     options?: Parameters<Life['withImp']>[2],
-  ) => Promise<T>;
+  ) => Promise<T | Refused>;
 
   readonly withImpId: <T>(
     id: string,
     action: (imp: HeldImp | undefined) => Promise<T>,
     options?: Parameters<Life['withImpId']>[2],
-  ) => Promise<T>;
+  ) => Promise<T | Refused>;
 
   readonly tryWithImp: <T>(
     id: string,
@@ -80,13 +84,13 @@ export interface Imps
     imp: HeldImp,
     how: Parameters<Life['haltImp']>[1],
     options?: Parameters<Life['haltImp']>[2],
-  ) => Promise<HeldImp>;
+  ) => Promise<HeldImp | Refused>;
   readonly startRestart: (imp: HeldImp) => Promise<void>;
   readonly startRestore: (
     imp: HeldImp,
     checkpoint: Parameters<Life['startRestore']>[1],
     ask: CallAsk,
-  ) => Promise<StoredImp>;
+  ) => Promise<StoredImp | Refused>;
 }
 
 export function createImps(life: Life): Imps {
@@ -102,7 +106,7 @@ export function createImps(life: Life): Imps {
 
       const rows = await life.listImps(isIncluded);
 
-      return rows.map((row) => toStoredImp(row));
+      return isRefused(rows) ? rows : rows.map((row) => toStoredImp(row));
     },
     repairImp: async (id) => {
       const row = await life.repairImp(id);
@@ -118,7 +122,7 @@ export function createImps(life: Life): Imps {
     updateImp: async (ask, change) => {
       const updated = await life.updateImp(ask, change);
 
-      return { ...updated, imp: toStoredImp(updated.imp) };
+      return isRefused(updated) ? updated : { ...updated, imp: toStoredImp(updated.imp) };
     },
     creates: { ...newImps, runCreate: makeStoredCall(creates.runCreate) },
     dialImp: (imp) => life.dialImp({ name: imp.name, vmId: imp.vmID }),
@@ -134,24 +138,22 @@ export function createImps(life: Life): Imps {
     haltImp: async (imp, how, options) => {
       const halted = await life.haltImp(imp[RECORD], how, options);
 
-      return toHeldImp(halted);
+      return isRefused(halted) ? halted : toHeldImp(halted);
     },
     startRestart: (imp) => life.startRestart(imp[RECORD]),
-    startRestore: async (imp, checkpoint, ask) => {
-      const restored = await life.startRestore(imp[RECORD], checkpoint, ask);
-
-      return toStoredImp(restored);
-    },
+    startRestore: makeStoredCall((imp: HeldImp, checkpoint, ask: CallAsk) =>
+      life.startRestore(imp[RECORD], checkpoint, ask),
+    ),
   };
 }
 
 function makeStoredCall<Args extends readonly unknown[]>(
-  call: (...args: Args) => Promise<ImpRecord>,
-): (...args: Args) => Promise<StoredImp> {
+  call: (...args: Args) => Promise<ImpRecord | Refused>,
+): (...args: Args) => Promise<StoredImp | Refused> {
   return async (...args) => {
     const row = await call(...args);
 
-    return toStoredImp(row);
+    return isRefused(row) ? row : toStoredImp(row);
   };
 }
 

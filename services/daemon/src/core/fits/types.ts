@@ -15,8 +15,5 @@ export interface FitAsk {
   readonly networks: readonly string[];
 }
 
-// Cuts what a rule throws to what its caller may see, as a create's own answer is.
-export type ShowError = (error: unknown) => unknown;
-
 // Why a create of this imp would be refused now, by the one rule that this check runs.
-export type CheckFit = (ask: FitAsk, showError: ShowError) => Promise<Refused | null>;
+export type CheckFit = (ask: FitAsk) => Promise<Refused | null>;

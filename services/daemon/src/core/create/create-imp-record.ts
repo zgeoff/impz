@@ -1,6 +1,5 @@
 import type { EgressPolicy, PrincipalId } from '@impz/api';
 import type { ImpTransaction } from '../../platform/db/open-database';
-import { ImpdError } from '../../platform/errors/impd-error';
 import { countSlots } from '../drivers/network/derive-slot-address';
 import type { GuestLink } from '../drivers/network/slot-lease';
 import { buildImpDiskHolder } from '../files/artifacts/build-imp-disk-holder';
@@ -11,8 +10,9 @@ import { ImpClashError } from '../rows/imp-clash-error';
 import type { ImpRecord } from '../rows/list-imps';
 import type { ServicePorts } from '../rows/service-ports-schema';
 import type { ImpClaimColumns } from '../rows/to-imp-claim';
+import { buildRefused, isRefused } from '../tables/refused';
+import type { Refused } from '../tables/refused';
 import type { Claim } from '../write-imp/claim';
-import { buildImpClashError } from './build-imp-clash-error';
 import { createImpInFreeSlot } from './create-imp-in-free-slot';
 import { resolveCpuSettings } from './resolve-cpu-settings';
 import { resolveImpName } from './resolve-imp-name';
@@ -52,12 +52,14 @@ interface NewImpInput {
   readonly servicePorts?: ServicePorts | undefined;
 
   // runs first in the transaction that writes the row, for an imp made from another one
-  readonly checkCopySource?: ((trx: ImpTransaction) => Promise<void>) | undefined;
+  readonly checkCopySource?: CreateImpInput['checkCopySource'];
 
   // runs next in that transaction, for an imp that a caller makes
   readonly checkCreate?: CheckCreate | undefined;
 
-  readonly onInserted?: ((trx: ImpTransaction, imp: ImpRecord) => Promise<void>) | undefined;
+  readonly onInserted?:
+    | ((trx: ImpTransaction, imp: ImpRecord) => Promise<Refused | null>)
+    | undefined;
 }
 
 export async function createImpRecord(
@@ -65,8 +67,12 @@ export async function createImpRecord(
   id: string,
   input: NewImpInput,
   image: CreateImpInput['image'],
-): Promise<ImpRecord> {
+): Promise<ImpRecord | Refused> {
   const cpu = resolveCpuSettings(input, null, context.host.hostCpus);
+
+  if (isRefused(cpu)) {
+    return cpu;
+  }
 
   const name = await resolveImpName(context, input.name, {
     project: input.project ?? null,
@@ -107,8 +113,15 @@ export async function createImpRecord(
         count: countSlots(context.config.subnet),
         findIp: (slot) => context.findAddress(slot).guestIp,
         check: async (trx) => {
-          await input.checkCopySource?.(trx);
-          await input.checkCreate?.(trx);
+          const changed = await input.checkCopySource?.(trx);
+
+          if (isRefused(changed)) {
+            return changed;
+          }
+
+          const denied = await input.checkCreate?.(trx);
+
+          return denied ?? null;
         },
 
         // The hold and the image's use commit with the row, after the caller's check, so the
@@ -118,7 +131,7 @@ export async function createImpRecord(
             const isNamed = await context.writeImageUse(trx, held, context.now());
 
             if (!isNamed) {
-              throw buildGoneImageError(image.name, 'name changed');
+              return buildGoneImageRefusal(image.name, 'name changed');
             }
           }
 
@@ -140,7 +153,7 @@ export async function createImpRecord(
             // The image is read before this transaction and its use recorded only here, so an
             // eviction can remove it in between; the caller can retry, as with any missing image.
             if (result.kind === 'refused') {
-              throw buildGoneImageError(image.name, result.refusal.code);
+              return buildGoneImageRefusal(image.name, result.refusal.code);
             }
           }
 
@@ -149,7 +162,7 @@ export async function createImpRecord(
             await writeGuestLink(trx, created.id, input.memoryFiles.link);
           }
 
-          await context.egress.writeNewPolicy(
+          const unruled = await context.egress.writeNewPolicy(
             trx,
             created.id,
             {
@@ -160,7 +173,13 @@ export async function createImpRecord(
             input.claim?.token,
           );
 
-          await input.onInserted?.(trx, created);
+          if (unruled !== null) {
+            return unruled;
+          }
+
+          const refused = await input.onInserted?.(trx, created);
+
+          return refused ?? null;
         },
       },
     );
@@ -169,24 +188,19 @@ export async function createImpRecord(
     try {
       return await createRecord();
     } catch (error) {
-      const clash = error instanceof ImpClashError ? error.column : null;
+      const isUIDClash = error instanceof ImpClashError && error.column === 'jail_uid';
 
-      if (clash === 'jail_uid' && attempt < CREATE_TRIES) {
-        continue;
+      if (!isUIDClash || attempt >= CREATE_TRIES) {
+        throw error;
       }
-
-      if (clash !== null && clash !== 'jail_uid') {
-        throw buildImpClashError(error, input.project ?? null, name);
-      }
-
-      throw error;
     }
   }
 }
 
-function buildGoneImageError(name: string, refusal: string): ImpdError {
-  return new ImpdError('NOT_FOUND', {
-    message: `image ${name} was removed before the imp could hold it (${refusal}); retry the create`,
-    data: { kind: 'image', name },
-  });
+function buildGoneImageRefusal(name: string, refusal: string): Refused {
+  return buildRefused(
+    'NOT_FOUND',
+    `image ${name} was removed before the imp could hold it (${refusal}); retry the create`,
+    { kind: 'image', name },
+  );
 }

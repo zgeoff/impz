@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SystemInfoSchema } from '@impz/api';
 import { buildImagePaths, buildMockNewImage, createImage } from '@impz/daemon/test-utils';
+import { requireAnswer } from '@impz/daemon/test-utils/core/require-answer';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -174,7 +175,7 @@ test('it counts a missing private backup disk in the host check', async () => {
     }),
   );
 
-  const diskPath = await box.storage.openPart(disk.storageKey, 'disk');
+  const diskPath = await box.storage.openPart(requireAnswer(disk).storageKey, 'disk');
 
   rmSync(diskPath);
 

@@ -1,6 +1,7 @@
 import type { ImageSource } from '@impz/api';
 import invariant from 'tiny-invariant';
-import { buildDiskTooSmallError } from '../../platform/errors/build-disk-too-small-error';
+import { buildDiskTooSmallRefusal } from '../errors/build-disk-too-small-refusal';
+import type { Refused } from '../tables/refused';
 
 const MIB = 1024 * 1024;
 
@@ -24,7 +25,7 @@ export async function resolveDiskBytes(
     diskFiles?: { readonly diskBytes: number };
   }>,
   image: DiskImage | null,
-): Promise<number | undefined> {
+): Promise<number | Refused> {
   const requested = input.diskMib === undefined ? undefined : input.diskMib * MIB;
 
   if (input.diskFiles !== undefined) {
@@ -39,7 +40,7 @@ export async function resolveDiskBytes(
     const what =
       image.source === 'imp' ? `template ${image.name}'s disk` : "the image's filesystem";
 
-    throw buildDiskTooSmallError(requested, floor, what);
+    return buildDiskTooSmallRefusal(requested, floor, what);
   }
 
   return requested ?? Math.max(context.defaultDiskBytes, floor);

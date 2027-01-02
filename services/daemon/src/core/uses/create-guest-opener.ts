@@ -1,32 +1,33 @@
 import { ignoreRejection } from '@zgeoff/std';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { checkStoredClaim } from '../claims/check-stored-claim';
-import { ImpClaimError } from '../claims/imp-claim-error';
 import type { AgentDial, VmDriver } from '../drivers/vm/types';
 import { buildFirecrackerHandle } from '../drivers/vm/vm-handle';
 import { updateImpActivity, updateImpRequest } from '../rows/list-imps';
 import type { ImpRecord } from '../rows/list-imps';
+import { isRefused } from '../tables/refused';
+import type { Refused } from '../tables/refused';
 import type { ImpTurns } from '../turns/create-imp-turns';
 import type { HeldRecord } from '../turns/types';
-import type { CallAsk, RequireCheck } from '../write-imp/ask';
+import type { CallAsk, CheckAsk } from '../write-imp/ask';
+import { checkAskAllowed } from '../write-imp/check-ask-allowed';
 import type { ClaimToken } from '../write-imp/claim';
-import { requireAskAllowed } from '../write-imp/require-ask-allowed';
 import type { StoredImp } from '../write-imp/stored-imp';
 import { toStoredImp } from '../write-imp/to-stored-imp';
 import type { UseTracker } from './create-use-tracker';
 import { dialImpAgent } from './dial-imp-agent';
 import { openGuest } from './open-guest';
-import { readNotAwakeError } from './read-not-awake-error';
+import { readNotAwakeRefusal } from './read-not-awake-refusal';
 import type { UseRequest } from './types';
 
 interface GuestOpenerDeps {
   readonly db: ImpDatabase;
   readonly now: () => number;
-  readonly requireCheck: RequireCheck;
+  readonly checkAsk: CheckAsk;
   readonly tracker: Pick<UseTracker, 'reserve'>;
   readonly turns: Pick<
     ImpTurns,
-    'findImp' | 'observeTurn' | 'requireOutsideTransaction' | 'withImp'
+    'checkAdmission' | 'findImp' | 'observeTurn' | 'requireOutsideTransaction' | 'withImp'
   >;
   readonly vms: Pick<VmDriver, 'dialAgent' | 'probeVm'>;
 
@@ -69,7 +70,7 @@ type OpenedGuest = (FoundGuest & { readonly available: true }) | AwayGuest;
 export type OpenImpGuest = (
   ask: Readonly<CallAsk>,
   use: Readonly<GuestUse>,
-) => Promise<OpenedGuest>;
+) => Promise<OpenedGuest | Refused>;
 
 export function createGuestOpener(deps: Readonly<GuestOpenerDeps>): OpenImpGuest {
   const turns = deps.turns;
@@ -90,13 +91,8 @@ export function createGuestOpener(deps: Readonly<GuestOpenerDeps>): OpenImpGuest
     const wait = use.signal === undefined ? {} : { signal: use.signal };
 
     const opened = await openGuest<ImpRecord>({
-      admit: (imp) => {
-        const refusal = checkStoredClaim(imp.claim, use.token, 'run');
-
-        if (refusal !== null) {
-          throw new ImpClaimError(refusal);
-        }
-      },
+      // impd may have begun to stop while the imp was read
+      admit: (imp) => turns.checkAdmission() ?? checkStoredClaim(imp.claim, use.token, 'run'),
       mode: use.mode,
       ...wait,
       reserve: () => (countAs === null ? undefined : deps.tracker.reserve(id, countAs, stamp)),
@@ -104,14 +100,18 @@ export function createGuestOpener(deps: Readonly<GuestOpenerDeps>): OpenImpGuest
       read: async () => {
         const found = await turns.findImp(ask);
 
+        if (isRefused(found)) {
+          return found;
+        }
+
         const vmId = found.state === 'running' ? found.vmId : null;
 
         const isRunning =
           vmId === null ? false : await deps.vms.probeVm(buildFirecrackerHandle(vmId));
 
-        await requireAskAllowed(deps, ask, found);
+        const denied = await checkAskAllowed(deps, ask, found);
 
-        return { imp: found, isRunning };
+        return denied ?? { imp: found, isRunning };
       },
       stamp,
       takeTurn: (bind) => {
@@ -123,7 +123,7 @@ export function createGuestOpener(deps: Readonly<GuestOpenerDeps>): OpenImpGuest
             use.signal?.throwIfAborted();
 
             if (imp.state !== 'running' && use.mode === 'wait') {
-              throw await readNotAwakeError(deps.db, imp);
+              return readNotAwakeRefusal(deps.db, imp);
             }
 
             if (imp.state === 'running') {
@@ -136,7 +136,11 @@ export function createGuestOpener(deps: Readonly<GuestOpenerDeps>): OpenImpGuest
 
             const wokeMs = Math.round(performance.now() - started);
 
-            await requireAskAllowed(deps, ask, running);
+            const denied = await checkAskAllowed(deps, ask, running);
+
+            if (denied !== null) {
+              return denied;
+            }
 
             bind(running);
 
@@ -151,10 +155,8 @@ export function createGuestOpener(deps: Readonly<GuestOpenerDeps>): OpenImpGuest
       },
     });
 
-    return {
-      ...opened,
-      imp: toStoredImp(opened.imp),
-      dial: dialImpAgent(deps.vms, opened.imp),
-    };
+    return isRefused(opened)
+      ? opened
+      : { ...opened, imp: toStoredImp(opened.imp), dial: dialImpAgent(deps.vms, opened.imp) };
   };
 }

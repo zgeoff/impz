@@ -7,6 +7,8 @@ import type { PartAccess } from '../api/types';
 import { GROW_KIND } from '../core/events/constants';
 import type { ImpEventLog } from '../core/events/create-imp-event-log';
 import { LIFE_KINDS } from '../core/make-caller-runner';
+import { isRefused } from '../core/tables/refused';
+import type { Refused } from '../core/tables/refused';
 import type { Imp as CoreImp } from '../core/write-imp/imp';
 import type { StoredImp } from '../core/write-imp/stored-imp';
 import { startTimerAt } from '../platform/process/start-timer-at';
@@ -29,7 +31,7 @@ export interface EventAndOperationWiring {
     readonly beginner: Pick<WorkJournalSources, 'readWork' | 'waitForWork'>;
   };
   readonly imps: {
-    readonly listImps: (include: (imp: StoredImp) => boolean) => Promise<StoredImp[]>;
+    readonly listImps: (include: (imp: StoredImp) => boolean) => Promise<StoredImp[] | Refused>;
     readonly events: Pick<ImpEventLog, 'changes' | 'readHead' | 'readLogID' | 'readAfter'>;
   };
   readonly views: Pick<WiredImpViews, 'toApi' | 'readViews' | 'showThen'>;
@@ -93,13 +95,13 @@ export function wireEventAndOperationDeps(
           readViews: async (include) => {
             const listing = await wiring.imps.listImps(include);
 
-            return views.readViews(listing);
+            return isRefused(listing) ? listing : views.readViews(listing);
           },
         },
         { principal: sight.caller.principal, nowMs: sight.nowMs },
       );
 
-      return readShown(listed);
+      return isRefused(listed) ? listed : readShown(listed);
     },
     access: {
       ...createCallerChecks({ readCredential: core.readCredential, now }),

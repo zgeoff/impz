@@ -1295,7 +1295,7 @@ test.each([
       wakes: [],
     });
 
-    await expect(ctx.impd.imps.requireMovable(imp.id)).rejects.toMatchObject({ code: 'BUSY' });
+    await expect(ctx.impd.imps.checkMovable(imp.id)).resolves.toMatchObject({ code: 'BUSY' });
 
     repairList();
 
@@ -2390,7 +2390,7 @@ test.each([
 
     await ctx.restartImpd();
 
-    await waitFor(() => ctx.impd.imps.requireMovable(imp.id));
+    await waitFor(() => expect(ctx.impd.imps.checkMovable(imp.id)).resolves.toBeNull());
 
     const startup = await ctx.readPorts('dev');
 
@@ -2591,7 +2591,7 @@ test('it lists once after settling two addresses whose guest calls together take
     ports: [{ name: 'web', port: 4000 }],
   });
 
-  await ctx.impd.imps.requireMovable(imp.id);
+  await expect(ctx.impd.imps.checkMovable(imp.id)).resolves.toBeNull();
 });
 
 test('it retries a guest list across removal and recreation at the same port', async () => {
@@ -2781,7 +2781,7 @@ test.each([
     }),
   ).rejects.toThrow();
 
-  await expect(ctx.impd.imps.requireMovable(imp.id)).rejects.toMatchObject({ code: 'BUSY' });
+  await expect(ctx.impd.imps.checkMovable(imp.id)).resolves.toMatchObject({ code: 'BUSY' });
 
   const listed = await ctx.client.services.list({ name: 'dev' });
   const ports = await ctx.readPorts('dev');
@@ -2798,7 +2798,7 @@ test.each([
     wakes: [],
   });
 
-  await waitFor(() => ctx.impd.imps.requireMovable(imp.id));
+  await waitFor(() => expect(ctx.impd.imps.checkMovable(imp.id)).resolves.toBeNull());
 });
 
 test.each([
@@ -2838,7 +2838,7 @@ test.each([
   await Promise.race([killer.stopped, replacing]);
   await ctx.restartImpd();
 
-  await waitFor(() => ctx.impd.imps.requireMovable(imp.id));
+  await waitFor(() => expect(ctx.impd.imps.checkMovable(imp.id)).resolves.toBeNull());
 
   const ports = await ctx.readPorts('dev');
   const listed = await ctx.client.services.list({ name: 'dev' });
@@ -2922,7 +2922,7 @@ test.each([
   await Promise.race([killer.stopped, adding]);
   await ctx.restartImpd();
 
-  await waitFor(() => ctx.impd.imps.requireMovable(imp.id));
+  await waitFor(() => expect(ctx.impd.imps.checkMovable(imp.id)).resolves.toBeNull());
 
   const ports = await ctx.readPorts('dev');
   const listed = await ctx.client.services.list({ name: 'dev' });
@@ -2975,14 +2975,14 @@ test('it drops the address of an absent add after a failed observation', async (
     addressesWithoutService: [{ name: 'web', port: 3000, isUnsettled: true }],
   });
 
-  await expect(ctx.impd.imps.requireMovable(imp.id)).rejects.toMatchObject({ code: 'BUSY' });
+  await expect(ctx.impd.imps.checkMovable(imp.id)).resolves.toMatchObject({ code: 'BUSY' });
 
   repairReconcile();
 
   const listed = await ctx.client.services.list({ name: 'dev' });
   const ports = await ctx.readPorts('dev');
 
-  await ctx.impd.imps.requireMovable(imp.id);
+  await expect(ctx.impd.imps.checkMovable(imp.id)).resolves.toBeNull();
 
   expect({ listed, ports, wakes: ctx.fake.wakes }).toStrictEqual({
     listed: { recorded: true, services: [] },
@@ -3013,14 +3013,14 @@ test('it keeps the addressed service that the agent added before a warm wake', a
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  await expect(ctx.impd.imps.requireMovable(imp.id)).rejects.toMatchObject({ code: 'BUSY' });
+  await expect(ctx.impd.imps.checkMovable(imp.id)).resolves.toMatchObject({ code: 'BUSY' });
 
   await ctx.client.imps.wake({ name: 'dev' });
 
   await waitFor(async () => {
     ctx.advance(500);
 
-    await ctx.impd.imps.requireMovable(imp.id);
+    await expect(ctx.impd.imps.checkMovable(imp.id)).resolves.toBeNull();
   });
 
   const ports = await ctx.readPorts('dev');
@@ -3053,14 +3053,14 @@ test.each([
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  await expect(ctx.impd.imps.requireMovable(imp.id)).rejects.toMatchObject({ code: 'BUSY' });
+  await expect(ctx.impd.imps.checkMovable(imp.id)).resolves.toMatchObject({ code: 'BUSY' });
 
   await ctx.client.imps.wake({ name: 'dev' });
 
   await waitFor(async () => {
     ctx.advance(500);
 
-    await ctx.impd.imps.requireMovable(imp.id);
+    await expect(ctx.impd.imps.checkMovable(imp.id)).resolves.toBeNull();
   });
 
   const ports = await ctx.readPorts('dev');
@@ -3197,14 +3197,14 @@ test('it opens the API while startup reconciliation waits and blocks moves until
 
     expect(running.state).toBe('running');
 
-    await expect(ctx.impd.imps.requireMovable(imp.id)).rejects.toMatchObject({ code: 'BUSY' });
+    await expect(ctx.impd.imps.checkMovable(imp.id)).resolves.toMatchObject({ code: 'BUSY' });
   } finally {
     release();
 
     await restarting;
   }
 
-  await waitFor(() => ctx.impd.imps.requireMovable(imp.id));
+  await waitFor(() => expect(ctx.impd.imps.checkMovable(imp.id)).resolves.toBeNull());
 });
 
 test('#services.restart lets a manage token limited to some imps restart a service that runs as root on an imp it reaches', async () => {

@@ -4,11 +4,13 @@ import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { HostCall } from '../api/types';
 import { buildStoppingError } from '../core/errors/build-not-found-error';
+import { buildStoredEndRefusal } from '../core/errors/build-stored-end-refusal';
 import type { Beginner } from '../core/events/create-beginner';
 import { formatOperationPrincipal } from '../core/events/format-operation-principal';
 import { withImpSavepoint } from '../core/rows/with-imp-transaction';
+import { withRefusalRollback } from '../core/rows/with-refusal-rollback';
 import type { openTableCore } from '../core/tables/open-table-core';
-import { buildRefused } from '../core/tables/refused';
+import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { ImpDatabase, ImpTransaction } from '../platform/db/open-database';
 import { toJsonValue } from '../platform/db/to-json-value';
@@ -18,7 +20,6 @@ import type {
   createBackupOperations,
   createCleanUpOperation,
 } from './create-parts';
-import { requireAnswer } from './require-answer';
 
 interface HostWorkSources {
   readonly db: ImpDatabase;
@@ -54,14 +55,22 @@ export function createHostWork(sources: HostWorkSources): HostWork {
 
     // apart from the call, so that no work on an imp takes the name of this caller
     const queued = await sources.beginner.runApart(() =>
-      sources.operations.start(definition, input, async (trx) => {
-        const checked = await withImpSavepoint(trx, (joined) =>
-          sources.core.transact(call.by, joined),
-        );
+      withRefusalRollback((refuse) =>
+        sources.operations.start(definition, input, async (trx) => {
+          const checked = await withImpSavepoint(trx, (joined) =>
+            sources.core.transact(call.by, joined),
+          );
 
-        requireAnswer(checked);
-      }),
+          if (isRefused(checked)) {
+            refuse(checked);
+          }
+        }),
+      ),
     );
+
+    if (isRefused(queued)) {
+      return queued;
+    }
 
     const id = queued.operationId;
 
@@ -107,7 +116,7 @@ async function requireEnd(
         throw new Error(error?.message ?? `operation ${id} failed without an error`);
       }
 
-      return buildRefused(error.code, error.message);
+      return buildStoredEndRefusal(error.code, error.message);
     })
     .with('queued', 'running', () => {
       throw buildStoppingError();

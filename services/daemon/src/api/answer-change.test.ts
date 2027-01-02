@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
+import { buildStoredEndRefusal } from '../core/errors/build-stored-end-refusal';
 import { buildRefused } from '../core/tables/refused';
 import { answerChange } from './answer-change';
 
@@ -146,6 +147,37 @@ test('it throws when impd stops under stored work, which has not failed yet', as
   const answering = answerChange({ ...ctx.options, waitSeconds: 2 }, ctx.begun, ctx.show);
 
   await expect(answering).rejects.toBe('SERVICE_UNAVAILABLE');
+});
+
+test('it refuses the call when stored work answers that impd is stopping', async () => {
+  const ctx = setupTest();
+  const refusal = buildRefused('SERVICE_UNAVAILABLE', 'impd is stopping');
+
+  const answer = await answerChange<number, { count: number }>(
+    { ...ctx.options, waitSeconds: 2 },
+    { operationID: 'job', ended: Promise.resolve(refusal) },
+    ctx.show,
+  );
+
+  expect(answer).toBe(refusal);
+});
+
+test('it answers with the failed operation when its row says that impd was stopping', async () => {
+  const ctx = setupTest();
+  const refusal = buildStoredEndRefusal('SERVICE_UNAVAILABLE', 'impd is stopping');
+
+  const answer = await answerChange<number, { count: number }>(
+    { ...ctx.options, waitSeconds: 2 },
+    { operationID: 'job', ended: Promise.resolve(refusal) },
+    ctx.show,
+  );
+
+  expect(answer).toStrictEqual({
+    operationID: 'job',
+    state: 'failed',
+    result: null,
+    error: { code: 'SERVICE_UNAVAILABLE', message: 'impd is stopping' },
+  });
 });
 
 test('it refuses a caller who may no longer see the result', async () => {

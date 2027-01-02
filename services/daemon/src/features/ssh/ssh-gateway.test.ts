@@ -18,15 +18,15 @@ import type { Refused } from '../../core/tables/refused';
 import { createSshDeps } from '../../impd/create-ssh-deps';
 import { CREDENTIAL_TOOLS } from '../../impd/credential-tools';
 import { openStandaloneAccessTables } from '../../impd/open-standalone-access-tables';
-import { requireAnswer } from '../../impd/require-answer';
-import { requireLiveCredential } from '../../impd/require-live-credential';
 import { createAuthorizedKeys } from '../../platform/ssh/authorized-keys';
 import type { AuthorizedKeys } from '../../platform/ssh/authorized-keys';
 import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
+import { readLiveCredential } from '../../services/access/auth/read-live-credential';
 import { createRevocations } from '../../services/access/auth/revocations';
 import { loadTokenStore } from '../../services/access/auth/token-store';
 import { createCallerChecks } from '../../services/access/create-caller-checks';
 import { buildMockCoreImp } from '../../test-utils/core/build-mock-core-imp';
+import { requireAnswer } from '../../test-utils/core/require-answer';
 import { openSshChannel } from '../../test-utils/features/open-ssh-channel';
 import { openSshClient } from '../../test-utils/features/open-ssh-client';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -72,7 +72,7 @@ async function setupTest() {
 
   const checks = createCallerChecks({
     readCredential: (trx, principal, nowMs) =>
-      requireLiveCredential(transactions.read(trx), principal, nowMs),
+      readLiveCredential(transactions.read(trx), principal, nowMs),
     now: Date.now,
   });
 

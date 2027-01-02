@@ -4,6 +4,7 @@ import type { ApiPart } from '../api/types';
 import type { Holder } from '../core/files/types';
 import type { StartHooks } from '../core/life/hooks/types';
 import type { StopHooks, StopPart } from '../core/life/stop/types';
+import type { Refused } from '../core/tables/refused';
 import type { FilesID } from '../core/tables/types';
 import type { HeldImp } from '../core/turns/types';
 import type { OpenImpGuest } from '../core/uses/create-guest-opener';
@@ -36,7 +37,7 @@ interface ProgramRuntime extends GuestRuntime {
     ask: CallAsk,
     work: (imp: StoredImp) => Promise<Result>,
     options: Readonly<{ signal?: AbortSignal }>,
-  ) => Promise<Result>;
+  ) => Promise<Result | Refused>;
 }
 
 export interface CommandDrivers {
@@ -45,7 +46,7 @@ export interface CommandDrivers {
 }
 
 export interface PartTurns {
-  readonly withImp: <T>(ask: CallAsk, work: (held: HeldImp) => Promise<T>) => Promise<T>;
+  readonly withImp: <T>(ask: CallAsk, work: (held: HeldImp) => Promise<T>) => Promise<T | Refused>;
   readonly requireRunningImp: (imp: HeldImp) => Promise<HeldImp>;
 }
 

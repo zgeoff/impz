@@ -238,6 +238,7 @@ async function setupTest() {
     db: harness.db,
     dataDir: harness.dataDir,
     impd: harness.impd,
+    imps: harness.imps,
     stack,
     port: new URL(harness.url).port,
     sendToImpd,
@@ -1646,7 +1647,7 @@ test('#checkpoints.unpinKept refuses a credential that was removed after the acc
 
   await ctx.client.checkpoints.pin({ name: 'plot-7', checkpoint: checkpoint.id });
 
-  await withNamedImp(ctx.db, 'plot-7', ctx.impd.imps.destroyImp);
+  await withNamedImp(ctx.db, 'plot-7', ctx.imps.destroyImp);
 
   await ctx.client.tokens.create({ name: 'manager', scope: 'manage' });
 

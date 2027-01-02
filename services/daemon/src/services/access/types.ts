@@ -91,7 +91,9 @@ export interface ImpLists {
   readonly listImps: (which: 'shown') => Promise<readonly CheckedImp[]>;
 
   // the views of the shown imps that pass
-  readonly readViews: (include: (imp: Readonly<ImpAttributes>) => boolean) => Promise<Imp[]>;
+  readonly readViews: (
+    include: (imp: Readonly<ImpAttributes>) => boolean,
+  ) => Promise<Imp[] | Refused>;
 }
 
 export interface CallAccessReaders {

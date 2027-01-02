@@ -16,6 +16,7 @@ import { openImpdTables } from '../impd/open-impd-tables';
 import { toCallerError } from '../impd/to-caller-error';
 import { ImpdError } from '../platform/errors/impd-error';
 import { buildCredentialGoneRefusal } from '../services/access/build-credential-gone-refusal';
+import { showRefusal } from '../services/access/show-refusal';
 import type { CheckedImp } from '../services/access/types';
 import { buildMockCoreImp } from '../test-utils/core/build-mock-core-imp';
 import { buildMockNewImp } from '../test-utils/core/build-mock-new-imp';
@@ -140,6 +141,7 @@ async function setupTest(example: Example = {}) {
           now: clock.now,
         }),
         toCallerError,
+        showRefusal,
         clock,
         now: clock.now,
         logFailure,

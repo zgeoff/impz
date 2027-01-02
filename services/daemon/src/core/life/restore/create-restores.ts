@@ -3,13 +3,15 @@ import type { OperationIdSource, OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import type { ImpTransaction } from '../../../platform/db/open-database';
 import { ImpdError } from '../../../platform/errors/impd-error';
-import { buildStoppingError } from '../../errors/build-not-found-error';
+import { buildStoppingRefusal } from '../../errors/build-stopping-refusal';
 import { formatOperationPrincipal } from '../../events/format-operation-principal';
 import { readImpById } from '../../rows/list-imps';
 import type { ImpRecord } from '../../rows/list-imps';
-import { withImpTransaction } from '../../rows/with-imp-transaction';
+import { withRefusableTransaction } from '../../rows/with-refusable-transaction';
+import { buildRefused, isRefused } from '../../tables/refused';
+import type { Refused } from '../../tables/refused';
 import type { HeldRecord } from '../../turns/types';
-import type { CallAsk, RequireCheck } from '../../write-imp/ask';
+import type { CallAsk, CheckAsk } from '../../write-imp/ask';
 import { buildWorkCaller } from '../../write-imp/build-work-caller';
 import { buildChildBoot } from '../boot/build-child-boot';
 import type { ChildVmOps } from '../boot/types';
@@ -23,7 +25,7 @@ interface RestoresDeps extends RestoreDependencies, Pick<RestoreCalls, 'prepareR
   readonly restores: Pick<ReturnType<typeof createRestoreOperation>, 'definition' | 'runHeld'>;
   readonly ids: OperationIdSource;
   readonly findRunner: () => OperationRunner<ImpTransaction>;
-  readonly requireCheck: RequireCheck;
+  readonly checkAsk: CheckAsk;
   readonly listParked: () => readonly { readonly id: string; readonly why: string }[];
 }
 
@@ -40,7 +42,7 @@ export interface Restores {
     imp: HeldRecord,
     checkpoint: RestoreSource,
     ask: CallAsk,
-  ) => Promise<ImpRecord>;
+  ) => Promise<ImpRecord | Refused>;
 
   // goes on with a restore that was cut, under its imp's turn
   readonly resumeRestore: (imp: HeldRecord, id: string) => Promise<void>;
@@ -72,11 +74,17 @@ export function createRestores(deps: RestoresDeps): Restores {
 
       const finish = await deps.prepareRestart(imp);
 
-      const queued = await withImpTransaction(deps.db, async (trx, now) => {
-        await caller?.requireAllowed(trx);
+      const queued = await withRefusableTransaction(deps.db, async (trx, now) => {
+        const denied = await caller?.checkAllowed(trx);
 
-        return queueOperation(trx, deps.restores.definition, { ...input, now }, deps.ids);
+        return isRefused(denied)
+          ? denied
+          : queueOperation(trx, deps.restores.definition, { ...input, now }, deps.ids);
       });
+
+      if (isRefused(queued)) {
+        return queued;
+      }
 
       invariant(queued.kind === 'queued');
 
@@ -107,15 +115,16 @@ export function createRestores(deps: RestoresDeps): Restores {
       }
 
       if (work.state === 'running' || work.state === 'queued') {
-        throw buildStoppingError();
+        return buildStoppingRefusal();
       }
 
       deps.faults.forgetEnd(imp.id);
 
       if (work.state === 'cancelled') {
-        throw new ImpdError('CANCELLED', {
-          message: 'The checkpoint restore was cancelled before the disk changed.',
-        });
+        return buildRefused(
+          'CANCELLED',
+          'The checkpoint restore was cancelled before the disk changed.',
+        );
       }
 
       if (work.state !== 'succeeded') {

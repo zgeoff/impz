@@ -7,25 +7,25 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { checkStoredClaim } from '../claims/check-stored-claim';
-import { ImpClaimError } from '../claims/imp-claim-error';
-import { buildNotFoundError, buildStoppingError } from '../errors/build-not-found-error';
+import { buildNotFoundRefusal } from '../errors/build-not-found-refusal';
+import { buildStoppingRefusal } from '../errors/build-stopping-refusal';
 import { REMOVE_KIND } from '../life/remove/read-open-removals';
 import { createImpRepair } from '../repair/create-imp-repair';
 import { readImpById } from '../rows/list-imps';
 import type { ImpRecord } from '../rows/list-imps';
-import { buildRefused } from '../tables/refused';
+import { buildRefused, isRefused } from '../tables/refused';
 import type { Refused } from '../tables/refused';
-import type { CallAsk, RequireCheck } from '../write-imp/ask';
+import type { CallAsk, CheckAsk } from '../write-imp/ask';
+import { checkAskAllowed } from '../write-imp/check-ask-allowed';
 import type { ClaimToken } from '../write-imp/claim';
 import { formatAskedImp } from '../write-imp/format-asked-imp';
-import { requireAskAllowed } from '../write-imp/require-ask-allowed';
 import type { Turns } from './create-turns';
 import type { HeldRecord } from './types';
 
 interface TurnContext {
   readonly turns: Turns;
   readonly db: ImpDatabase;
-  readonly requireCheck: RequireCheck;
+  readonly checkAsk: CheckAsk;
   readonly listParked: () => readonly {
     readonly id: string;
     readonly canRetry: boolean;
@@ -56,39 +56,40 @@ interface ParkedWork {
 
 export interface ImpTurns {
   readonly stopAdmission: () => void;
-  readonly requireAdmission: () => void;
+  readonly checkAdmission: () => Refused | null;
   readonly withShutdownTurns: (
     imps: readonly ImpRecord[],
     action: (imp: HeldRecord) => Promise<void>,
   ) => Promise<void>;
-  readonly readImpForView: (ask: Pick<CallAsk, 'id' | 'reference'>) => Promise<ImpRecord>;
-  readonly findImp: (ask: CallAsk) => Promise<ImpRecord>;
+  readonly readImpForView: (ask: Pick<CallAsk, 'id' | 'reference'>) => Promise<ImpRecord | Refused>;
+  readonly findImp: (ask: CallAsk) => Promise<ImpRecord | Refused>;
 
   readonly withImp: <T>(
     ask: CallAsk,
     action: (imp: HeldRecord) => Promise<T>,
     options?: WithImpOptions,
-  ) => Promise<T>;
+  ) => Promise<T | Refused>;
 
   readonly withImpId: <T>(
     id: string,
     action: (imp: HeldRecord | undefined) => Promise<T>,
     options?: WithImpOptions,
-  ) => Promise<T>;
+  ) => Promise<T | Refused>;
 
   readonly withMatchTurn: <T>(
     id: string,
     action: (imp: HeldRecord | undefined) => Promise<T>,
-  ) => Promise<T>;
+  ) => Promise<T | Refused>;
 
   // `insert` checks the caller's credential first in the transaction that writes the imp
   readonly withNewImp: <T>(
     id: string,
-    insert: () => Promise<ImpRecord>,
+    insert: () => Promise<ImpRecord | Refused>,
     action: (imp: HeldRecord) => Promise<T>,
     token?: ClaimToken,
-  ) => Promise<T>;
+  ) => Promise<T | Refused>;
 
+  // leaves the imp alone when its turn is taken, or when it would be refused
   readonly tryWithImp: <T>(
     id: string,
     action: (imp: HeldRecord | undefined) => Promise<T>,
@@ -170,9 +171,9 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
     options: WithImpOptions,
     isMaintenance = false,
     guest?: CallAsk,
-  ): Promise<ImpRecord | undefined> => {
+  ): Promise<ImpRecord | Refused | undefined> => {
     if (!isMaintenance && context.isCut(id)) {
-      throw buildStoppingError();
+      return buildStoppingRefusal();
     }
 
     if (options.removal !== 'ordinary' && options.isSettings !== true) {
@@ -184,36 +185,42 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
       ? repair.readUnderTurn(id)
       : readImpById(context.db, id));
 
-    if (live !== undefined && guest !== undefined) {
-      requireVisibleGuest(guest, live);
+    if (live === undefined) {
+      return undefined;
     }
 
-    if (live !== undefined && !isMaintenance) {
+    const hidden = guest === undefined ? null : checkVisibleGuest(guest, live);
+
+    if (hidden !== null) {
+      return hidden;
+    }
+
+    if (!isMaintenance) {
       const use = options.startsGuest === true ? 'run' : 'turn';
       const action = options.removal === undefined ? use : 'remove';
       const refusal = checkStoredClaim(live.claim, options.token, action);
       const resumeId = options.removal === 'internal' ? options.resumeRemovalId : undefined;
 
       if (refusal !== null && !(await probeResumingRemoval(context.db, id, resumeId))) {
-        throw new ImpClaimError(refusal);
+        return refusal;
       }
     }
 
     return live;
   };
 
-  const readImp = async (ask: Pick<CallAsk, 'id' | 'reference'>): Promise<ImpRecord> => {
-    turns.requireAdmission();
+  const readImp = async (ask: Pick<CallAsk, 'id' | 'reference'>): Promise<ImpRecord | Refused> => {
+    const closed = turns.checkAdmission();
+
+    if (closed !== null) {
+      return closed;
+    }
 
     const imp = await readImpById(context.db, ask.id);
 
-    turns.requireAdmission();
-
-    if (imp === undefined) {
-      throw buildNotFoundError('imp', formatAskedImp(ask, undefined));
-    }
-
-    return imp;
+    return (
+      turns.checkAdmission() ?? imp ?? buildNotFoundRefusal('imp', formatAskedImp(ask, undefined))
+    );
   };
 
   const collectRemovalIds = (id: string) =>
@@ -226,7 +233,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
     id: string,
     action: () => Promise<T>,
     signal?: AbortSignal,
-  ): Promise<T> => {
+  ): Promise<T | Refused> => {
     const ids = collectRemovalIds(id);
     const retry = Symbol('retry');
 
@@ -245,7 +252,16 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
   const readAvailable = async (ask: CallAsk) => {
     const found = await readImp(ask);
 
-    requireVisibleGuest(ask, found);
+    if (isRefused(found)) {
+      return found;
+    }
+
+    const hidden = checkVisibleGuest(ask, found);
+
+    if (hidden !== null) {
+      return hidden;
+    }
+
     requireAvailable(found.id);
 
     return found;
@@ -262,6 +278,10 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
       async () => {
         const imp = await readUnderTurn(id, options, isMaintenance);
 
+        if (isRefused(imp)) {
+          return imp;
+        }
+
         return imp === undefined ? action(undefined) : runAbout(imp, action, options.token);
       },
       { signal: options.signal },
@@ -269,19 +289,15 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
 
   const tryWithImp: ImpTurns['tryWithImp'] = async (id, action, options = {}) => {
     const result = await turns.tryWithImp(id, async () => {
-      if (context.isCut(id)) {
-        return UNAVAILABLE;
-      }
-
       const imp = await readUnderTurn(id, options).catch((error: unknown): typeof UNAVAILABLE => {
-        if (error instanceof ImpClaimError || isImpdError(error, 'PARKED')) {
+        if (isImpdError(error, 'PARKED')) {
           return UNAVAILABLE;
         }
 
         throw error;
       });
 
-      if (imp === UNAVAILABLE) {
+      if (imp === UNAVAILABLE || isRefused(imp)) {
         return UNAVAILABLE;
       }
 
@@ -296,9 +312,9 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
   };
 
   return {
-    requireAdmission: turns.requireAdmission,
+    checkAdmission: turns.checkAdmission,
     stopAdmission: () => {
-      turns.stopAdmission(buildStoppingError());
+      turns.stopAdmission(buildStoppingRefusal());
     },
     withShutdownTurns: async (imps, action) => {
       const results = await Promise.allSettled(
@@ -309,7 +325,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
               async () => {
                 const fresh = await readUnderTurn(imp.id, {}, true);
 
-                if (fresh?.state === 'running') {
+                if (!isRefused(fresh) && fresh?.state === 'running') {
                   await runAbout(fresh, action);
                 }
               },
@@ -333,6 +349,11 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
       turns.requireOutsideTransaction();
 
       const found = await readImp(ask);
+
+      if (isRefused(found)) {
+        return found;
+      }
+
       const result = await toSettledResult(repair.repairImp(found.id));
 
       if (result.status === 'rejected') {
@@ -346,11 +367,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
       const imp =
         result.status === 'fulfilled' ? result.value : await readImpById(context.db, found.id);
 
-      if (imp === null || imp === undefined) {
-        throw buildNotFoundError('imp', formatAskedImp(ask, found));
-      }
-
-      return imp;
+      return imp ?? buildNotFoundRefusal('imp', formatAskedImp(ask, found));
     },
     findImp: readAvailable,
     withImp: async <T>(
@@ -362,33 +379,55 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
 
       const found = await readImp(ask);
 
-      const takeTurn = (id: string, task: () => Promise<T>) =>
+      if (isRefused(found)) {
+        return found;
+      }
+
+      const takeTurn = (id: string, task: () => Promise<T | Refused>) =>
         options.removal === 'ordinary'
           ? withRemovalTurns(id, task, options.signal)
           : turns.withImp(id, task, { signal: options.signal });
 
       const guest = options.startsGuest === true ? ask : undefined;
 
+      // work that parked while the action ran is the answer that its caller can act on
+      const requireUnparked = (id: string) => {
+        if (options.removal !== 'ordinary' && options.isSettings !== true) {
+          requireAvailable(id);
+        }
+      };
+
       return takeTurn(found.id, async () => {
         const imp = await readUnderTurn(found.id, options, false, guest);
 
         if (imp === undefined) {
-          throw buildNotFoundError('imp', formatAskedImp(ask, found));
+          return buildNotFoundRefusal('imp', formatAskedImp(ask, found));
+        }
+
+        if (isRefused(imp)) {
+          return imp;
         }
 
         // The turn's check of the caller: after the wait for the turn, and after the fresh read with
         // its repair, which is impd's own and runs whole either way.
-        await requireAskAllowed(context, ask, imp);
+        const denied = await checkAskAllowed(context, ask, imp);
 
-        try {
-          return await runAbout(imp, action, options.token);
-        } catch (error) {
-          if (options.removal !== 'ordinary' && options.isSettings !== true) {
-            requireAvailable(imp.id);
-          }
-
-          throw error;
+        if (denied !== null) {
+          return denied;
         }
+
+        const ended = await toSettledResult(runAbout(imp, action, options.token));
+
+        if (ended.status === 'rejected') {
+          requireUnparked(imp.id);
+          throw ended.reason;
+        }
+
+        if (isRefused(ended.value)) {
+          requireUnparked(imp.id);
+        }
+
+        return ended.value;
       });
     },
     withImpId: (id, action, options = {}) => withImpId(id, action, options),
@@ -399,7 +438,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
 
         const imp = await insert();
 
-        return runAbout(imp, action, token);
+        return isRefused(imp) ? imp : runAbout(imp, action, token);
       }),
 
     tryWithImp,
@@ -443,10 +482,10 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
   };
 }
 
-function requireVisibleGuest(ask: Readonly<CallAsk>, imp: Readonly<ImpRecord>): void {
-  if (ask.by !== 'impd' && imp.claim?.isHidden === true) {
-    throw buildNotFoundError('imp', formatAskedImp(ask, imp));
-  }
+function checkVisibleGuest(ask: Readonly<CallAsk>, imp: Readonly<ImpRecord>): Refused | null {
+  return ask.by !== 'impd' && imp.claim?.isHidden === true
+    ? buildNotFoundRefusal('imp', formatAskedImp(ask, imp))
+    : null;
 }
 
 async function probeResumingRemoval(

@@ -1,6 +1,8 @@
 import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
+import { isRefused } from '../../core/tables/refused';
+import { BackupError } from './backup-error';
 import { createRestoredFiles } from './create-restored-files';
 import { resolveRestoredCpuLimit } from './resolve-restored-cpu-limit';
 import type { ResticSnapshot } from './restic';
@@ -56,9 +58,17 @@ export async function createRestoredImp(
     cpuLimit: cpu.limit,
   });
 
+  if (isRefused(createImp)) {
+    throw new BackupError(createImp.code, createImp.message);
+  }
+
   try {
     const files = await createRestoredFiles(deps, options);
     const created = await createImp(files);
+
+    if (isRefused(created)) {
+      throw new BackupError(created.code, created.message);
+    }
 
     const loweredCpuLimit =
       cpu.lowered === null
@@ -67,7 +77,7 @@ export async function createRestoredImp(
 
     return {
       imp: created.imp,
-      skippedGrants: created.refused.map((grant) => ({
+      skippedGrants: created.skippedGrants.map((grant) => ({
         imp: name,
         secret: grant.secret,
         reason: grant.reason,

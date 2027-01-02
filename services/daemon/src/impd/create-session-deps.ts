@@ -5,7 +5,7 @@ import type { AgentDial } from '../core/drivers/vm/types';
 import { readTaggedArtifact } from '../core/files/artifacts/read-tagged-artifact';
 import { buildSleepTag } from '../core/files/build-sleep-tag';
 import { SnapshotMetaSchema, encodeSeenSession } from '../core/life/saved-memory/snapshot-meta';
-import { buildRefused } from '../core/tables/refused';
+import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Trx } from '../core/tables/types';
 import type { Imp } from '../core/write-imp/imp';
 import { createSessionLogStore } from '../drivers/session-logs/create-session-log-store';
@@ -68,6 +68,10 @@ export function createSessionDeps(core: SessionCore, parts: SessionParts): Sessi
         { countAs: null, mode: 'now' },
       );
 
+      if (isRefused(guest)) {
+        return guest;
+      }
+
       const seen = guest.imp;
 
       return {
@@ -114,11 +118,7 @@ export function createSessionDeps(core: SessionCore, parts: SessionParts): Sessi
 
       const guest = opened.value;
 
-      return {
-        vmID: guest.imp.vmID,
-        dial: guest.dial,
-        end: guest.end,
-      };
+      return isRefused(guest) ? guest : { vmID: guest.imp.vmID, dial: guest.dial, end: guest.end };
     },
     askSessions: async (dial, signal) => {
       const activity = await sendActivity(dial, LIST_TIMEOUT_MS, signal);

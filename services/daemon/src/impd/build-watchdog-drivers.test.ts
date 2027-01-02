@@ -443,7 +443,7 @@ test.each(['before-commit', 'after-commit'] as const)(
 
     const before = await ctx.readKept(created.id);
 
-    const removing = ctx.impd.imps.destroyImp({ id: created.id, by: 'impd' });
+    const removing = ctx.imps.destroyImp({ id: created.id, by: 'impd' });
 
     ignoreRejection(removing, 'the restarted impd finishes the removal');
 

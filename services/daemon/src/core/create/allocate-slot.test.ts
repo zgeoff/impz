@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createImage } from '../../impd/images/create-image';
 import { buildMockNewImp } from '../../test-utils/core/build-mock-new-imp';
+import { requireAnswer } from '../../test-utils/core/require-answer';
 import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { buildMockNewImage } from '../../test-utils/services/build-mock-new-image';
@@ -47,7 +48,7 @@ test('#allocateSlot gives concurrent creates distinct slots', async () => {
     ),
   );
 
-  expect(imps.map((imp) => imp.slot)).toIncludeSameMembers([0, 1, 2, 3]);
+  expect(imps.map((imp) => requireAnswer(imp).slot)).toIncludeSameMembers([0, 1, 2, 3]);
 });
 
 test('#allocateSlot throws when every slot is taken', async () => {

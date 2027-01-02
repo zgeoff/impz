@@ -10,6 +10,7 @@ interface ProcedureOptions {
   readonly procedure: PairedProcedure;
   readonly errors: Readonly<Record<string, { readonly data?: unknown } | undefined>>;
   readonly refusals: ProcedureRegistry['refusals'];
+  readonly showRefusal: Parameters<typeof resolveRefusal>[1]['showRefusal'];
 }
 
 export async function runPartProcedure(
@@ -29,6 +30,7 @@ export async function runPartProcedure(
       errors,
       refusals: options.refusals,
       caller: 'caller' in call ? call.caller : undefined,
+      showRefusal: options.showRefusal,
       ref,
     });
 

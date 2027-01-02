@@ -4,6 +4,7 @@ import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { openImpdTables } from '../../impd/open-impd-tables';
 import { buildSeeder } from '../../test-utils/build-seeder';
+import { requireAnswer } from '../../test-utils/core/require-answer';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
@@ -17,6 +18,7 @@ import { removeIdentityReset, updateImpActivity, updateImpRequest } from '../row
 import { commitImpWrites } from '../rows/observe-imp-writes';
 import { withImpTransaction } from '../rows/with-imp-transaction';
 import { buildRefused } from '../tables/refused';
+import type { Refused } from '../tables/refused';
 import type { ImpID } from '../tables/types';
 import { createTurns } from '../turns/create-turns';
 import { isHeldRecord } from '../turns/is-held-record';
@@ -175,7 +177,7 @@ test('it closes the old VM before a same-turn restart and queues a fresh listene
   const imp = await ctx.seed.runningImp();
 
   const calls: string[] = [];
-  const visits: Promise<void>[] = [];
+  const visits: Promise<unknown>[] = [];
   const authority: boolean[] = [];
 
   await ctx.turns.withImp(imp.id, () =>
@@ -231,7 +233,7 @@ test('it leaves a turn and the try turn inside it outside the listener', async (
   const ctx = await setupTest();
   const imp = await ctx.seed.imp();
 
-  const visits: Promise<string>[] = [];
+  const visits: Promise<string | Refused>[] = [];
 
   ctx.core.imps.followImps('all', () => {
     const visit = ctx.turns.withImp('other', () => Promise.resolve('free'));
@@ -595,7 +597,7 @@ test('it changes a fault hold with its boot and checks the current hold inside t
 
   const watch = { readFlag: () => 'set' as const, readCurrentBootId: () => 'boot-2' };
 
-  const stale = await ctx.turns.withImp(held.id, () =>
+  const answer = await ctx.turns.withImp(held.id, () =>
     ctx.turns.withRecord(held, async (record) => {
       await seedImpFact(ctx.db, record.id, {
         kind: 'failed',
@@ -611,6 +613,8 @@ test('it changes a fault hold with its boot and checks the current hold inside t
       return record;
     }),
   );
+
+  const stale = requireAnswer(answer);
 
   const later = await read();
   const logged = await readLoggedEvents(ctx.db, head);

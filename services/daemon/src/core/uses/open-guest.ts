@@ -1,3 +1,6 @@
+import { isRefused } from '../tables/refused';
+import type { Refused } from '../tables/refused';
+
 interface Guest {
   readonly vmId: string | null;
 }
@@ -12,11 +15,11 @@ interface OpenOptions<T extends Guest> {
   readonly signal?: AbortSignal;
   readonly reserve: () => Use | undefined;
   readonly observe: () => { readonly isFree: () => boolean; readonly end: () => void };
-  readonly read: () => Promise<{ readonly imp: T; readonly isRunning: boolean }>;
-  readonly admit?: (guest: T) => void;
+  readonly read: () => Promise<{ readonly imp: T; readonly isRunning: boolean } | Refused>;
+  readonly admit?: (guest: T) => Refused | null;
   readonly takeTurn: (
     action: (imp: T) => void,
-  ) => Promise<{ readonly imp: T; readonly wokeMs: number | null }>;
+  ) => Promise<{ readonly imp: T; readonly wokeMs: number | null } | Refused>;
   readonly stamp: () => void;
 }
 
@@ -38,6 +41,12 @@ export async function openGuest<T extends Guest>(options: OpenOptions<T>) {
     use?.end();
   };
 
+  const refuse = (refused: Refused) => {
+    end();
+
+    return refused;
+  };
+
   const bind = (imp: T) => {
     signal?.throwIfAborted();
 
@@ -52,6 +61,10 @@ export async function openGuest<T extends Guest>(options: OpenOptions<T>) {
   try {
     const read = await options.read();
 
+    if (isRefused(read)) {
+      return refuse(read);
+    }
+
     const found = read.imp;
 
     signal?.throwIfAborted();
@@ -59,16 +72,23 @@ export async function openGuest<T extends Guest>(options: OpenOptions<T>) {
     // Bind in the same synchronous step as the last validity check. The timestamp
     // belongs to this accepted use, never to a failed attempt on an older row.
     const isFree = observation.isFree();
+    const isOpen = read.isRunning && isFree;
 
-    if (read.isRunning && isFree) {
-      options.admit?.(found);
+    if (isOpen || options.mode === 'now') {
+      const refused = options.admit?.(found) ?? null;
+
+      if (refused !== null) {
+        return refuse(refused);
+      }
+    }
+
+    if (isOpen) {
       bind(found);
 
       return { imp: found, wokeMs: null, available: true as const, end };
     }
 
     if (options.mode === 'now') {
-      options.admit?.(found);
       end();
 
       return {
@@ -81,6 +101,10 @@ export async function openGuest<T extends Guest>(options: OpenOptions<T>) {
     }
 
     const running = await options.takeTurn(bind);
+
+    if (isRefused(running)) {
+      return refuse(running);
+    }
 
     signal?.throwIfAborted();
 

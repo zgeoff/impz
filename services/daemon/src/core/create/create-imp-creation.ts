@@ -6,15 +6,17 @@ import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { ImpTransaction } from '../../platform/db/open-database';
-import { buildRetryConflictError } from '../../platform/errors/build-retry-conflict-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildStoppingError } from '../errors/build-not-found-error';
+import { buildRetryConflictRefusal } from '../errors/build-retry-conflict-refusal';
 import { formatOperationPrincipal } from '../events/format-operation-principal';
 import { formatRetryKey } from '../events/format-retry-key';
 import { readImpById } from '../rows/list-imps';
 import type { ImpRecord } from '../rows/list-imps';
 import type { ClaimToken } from '../rows/types';
+import { isRefused } from '../tables/refused';
+import type { Refused } from '../tables/refused';
 import type { ImpTurns } from '../turns/create-imp-turns';
 import type { HeldRecord } from '../turns/types';
 import { START_PARAM } from './constants';
@@ -31,7 +33,7 @@ import type {
 
 interface PreparedCreate {
   readonly id: string;
-  readonly writeRecord: () => Promise<ImpRecord>;
+  readonly writeRecord: () => Promise<ImpRecord | Refused>;
 
   // of the claim that commits with the row
   readonly token?: ClaimToken | undefined;
@@ -59,7 +61,7 @@ interface ImpCreationDeps<TInput> extends Omit<Parameters<typeof createCreateSte
       start: 'stopped' | undefined;
       onInserted: (trx: ImpTransaction, imp: ImpRecord) => Promise<void>;
     }>,
-  ) => Promise<PreparedCreate>;
+  ) => Promise<PreparedCreate | Refused>;
 }
 
 export function createImpCreation<TInput>(
@@ -92,11 +94,15 @@ export function createImpCreation<TInput>(
   const queueCreate = async (
     request: Readonly<RunCreateRequest<TInput>>,
     retryKey: string | null,
-  ): Promise<QueuedCreate> => {
+  ): Promise<QueuedCreate | Refused> => {
     const startedAtMs = performance.now();
     const start = request.start;
 
     const input = await request.readInput();
+
+    if (isRefused(input)) {
+      return input;
+    }
 
     const queued: { operationId: string | null } = { operationId: null };
 
@@ -124,11 +130,15 @@ export function createImpCreation<TInput>(
 
     const prepared = await deps.prepare(input, { start, onInserted });
 
-    const started = Promise.withResolvers<string>();
+    if (isRefused(prepared)) {
+      return prepared;
+    }
+
+    const started = Promise.withResolvers<string | Refused>();
 
     const runInBackground = async (): Promise<unknown> => {
       try {
-        return await deps.turns.withNewImp(
+        const ended = await deps.turns.withNewImp(
           prepared.id,
           prepared.writeRecord,
           (imp) => {
@@ -143,6 +153,13 @@ export function createImpCreation<TInput>(
           },
           prepared.token,
         );
+
+        // no effect once the create has started
+        if (isRefused(ended)) {
+          started.resolve(ended);
+        }
+
+        return ended;
       } catch (error) {
         if (queued.operationId !== null) {
           getImpdLogger('imps').warning('operation on imp {impId} stopped: {error}', {
@@ -162,7 +179,9 @@ export function createImpCreation<TInput>(
 
     ignoreRejection(ended, 'runInBackground handles the failure');
 
-    return { operationId: await started.promise, impID: prepared.id, ended };
+    const operationId = await started.promise;
+
+    return isRefused(operationId) ? operationId : { operationId, impID: prepared.id, ended };
   };
 
   const cancelCreate = async (operationId: string): Promise<void> => {
@@ -201,10 +220,10 @@ export function createImpCreation<TInput>(
   const startNewCreate = async (
     request: Readonly<CreateRequest<TInput>>,
     retryKey: string | null,
-  ): Promise<StartedCreate> => {
+  ): Promise<StartedCreate | Refused> => {
     const queued = await queueCreate(request, retryKey);
 
-    return { operationId: queued.operationId, isRetry: false };
+    return isRefused(queued) ? queued : { operationId: queued.operationId, isRetry: false };
   };
 
   return {
@@ -234,15 +253,18 @@ export function createImpCreation<TInput>(
             operationId: existing.operationId,
             isRetry: true,
           }))
-          .with({ kind: 'conflict' }, () => {
-            throw buildRetryConflictError(callerKey);
-          })
+          .with({ kind: 'conflict' }, () => buildRetryConflictRefusal(callerKey))
           .with(null, { kind: 'expired' }, () => startNewCreate(request, retryKey))
           .exhaustive();
       });
     },
     runCreate: async (request) => {
       const queued = await queueCreate(request, null);
+
+      if (isRefused(queued)) {
+        return queued;
+      }
+
       const failure = await waitForEnd(queued, request.signal);
       const operation = await readOperation(deps.db, queued.operationId);
 

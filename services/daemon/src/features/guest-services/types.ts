@@ -56,9 +56,8 @@ export interface AddressDeps extends ImpReads {
     ports: Imp['servicePorts'],
   ) => Promise<WritableImp | Refused>;
 
-  // says who holds an address that the core refused, when the caller may see it
+  // what is wrong with an address that the core refused
   readonly checkAddress: (
-    caller: Caller | null,
     trx: Trx,
     imp: Imp,
     wanted: Imp['servicePorts'],

@@ -14,6 +14,7 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../core/rows/list-imps';
 import { buildRefused, isRefused } from '../../core/tables/refused';
+import { requireAnswer } from '../../test-utils/core/require-answer';
 import { buildStubRestic } from '../../test-utils/features/build-stub-restic';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/features/create-move-hosts';
 import { createStubResticCommand } from '../../test-utils/features/create-stub-restic-command';
@@ -80,8 +81,9 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   };
 
   const observeSilentAgent = async (id: string) => {
-    const imp = await harness.imps.withImpId(id, (held) => Promise.resolve(held));
+    const held = await harness.imps.withImpId(id, (locked) => Promise.resolve(locked));
 
+    const imp = requireAnswer(held);
     const watchdog = harness.impd.watchdog;
 
     invariant(imp && watchdog);

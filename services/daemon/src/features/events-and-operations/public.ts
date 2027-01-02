@@ -51,7 +51,9 @@ export const PUBLIC = {
         .output(OperationSchema),
     },
     events: {
-      snapshot: procedure(READ).input(NoInputSchema).output(EventSnapshotSchema),
+      snapshot: procedure({ ...READ, refusals: ['SERVICE_UNAVAILABLE'] })
+        .input(NoInputSchema)
+        .output(EventSnapshotSchema),
       stream: procedure(READ).input(EventCursorSchema).output(asyncIteratorObject(ImpEventSchema)),
       list: procedure(READ)
         .input(EventCursorSchema.extend({ limit: LimitSchema }))

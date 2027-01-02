@@ -36,15 +36,18 @@ export interface DepartureParts {
   readonly db: ImpDatabase;
   readonly guestArch: string;
   readonly imps: {
-    readonly withImp: <T>(ask: CallAsk, work: (held: HeldImp) => Promise<T>) => Promise<T>;
+    readonly withImp: <T>(
+      ask: CallAsk,
+      work: (held: HeldImp) => Promise<T>,
+    ) => Promise<T | Refused>;
     readonly haltImp: (
       held: HeldImp,
       how: 'asked' | 'forced',
       owner: Readonly<{ token: ClaimToken }>,
-    ) => Promise<HeldImp>;
-    readonly requireMovable: (id: string) => Promise<void>;
+    ) => Promise<HeldImp | Refused>;
+    readonly checkMovable: (id: string) => Promise<Refused | null>;
     readonly readMoveOmissions: (id: string) => Promise<readonly MoveOmission[]>;
-    readonly destroyImpId: (id: string, token?: ClaimToken) => Promise<void>;
+    readonly destroyImpId: (id: string, token?: ClaimToken) => Promise<Refused | null>;
   };
 
   // no while the imp has something that can't leave this host with it
@@ -144,7 +147,13 @@ export function buildDepartureHost(
       halt: (how, token) =>
         withDepartureRefusal(async () => {
           try {
-            held = await parts.imps.haltImp(held, how, { token });
+            const halted = await parts.imps.haltImp(held, how, { token });
+
+            if (isRefused(halted)) {
+              return halted;
+            }
+
+            held = halted;
           } catch (error) {
             // the part that refused reads the details of its own refusal, by this same object
             if (error instanceof StopRefusalError) {
@@ -196,9 +205,9 @@ export function buildDepartureHost(
         }
 
         return parts.imps.withImp({ id, by, reference: formatImpRef(imp) }, async (held) => {
-          await parts.imps.requireMovable(held.id);
+          const refused = await parts.imps.checkMovable(held.id);
 
-          return work(buildDeparting(held, by));
+          return refused ?? work(buildDeparting(held, by));
         });
       }),
     exportImp: async (trx, id, left) => {

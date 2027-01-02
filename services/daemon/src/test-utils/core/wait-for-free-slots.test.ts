@@ -20,7 +20,7 @@ test('it returns once the parts let go of the slot of a removed imp', async () =
 
   const imp = await ctx.impd.imps.createImp({ name: 'dev' });
 
-  await ctx.impd.imps.destroyImp({ id: imp.id, by: 'impd' });
+  await ctx.imps.destroyImp({ id: imp.id, by: 'impd' });
 
   const held = await listSlotLeases(ctx.db);
 

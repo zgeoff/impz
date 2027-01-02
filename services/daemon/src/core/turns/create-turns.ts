@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { TryResult } from '@impz/shared/limits/keyed-mutex';
 import invariant from 'tiny-invariant';
 import type { ImpRecord } from '../rows/list-imps';
+import type { Refused } from '../tables/refused';
 import { requireOutsideTransaction } from '../tables/require-outside-transaction';
 import type { ClaimToken } from '../write-imp/claim';
 import { HOLD, recordTurns } from './constants';
@@ -28,13 +29,7 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
 
   const scopes = new AsyncLocalStorage<Scope>();
 
-  let closed: Error | undefined;
-
-  const requireAdmission = (): void => {
-    if (closed !== undefined) {
-      throw closed;
-    }
-  };
+  let closed: Refused | null = null;
 
   const runHeld = async <T>(id: string, work: () => Promise<T>): Promise<T> => {
     const scope: Scope = {
@@ -65,14 +60,18 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
     }
   };
 
-  const withImp = <T>(id: string, work: () => Promise<T>, options: TakeTurn = {}): Promise<T> => {
+  const withImp = <T>(
+    id: string,
+    work: () => Promise<T>,
+    options: TakeTurn = {},
+  ): Promise<T | Refused> => {
     requireOutsideTransaction();
 
-    const findRefusal = () => (options.isShutdown === true ? undefined : closed);
+    const findRefusal = () => (options.isShutdown === true ? null : closed);
     const refusal = findRefusal();
 
-    if (refusal !== undefined) {
-      return Promise.reject(refusal);
+    if (refusal !== null) {
+      return Promise.resolve(refusal);
     }
 
     const signal = options.signal;
@@ -81,10 +80,10 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
     checkWait(id);
 
     // checked again, because a call can wait for its turn past the end of admission
-    const runAdmitted = (): Promise<T> => {
+    const runAdmitted = (): Promise<T | Refused> => {
       const late = findRefusal();
 
-      return late === undefined ? runHeld(id, work) : Promise.reject(late);
+      return late === null ? runHeld(id, work) : Promise.resolve(late);
     };
 
     if (together.length === 0) {
@@ -93,7 +92,7 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
 
     const ids = [...new Set([id, ...together])].toSorted();
 
-    const takeNext = (index: number): Promise<T> => {
+    const takeNext = (index: number): Promise<T | Refused> => {
       const next = ids[index];
 
       return next === undefined
@@ -105,10 +104,10 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
   };
 
   return {
-    stopAdmission: (reason: Error) => {
+    stopAdmission: (reason: Refused) => {
       closed ??= reason;
     },
-    requireAdmission,
+    checkAdmission: () => closed,
     withImp,
     withRecord: async <T>(
       imp: ImpRecord,
@@ -139,26 +138,16 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
     tryWithImp: <T>(id: string, work: () => Promise<T>, repair = false): Promise<TryResult<T>> => {
       requireOutsideTransaction();
 
-      if (closed !== undefined) {
+      if (closed !== null) {
         return Promise.resolve({ ran: false } as const);
       }
 
       return mutex.tryRunExclusive(id, () => runHeld(id, work), repair);
     },
     observe: (id: string, activity = false) => {
-      requireAdmission();
-
       const observation = mutex.observe(id, activity);
 
-      return {
-        end: observation.end,
-        findRepair: observation.findRepair,
-        isFree: () => {
-          requireAdmission();
-
-          return observation.isFree();
-        },
-      };
+      return { ...observation, isFree: () => closed === null && observation.isFree() };
     },
     requireOutsideTransaction,
     checkWait,

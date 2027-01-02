@@ -1,6 +1,7 @@
 import type { EgressPolicy } from '@impz/api';
 import type { LoggedDatabase } from '../../core/events/open-imp-database';
 import { withImpTransaction } from '../../core/rows/with-imp-transaction';
+import { requireAnswer } from '../core/require-answer';
 import { createTestPolicyCore } from './create-test-policy-core';
 
 interface PolicySeed {
@@ -19,11 +20,13 @@ export async function seedNetworkPolicy(
 ): Promise<void> {
   const core = await createTestPolicyCore(db);
 
-  await withImpTransaction(db, (trx) =>
+  const written = await withImpTransaction(db, (trx) =>
     core.writeNewPolicy(trx, impID, {
       policy: seed.policy ?? { mode: 'open', allow: [] },
       networks: seed.networks ?? [],
       makesNetworks: true,
     }),
   );
+
+  requireAnswer(written);
 }

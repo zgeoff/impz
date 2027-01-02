@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { buildMockImpRecord } from '../../test-utils/core/build-mock-imp-record';
+import { requireAnswer } from '../../test-utils/core/require-answer';
 import { createTurns } from './create-turns';
 import { isHeldRecord } from './is-held-record';
 import { toHeldRecord } from './to-held-record';
@@ -44,5 +45,5 @@ test('it refuses a refresh after a turn has ended', async () => {
     ctx.turns.withRecord(imp, (held) => Promise.resolve(held)),
   );
 
-  expect(() => toHeldRecord(kept, imp)).toThrow(/own active turn/u);
+  expect(() => toHeldRecord(requireAnswer(kept), imp)).toThrow(/own active turn/u);
 });

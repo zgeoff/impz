@@ -74,8 +74,9 @@ export interface EventRouteDeps {
     readonly readAfter: (after: number, limit: number) => Promise<EventLogPage<LoggedEvent>>;
   };
 
-  // the imps that the caller may see, with the fields that other parts add
-  readonly listImps: (sight: Sight) => Promise<Imp[]>;
+  // The imps that the caller may see, with the fields that other parts add. Refuses while impd
+  // stops.
+  readonly listImps: (sight: Sight) => Promise<Imp[] | Refused>;
   readonly startTimerAt: (fire: () => void, atMs: number) => () => void;
 }
 

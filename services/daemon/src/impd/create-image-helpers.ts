@@ -1,3 +1,5 @@
+import { callerContract } from '@impz/api';
+import { toRefusalError } from '../api/to-refusal-error';
 import type { Principal } from '../api/types';
 import { isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
@@ -20,6 +22,8 @@ export interface ImageHelperDeps {
   readonly now: () => number;
 }
 
+const DECLARED = callerContract.images.build['~orpc'].errorMap;
+
 // What the images service lends a build: a helper to run in, and an image under a name.
 export function createImageHelpers(deps: Readonly<ImageHelperDeps>): ImageBuildDeps['images'] {
   const images = deps.images;
@@ -35,7 +39,7 @@ export function createImageHelpers(deps: Readonly<ImageHelperDeps>): ImageBuildD
       const { by, ...helper } = request;
 
       try {
-        return await images.withBuilder(helper, (exec, name) =>
+        const answer = await images.withBuilder(helper, (exec, name) =>
           work({
             name,
             exec,
@@ -70,6 +74,14 @@ export function createImageHelpers(deps: Readonly<ImageHelperDeps>): ImageBuildD
               }),
           }),
         );
+
+        // A build fails on a refusal that it doesn't declare, such as one for a helper's image that
+        // went, and the caller reads that as a failed build.
+        if (isRefused(answer) && !Object.hasOwn(DECLARED, answer.code)) {
+          throw toRefusalError(answer);
+        }
+
+        return answer;
       } catch (error) {
         return toBuildRefusal(toCallerError(error, { principal: by, nowMs: deps.now() }));
       } finally {

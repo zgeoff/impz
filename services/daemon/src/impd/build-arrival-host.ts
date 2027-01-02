@@ -1,10 +1,10 @@
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { ImpClaimError } from '../core/claims/imp-claim-error';
 import { toCreateParams } from '../core/create/to-create-params';
 import type { RunCreateRequest } from '../core/create/types';
 import type { ImpCopy } from '../core/definition/export-imp';
 import { parseCopy } from '../core/definition/parse-copy';
+import { RefusalError } from '../core/errors/refusal-error';
 import type { ClaimToken } from '../core/rows/types';
 import { withImpSavepoint } from '../core/rows/with-imp-transaction';
 import { writeMovedBootRows } from '../core/state/list-cold-boots';
@@ -15,7 +15,7 @@ import type { HeldImp } from '../core/turns/types';
 import { readStoredImp } from '../core/write-imp/read-stored-imp';
 import type { StoredImp } from '../core/write-imp/stored-imp';
 import type { ImpDatabase, ImpTransaction } from '../platform/db/open-database';
-import { ImpdError, isImpdError } from '../platform/errors/impd-error';
+import { ImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { Grants } from '../services/secrets-and-grants/grants/types';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
@@ -31,7 +31,7 @@ import { makeRemoveClaimedImp } from './make-remove-claimed-imp';
 import { readMoveFacts } from './read-move-facts';
 
 type ArrivedInput = ReturnType<typeof buildArrivedInput> & {
-  readonly onInserted: (trx: ImpTransaction, imp: StoredImp) => Promise<void>;
+  readonly onInserted: (trx: ImpTransaction, imp: StoredImp) => Promise<Refused | null>;
 };
 
 export interface ArrivalParts {
@@ -42,13 +42,13 @@ export interface ArrivalParts {
       id: string,
       action: (imp: HeldImp | undefined) => Promise<T>,
       options: Readonly<{ token: ClaimToken }>,
-    ) => Promise<T>;
-    readonly destroyImpId: (id: string, token?: ClaimToken) => Promise<void>;
+    ) => Promise<T | Refused>;
+    readonly destroyImpId: (id: string, token?: ClaimToken) => Promise<Refused | null>;
   };
   readonly creates: {
-    readonly requireCreatable: (
+    readonly checkCreatable: (
       input: WantedName & { readonly image: AbsentImage },
-    ) => Promise<void>;
+    ) => Promise<Refused | null>;
     readonly runCreate: (request: RunCreateRequest<ArrivedInput>) => Promise<unknown>;
   };
   readonly checkpoints: {
@@ -79,7 +79,7 @@ export function buildArrivalHost(
     created: StoredImp,
     copy: ImpCopy<'same'>,
     arrived: ArrivedImp,
-  ): Promise<void> => {
+  ): Promise<Refused | null> => {
     await writeMovedBootRows(connection, created.id, copy.definition.coldBoots);
 
     for (const checkpoint of copy.parts.checkpoints?.list ?? []) {
@@ -96,22 +96,22 @@ export function buildArrivalHost(
 
     const skipped = await parts.grantCopies.writeCopied(connection, created.id, grants, token);
 
+    if (isRefused(skipped)) {
+      return skipped;
+    }
+
     const left = [
       ...copy.left,
       ...skipped.map((grant) => ({ what: `grant ${grant.secret}`, why: grant.reason })),
     ];
 
-    const joined = await withImpSavepoint(connection, (active) =>
+    return withImpSavepoint(connection, (active) =>
       core.transact(async (trx) => {
         await arrived.also(trx, left);
 
         return null;
       }, active),
     );
-
-    if (isRefused(joined)) {
-      throw new ImpClaimError(joined);
-    }
   };
 
   const readInput = async (copy: ImpCopy<'same'>, arrived: ArrivedImp): Promise<ArrivedInput> => {
@@ -139,7 +139,7 @@ export function buildArrivalHost(
 
   // Finds the imp of an earlier try. impd finishes a create that a restart cut, or removes its imp,
   // under the imp's turn, so this waits for that turn.
-  const readIsMade = (arrived: ArrivedImp): Promise<boolean> =>
+  const readIsMade = (arrived: ArrivedImp): Promise<boolean | Refused> =>
     parts.imps.withImpId(
       arrived.id,
       (imp) => {
@@ -162,13 +162,17 @@ export function buildArrivalHost(
 
     const isMade = await readIsMade(arrived);
 
+    if (isRefused(isMade)) {
+      return toSettledRefusal(isMade);
+    }
+
     if (isMade) {
       return null;
     }
 
     const definition = copy.definition;
 
-    await parts.creates.runCreate({
+    const made = await parts.creates.runCreate({
       params: toCreateParams({
         name: definition.name,
         project: definition.project,
@@ -178,6 +182,10 @@ export function buildArrivalHost(
       ...(arrived.notes === null && { start: 'stopped' as const }),
       readInput: () => readInput(copy, arrived),
     });
+
+    if (isRefused(made)) {
+      return toSettledRefusal(made);
+    }
 
     parts.onCreated();
 
@@ -193,14 +201,14 @@ export function buildArrivalHost(
     writeImp: core.imps.writeImp,
     checkName: (wanted) =>
       withSettledRefusal(async () => {
-        await parts.creates.requireCreatable({
+        const refused = await parts.creates.checkCreatable({
           ...wanted,
 
           // the source compares the architectures, and the disk comes with the imp
           image: { kind: 'absent', name: 'arriving', digest: '', arch: config.guestArch },
         });
 
-        return null;
+        return refused === null ? null : toSettledRefusal(refused);
       }),
     readHostFacts: () => readMoveFacts(config, parts.readIdentity()),
     checkCopy: (json) => {
@@ -242,6 +250,16 @@ export function buildArrivalHost(
   };
 }
 
+function toSettledRefusal(refused: Refused): Refused {
+  const settled = findSettledRefusal(refused.code, refused.message);
+
+  if (settled === null) {
+    throw new RefusalError(refused);
+  }
+
+  return settled;
+}
+
 // The answers that no wait changes. Any other failure throws, so the move tries again.
 const SETTLED_CODES: ReadonlySet<string> = new Set([
   'BAD_REQUEST',
@@ -251,17 +269,25 @@ const SETTLED_CODES: ReadonlySet<string> = new Set([
   'PRECONDITION_FAILED',
 ]);
 
+function findSettledRefusal(code: string, message: string): Refused | null {
+  // another claim, or none, on an imp with this ID: it isn't the one that this move brings
+  if (code === 'CLAIM_CHANGED' || code === 'CLAIM_ENDED') {
+    return buildRefused('CONFLICT', 'the target already has an imp with the same ID');
+  }
+
+  return SETTLED_CODES.has(code) ? buildRefused(code, message) : null;
+}
+
 async function withSettledRefusal(work: () => Promise<Refused | null>): Promise<Refused | null> {
   try {
     return await work();
   } catch (error) {
-    // another claim, or none, on an imp with this ID: it isn't the one that this move brings
-    if (isImpdError(error, 'CLAIM_CHANGED') || isImpdError(error, 'CLAIM_ENDED')) {
-      return buildRefused('CONFLICT', 'the target already has an imp with the same ID');
-    }
+    if (error instanceof ImpdError) {
+      const settled = findSettledRefusal(String(error.code), error.message);
 
-    if (error instanceof ImpdError && SETTLED_CODES.has(String(error.code))) {
-      return buildRefused(String(error.code), error.message);
+      if (settled !== null) {
+        return settled;
+      }
     }
 
     // the disk filled after the check for room

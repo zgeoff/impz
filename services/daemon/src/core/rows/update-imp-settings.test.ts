@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test';
 import { createImage } from '../../impd/images/create-image';
 import { buildMockNewImp } from '../../test-utils/core/build-mock-new-imp';
+import { requireAnswer } from '../../test-utils/core/require-answer';
 import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { buildMockNewImage } from '../../test-utils/services/build-mock-new-image';
+import { buildRefused } from '../tables/refused';
 import { readImpById } from './list-imps';
 import { updateImpSettings } from './update-imp-settings';
 
@@ -40,13 +42,15 @@ test('#updateImpSettings moves an imp to a project and replaces its labels', asy
     }),
   );
 
-  const updated = await updateImpSettings(ctx.db, imp.id, {
+  const answer = await updateImpSettings(ctx.db, imp.id, {
     cpu: { limit: null, weight: 100 },
     vcpus: imp.vcpus,
     httpPort: imp.httpPort,
     project: 'shop',
     labels: { env: 'dev' },
   });
+
+  const updated = requireAnswer(answer);
 
   expect({ project: updated.project, labels: updated.labels }).toStrictEqual({
     project: 'shop',
@@ -69,11 +73,13 @@ test('#updateImpSettings leaves the project and labels alone when it is given ne
     }),
   );
 
-  const updated = await updateImpSettings(ctx.db, imp.id, {
+  const answer = await updateImpSettings(ctx.db, imp.id, {
     cpu: { limit: null, weight: 100 },
     vcpus: imp.vcpus,
     httpPort: 3000,
   });
+
+  const updated = requireAnswer(answer);
 
   expect({ project: updated.project, labels: updated.labels }).toStrictEqual({
     project: 'shop',
@@ -95,12 +101,14 @@ test('#updateImpSettings clears the project with null', async () => {
     }),
   );
 
-  const updated = await updateImpSettings(ctx.db, imp.id, {
+  const answer = await updateImpSettings(ctx.db, imp.id, {
     cpu: { limit: null, weight: 100 },
     vcpus: imp.vcpus,
     httpPort: imp.httpPort,
     project: null,
   });
+
+  const updated = requireAnswer(answer);
 
   expect(updated.project).toBeNull();
 });
@@ -109,12 +117,13 @@ test.each([
   {
     title: 'a name taken in the new project',
     held: { name: 'pr-142', project: 'shop' },
-    column: 'name',
+    message: 'imp shop/pr-142 already exists',
   },
   {
     title: 'a host label another imp holds',
     held: { name: 'pr-142--shop', project: null },
-    column: 'label',
+    message:
+      'imp shop/pr-142 would share its host label with another imp; choose another name or project',
   },
 ])('#updateImpSettings refuses $title and changes nothing', async (row) => {
   const ctx = await createTestDatabase();
@@ -131,15 +140,17 @@ test.each([
 
   const head = await ctx.db.log.readHead();
 
-  await expect(
-    updateImpSettings(ctx.db, imp.id, {
-      cpu: { limit: null, weight: 100 },
-      vcpus: imp.vcpus,
-      httpPort: imp.httpPort,
-      project: 'shop',
-      labels: { env: 'dev' },
-    }),
-  ).rejects.toMatchObject({ name: 'ImpClashError', column: row.column });
+  const answer = await updateImpSettings(ctx.db, imp.id, {
+    cpu: { limit: null, weight: 100 },
+    vcpus: imp.vcpus,
+    httpPort: imp.httpPort,
+    project: 'shop',
+    labels: { env: 'dev' },
+  });
+
+  expect(answer).toStrictEqual(
+    buildRefused('CONFLICT', row.message, { kind: 'imp', name: 'shop/pr-142' }),
+  );
 
   const after = await readImpById(ctx.db, imp.id);
   const headAfter = await ctx.db.log.readHead();
@@ -163,11 +174,13 @@ test('#updateImpSettings emits ImpChanged updated', async () => {
 
   const head = await ctx.db.log.readHead();
 
-  const updated = await updateImpSettings(ctx.db, imp.id, {
+  const answer = await updateImpSettings(ctx.db, imp.id, {
     cpu: { limit: null, weight: 100 },
     vcpus: 2,
     httpPort: 8080,
   });
+
+  const updated = requireAnswer(answer);
 
   const logged = await readLoggedEvents(ctx.db, head);
 
@@ -194,12 +207,14 @@ test('#updateImpSettings logs the host label an imp held before a change of proj
 
   const head = await ctx.db.log.readHead();
 
-  const updated = await updateImpSettings(ctx.db, imp.id, {
+  const answer = await updateImpSettings(ctx.db, imp.id, {
     cpu: { limit: null, weight: 100 },
     vcpus: imp.vcpus,
     httpPort: imp.httpPort,
     project: 'shop',
   });
+
+  const updated = requireAnswer(answer);
 
   const logged = await readLoggedEvents(ctx.db, head);
 
@@ -232,13 +247,15 @@ test('#updateImpSettings logs no former host label for a change of project to th
 
   const head = await ctx.db.log.readHead();
 
-  const updated = await updateImpSettings(ctx.db, imp.id, {
+  const answer = await updateImpSettings(ctx.db, imp.id, {
     cpu: { limit: null, weight: 100 },
     vcpus: imp.vcpus,
     httpPort: imp.httpPort,
     project: 'shop',
     labels: { env: 'dev' },
   });
+
+  const updated = requireAnswer(answer);
 
   const logged = await readLoggedEvents(ctx.db, head);
 

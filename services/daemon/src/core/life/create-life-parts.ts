@@ -33,9 +33,7 @@ export function createLifeParts(startTimer: StartTimer): LifeParts {
     },
     readStopParts: () => read().stopParts,
     egress: {
-      requirePolicy: (policy) => {
-        read().egress.requirePolicy(policy);
-      },
+      checkPolicy: (policy) => read().egress.checkPolicy(policy),
       writeNewPolicy: (...args) => read().egress.writeNewPolicy(...args),
     },
     inners: {

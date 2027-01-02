@@ -11,6 +11,9 @@ interface RefusalOptions {
   readonly errors: Readonly<Record<string, { readonly data?: unknown } | undefined>>;
   readonly refusals: ProcedureRegistry['refusals'];
   readonly caller: PartCaller | undefined;
+
+  // puts a refusal that no part tailors into the words that this caller may read
+  readonly showRefusal: (refused: Refused, caller: PartCaller) => Refused;
   readonly ref?: unknown;
 }
 
@@ -33,7 +36,8 @@ export async function resolveRefusal(refused: Refused, options: RefusalOptions) 
     'A public procedure cannot tailor a refusal to an unknown caller.',
   );
 
-  const answer = show === undefined || !caller ? refused : await show(refused, caller);
+  const tailor = show ?? options.showRefusal;
+  const answer = caller === undefined ? refused : await tailor(refused, caller);
 
   invariant(
     answer.kind === 'refused' && answer.code === code && typeof answer.message === 'string',

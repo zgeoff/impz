@@ -88,7 +88,7 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   };
 
   const openBuilderExec = makeBuilderExec({
-    openGuest: ctx.imps.openGuest,
+    openGuest: ctx.impd.imps.openGuest,
     startTimer: startRealTimer,
   });
 
@@ -1167,7 +1167,7 @@ test('it leaves the imp that holds a name a builder create fails on', async () =
     () => Promise.resolve('built'),
   );
 
-  await expect(building).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(building).resolves.toMatchObject({ code: 'CONFLICT' });
 
   const imps = await listImps(ctx.db);
 
@@ -2090,13 +2090,13 @@ test('it hides a claimed helper from callers and requires its token for guest us
     code: 'PRECONDITION_FAILED',
   });
 
-  await expect(ctx.imps.destroyImpId(helper.id)).rejects.toMatchObject({
+  await expect(ctx.imps.destroyImpId(helper.id)).resolves.toMatchObject({
     code: 'PRECONDITION_FAILED',
   });
 
   const stale = buildClaimToken('images', 'earlier-helper');
 
-  await expect(ctx.imps.destroyImpId(helper.id, stale)).rejects.toMatchObject({
+  await expect(ctx.imps.destroyImpId(helper.id, stale)).resolves.toMatchObject({
     code: 'CLAIM_CHANGED',
   });
 

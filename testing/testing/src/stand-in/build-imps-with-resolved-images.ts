@@ -33,13 +33,15 @@ export function buildImpsWithResolvedImages<T extends Pick<Impd['views'], 'toApi
               ? input.image
               : await deps.images.resolveImage(input.image);
 
-          if (isRefused(image)) {
-            throw toRefusalError(image);
-          }
-
-          return { ...fields, id, image, ...(claim !== undefined && { claim }) };
+          return isRefused(image)
+            ? image
+            : { ...fields, id, image, ...(claim !== undefined && { claim }) };
         },
       });
+
+      if (isRefused(imp)) {
+        throw toRefusalError(imp);
+      }
 
       return imps.toApi(imp);
     },

@@ -50,7 +50,11 @@ export const PUBLIC = {
 
       // Whether a create with this input would be refused, and each reason why. It changes nothing,
       // so the audit log leaves it out.
-      fits: procedure({ ...READ, access: { scope: 'manage', on: 'any', audit: false } })
+      fits: procedure({
+        ...READ,
+        access: { scope: 'manage', on: 'any', audit: false },
+        refusals: [...REFUSALS, 'BAD_REQUEST'],
+      })
         .input(FitInputSchema)
         .output(FitSchema),
 

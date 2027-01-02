@@ -1277,7 +1277,7 @@ test('it answers an imp that cannot wake with a 503 that names the reason', asyn
 
   const imp = await ctx.impd.imps.createImp({ name: 'web' });
 
-  await withNamedImp(ctx.db, 'web', ctx.impd.imps.stopImp);
+  await withNamedImp(ctx.db, 'web', ctx.imps.stopImp);
 
   await proxy.syncListeners();
 
@@ -1308,7 +1308,7 @@ test('it answers a public request for an imp that cannot wake with a 503 that na
 
   const imp = await ctx.impd.imps.createImp({ name: 'web' });
 
-  await withNamedImp(ctx.db, 'web', ctx.impd.imps.stopImp);
+  await withNamedImp(ctx.db, 'web', ctx.imps.stopImp);
 
   const listener = proxy.listen({
     port: 0,
@@ -1402,7 +1402,7 @@ test('it wakes a sleeping imp and says how long the wake took', async () => {
     imps: {
       // a wake sets the row's address back to the slot's, and the upstream listens on loopback
       openGuest: async (name, options) => {
-        const running = await ctx.impd.imps.openGuest(name, options);
+        const running = await ctx.imps.openGuest(name, options);
 
         return { ...running, imp: { ...running.imp, ip: '127.0.0.1' } };
       },
@@ -1416,7 +1416,7 @@ test('it wakes a sleeping imp and says how long the wake took', async () => {
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: upstream.port });
 
   await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
-  await withNamedImp(ctx.db, 'web', ctx.impd.imps.sleepImp);
+  await withNamedImp(ctx.db, 'web', ctx.imps.sleepImp);
 
   await proxy.syncListeners();
 
@@ -1466,7 +1466,7 @@ test('it wakes a sleeping imp for a WebSocket upgrade and relays its messages', 
 
   ctx.stack.defer(() => upstream.stop(true));
 
-  await withNamedImp(ctx.db, 'web', ctx.impd.imps.sleepImp);
+  await withNamedImp(ctx.db, 'web', ctx.imps.sleepImp);
 
   const socket = new WebSocket(`ws://127.0.0.1:${String(proxy.port)}/`, {
     headers: { host: 'web.imp.localhost' },
@@ -1895,7 +1895,7 @@ test('it warns again about a slot that could not listen once a new imp holds it'
 
   await proxy.syncListeners();
 
-  await withNamedImp(ctx.db, 'first', ctx.impd.imps.destroyImp);
+  await withNamedImp(ctx.db, 'first', ctx.imps.destroyImp);
   await waitForFreeSlots(ctx.db);
 
   await proxy.syncListeners();
@@ -1927,7 +1927,7 @@ test('it answers a request to a moving imp with a 503 and Retry-After', async ()
 
   const imp = await ctx.impd.imps.createImp({ name: 'web' });
 
-  await withNamedImp(ctx.db, 'web', ctx.impd.imps.stopImp);
+  await withNamedImp(ctx.db, 'web', ctx.imps.stopImp);
   await updateImpMove(ctx.db, imp.id, 'sending');
 
   await proxy.syncListeners();
@@ -2096,7 +2096,7 @@ test('it closes the port of a destroyed imp with no sync', async () => {
 
   const port = ctx.impd.proxy.readImpPort(imp.id);
 
-  await withNamedImp(ctx.db, 'box', ctx.impd.imps.destroyImp);
+  await withNamedImp(ctx.db, 'box', ctx.imps.destroyImp);
 
   await waitFor(() => {
     expect(ctx.impd.proxy.readImpPort(imp.id)).toBeNull();
@@ -2144,7 +2144,7 @@ test('it answers 404 on the slot listener of a destroyed imp, and the imp that t
 
   invariant(oldPort !== null);
 
-  await withNamedImp(ctx.db, 'box', ctx.impd.imps.destroyImp);
+  await withNamedImp(ctx.db, 'box', ctx.imps.destroyImp);
   await waitForFreeSlots(ctx.db);
 
   const replacement = await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
@@ -2755,7 +2755,7 @@ test('it wakes a sleeping imp for a request to a service’s address and sends i
     imps: {
       // a wake sets the row's address back to the slot's, and the upstream listens on loopback
       openGuest: async (name, options) => {
-        const running = await ctx.impd.imps.openGuest(name, options);
+        const running = await ctx.imps.openGuest(name, options);
 
         return { ...running, imp: { ...running.imp, ip: '127.0.0.1' } };
       },
@@ -2783,7 +2783,7 @@ test('it wakes a sleeping imp for a request to a service’s address and sends i
 
   await seedServicePort(ctx.db, imp.id, { service: 'web', port: upstream.port });
 
-  await ctx.impd.imps.sleepImp({ id: imp.id, by: 'impd' });
+  await ctx.imps.sleepImp({ id: imp.id, by: 'impd' });
 
   const response = await fetch(`http://127.0.0.1:${String(proxy.port)}/`, {
     headers: { host: 'web--dev--shop.imp.localhost' },
@@ -3039,7 +3039,7 @@ test('it answers 404 for a label that changed during the wake', async () => {
 
   ctx.stack.defer(() => upstream.stop(true));
 
-  await withNamedImp(ctx.db, 'orchard', ctx.impd.imps.sleepImp);
+  await withNamedImp(ctx.db, 'orchard', ctx.imps.sleepImp);
 
   const wake = ctx.fake.hold('wake');
 
@@ -3097,7 +3097,7 @@ test('it probes and forwards to the service port returned by the wake', async ()
   invariant(old.port !== undefined && currentPort !== undefined);
 
   await seedServicePort(ctx.db, imp.id, { service: 'web', port: old.port });
-  await withNamedImp(ctx.db, 'orchard', ctx.impd.imps.sleepImp);
+  await withNamedImp(ctx.db, 'orchard', ctx.imps.sleepImp);
 
   const wake = ctx.fake.hold('wake');
 

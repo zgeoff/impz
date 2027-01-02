@@ -1,38 +1,40 @@
 import { formatHostLabel, formatImpRef, formatServiceLabel } from '@impz/api';
-import { ImpdError } from '../../platform/errors/impd-error';
 import type { ServicePorts } from '../rows/service-ports-schema';
+import { buildRefused } from '../tables/refused';
+import type { Refused } from '../tables/refused';
 import { findHttpsLabel } from './find-https-label';
 import type { HttpsHosts } from './find-https-label';
 
-export function requireFreeName(
+// Refuses a name that clashes with the host of impd's own API.
+export function checkFreeName(
   https: HttpsHosts | null,
   name: string | undefined,
   project: string | null = null,
   servicePorts: ServicePorts = {},
-): void {
+): Refused | null {
   const reserved = findHttpsLabel(https);
 
   if (reserved === null || https === null || name === undefined) {
-    return;
+    return null;
   }
 
   const service = findReservedService({ project, name }, servicePorts, reserved);
 
   if (service !== undefined) {
-    throw new ImpdError('BAD_REQUEST', {
-      message: `service ${service} of imp ${formatImpRef({ project, name })} cannot have an address: ${https.apiHost} serves impd's API and dashboard (IMP_API_HOST); choose another service or imp name`,
-    });
+    return buildRefused(
+      'BAD_REQUEST',
+      `service ${service} of imp ${formatImpRef({ project, name })} cannot have an address: ${https.apiHost} serves impd's API and dashboard (IMP_API_HOST); choose another service or imp name`,
+    );
   }
 
   const label = formatHostLabel({ project, name });
 
-  if (label !== reserved) {
-    return;
-  }
-
-  throw new ImpdError('BAD_REQUEST', {
-    message: `imp name ${name} is taken: ${https.apiHost} serves impd's API and dashboard (IMP_API_HOST), so an imp served at ${label} would share its host; choose another name`,
-  });
+  return label === reserved
+    ? buildRefused(
+        'BAD_REQUEST',
+        `imp name ${name} is taken: ${https.apiHost} serves impd's API and dashboard (IMP_API_HOST), so an imp served at ${label} would share its host; choose another name`,
+      )
+    : null;
 }
 
 // The service, of those with a port, that would be served at the reserved label.

@@ -2052,7 +2052,7 @@ test('it starts an imp created under a priority name into the kept RAM again aft
   await ctx.createTestImage('ubuntu');
   await ctx.impd.imps.createImp({ name: 'build-a', memoryMib: 512, priorityName: 'chat-notes' });
 
-  await withNamedImp(ctx.db, 'build-a', ctx.impd.imps.stopImp);
+  await withNamedImp(ctx.db, 'build-a', ctx.imps.stopImp);
   await createReadyImp(ctx.client, { name: 'agent-a', memoryMib: 768 });
   await createReadyImp(ctx.client, { name: 'agent-b', memoryMib: 768 });
 
@@ -2068,7 +2068,7 @@ test('it starts an imp created under a priority name into the kept RAM again aft
 
   await ctx.client.imps.wake({ name: heldAgentB.id });
 
-  const started = await withNamedImp(ctx.db, 'build-a', ctx.impd.imps.startImp);
+  const started = await withNamedImp(ctx.db, 'build-a', ctx.imps.startImp);
 
   expect(started.state).toBe('running');
 });

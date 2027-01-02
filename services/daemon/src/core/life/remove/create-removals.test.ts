@@ -133,7 +133,7 @@ test('it lets only the removal claim owner remove its stopped imp', async () => 
     invariant(!isRefused(result));
   });
 
-  await expect(ctx.imps.destroyImpId(imp.id)).rejects.toMatchObject({ code: 'MOVED' });
+  await expect(ctx.imps.destroyImpId(imp.id)).resolves.toMatchObject({ code: 'MOVED' });
 
   await ctx.imps.destroyImpId(imp.id, token);
 

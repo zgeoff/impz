@@ -1,5 +1,6 @@
-import { ImpdError } from '../../../platform/errors/impd-error';
 import { BLOCK_MIB } from '../../drivers/vm/get-region-mib';
+import { buildRefused } from '../../tables/refused';
+import type { Refused } from '../../tables/refused';
 
 // Movable memory cannot hold the kernel's own allocations, so a guest that is mostly hot-plugged
 // memory runs out of kernel memory first.
@@ -30,29 +31,35 @@ export function getStructPageMib(mib: number): number {
   return Math.ceil((mib * STRUCT_PAGE_MIB_PER_GIB) / 1024);
 }
 
-export function resolveMaxMemoryMib(memoryMib: number, requested: number | undefined): number {
+export function resolveMaxMemoryMib(
+  memoryMib: number,
+  requested: number | undefined,
+): number | Refused {
   if (requested === undefined) {
     return memoryMib;
   }
 
   if (requested < memoryMib) {
-    throw new ImpdError('BAD_REQUEST', {
-      message: `the max memory (${String(requested)} MiB) is less than the memory (${String(memoryMib)} MiB)`,
-    });
+    return buildRefused(
+      'BAD_REQUEST',
+      `the max memory (${String(requested)} MiB) is less than the memory (${String(memoryMib)} MiB)`,
+    );
   }
 
   const ceiling = memoryMib * MAX_GROWTH_FACTOR;
 
   if (requested > ceiling) {
-    throw new ImpdError('BAD_REQUEST', {
-      message: `the max memory (${String(requested)} MiB) is more than ${String(MAX_GROWTH_FACTOR)} × the memory (${String(ceiling)} MiB): memory the guest grows into cannot hold its kernel's own allocations, so raise the memory too`,
-    });
+    return buildRefused(
+      'BAD_REQUEST',
+      `the max memory (${String(requested)} MiB) is more than ${String(MAX_GROWTH_FACTOR)} × the memory (${String(ceiling)} MiB): memory the guest grows into cannot hold its kernel's own allocations, so raise the memory too`,
+    );
   }
 
   if (requested > memoryMib && (memoryMib % BLOCK_MIB !== 0 || requested % BLOCK_MIB !== 0)) {
-    throw new ImpdError('BAD_REQUEST', {
-      message: `an imp that grows needs a memory (${String(memoryMib)} MiB) and a max memory (${String(requested)} MiB) of whole ${String(BLOCK_MIB)} MiB blocks`,
-    });
+    return buildRefused(
+      'BAD_REQUEST',
+      `an imp that grows needs a memory (${String(memoryMib)} MiB) and a max memory (${String(requested)} MiB) of whole ${String(BLOCK_MIB)} MiB blocks`,
+    );
   }
 
   return requested;

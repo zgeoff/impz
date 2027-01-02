@@ -2,6 +2,8 @@ import { toCreateParams } from '../core/create/to-create-params';
 import type { CopyParts, Left } from '../core/definition/types';
 import type { Imps } from '../core/life/create-imps';
 import type { Transactions } from '../core/tables/create-transactions';
+import { isRefused } from '../core/tables/refused';
+import type { Refused } from '../core/tables/refused';
 import type { ImpID, Trx } from '../core/tables/types';
 import type { HeldImp } from '../core/turns/types';
 import type { Captures } from '../core/types';
@@ -15,11 +17,11 @@ import { readRestoredImage } from './read-restored-image';
 
 type BackupImps = BackupServiceDeps['imps'];
 
-type CreateImp = Awaited<ReturnType<BackupImps['prepareImp']>>;
+type CreateImp = Exclude<Awaited<ReturnType<BackupImps['prepareImp']>>, Refused>;
 
 type RestoredFiles = Parameters<CreateImp>[0];
 
-type Refused = Awaited<ReturnType<CreateImp>>['refused'];
+type SkippedGrants = Exclude<Awaited<ReturnType<CreateImp>>, Refused>['skippedGrants'];
 
 type KeptGrants = NonNullable<CopyParts['grants']>;
 
@@ -41,12 +43,12 @@ interface ImpParts {
   readonly grants: {
     readonly readCopied: (path: 'kept', id: ImpID, trx: Trx) => Promise<KeptGrants | null>;
 
-    // answers what this host refuses
+    // answers with the grants that this host doesn't take
     readonly writeCopied: (
       trx: ImpTransaction,
       impID: string,
       copied: KeptGrants,
-    ) => Promise<Refused>;
+    ) => Promise<SkippedGrants | Refused>;
   };
   readonly policies: {
     readonly readCopied: (
@@ -64,11 +66,11 @@ interface HostImps extends Pick<Imps, 'tryWithImp'> {
   readonly readCpuHost: () => { readonly hostCpus: number };
 
   // refuses a name that clashes with the API host, before anything is written
-  readonly requireFreeName: (
+  readonly checkFreeName: (
     name: string,
     project: string | null,
     servicePorts: StoredImp['servicePorts'],
-  ) => void;
+  ) => Refused | null;
 }
 
 interface BackupImpsDeps extends ImpParts {
@@ -76,7 +78,7 @@ interface BackupImpsDeps extends ImpParts {
   readonly now: () => number;
   readonly transactions: Pick<Transactions, 'read'>;
   readonly imps: HostImps;
-  readonly creates: Pick<Imps['creates'], 'requireCreatable' | 'runCreate'>;
+  readonly creates: Pick<Imps['creates'], 'checkCreatable' | 'runCreate'>;
   readonly captureDisk: Captures['captureDisk'];
 }
 
@@ -95,9 +97,7 @@ export function buildBackupImps(deps: BackupImpsDeps): BackupImps {
 
     readHostCpus: () => imps.readCpuHost().hostCpus,
 
-    requireFreeName: (imp) => {
-      imps.requireFreeName(imp.name, imp.project, imp.servicePorts);
-    },
+    checkFreeName: (imp) => imps.checkFreeName(imp.name, imp.project, imp.servicePorts),
 
     prepareImp: async (wanted) => {
       const log = buildImpdLog('backup', wanted.name);
@@ -108,9 +108,9 @@ export function buildBackupImps(deps: BackupImpsDeps): BackupImps {
         });
       });
 
-      await deps.creates.requireCreatable(restored.input);
+      const refusal = await deps.creates.checkCreatable(restored.input);
 
-      return (files) => createImp(deps, wanted, restored, files);
+      return refusal ?? ((files) => createImp(deps, wanted, restored, files));
     },
   };
 }
@@ -153,14 +153,22 @@ async function createImp(
   files: RestoredFiles,
 ) {
   const input = restored.input;
-  const refused: Refused[number][] = [];
+  const skipped: SkippedGrants[number][] = [];
 
   const writeParts = async (trx: ImpTransaction, created: StoredImp) => {
     for (const checkpoint of files.checkpoints) {
       await deps.checkpoints.writeCopied(trx, created.id, checkpoint, deps.db.log.now());
     }
 
-    refused.push(...(await deps.grants.writeCopied(trx, created.id, restored.grants)));
+    const written = await deps.grants.writeCopied(trx, created.id, restored.grants);
+
+    if (isRefused(written)) {
+      return written;
+    }
+
+    skipped.push(...written);
+
+    return null;
   };
 
   const imp = await deps.creates.runCreate({
@@ -185,5 +193,7 @@ async function createImp(
     },
   });
 
-  return { imp: { id: imp.id, name: imp.name, project: imp.project }, refused };
+  return isRefused(imp)
+    ? imp
+    : { imp: { id: imp.id, name: imp.name, project: imp.project }, skippedGrants: skipped };
 }

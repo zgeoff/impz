@@ -1,9 +1,9 @@
 import { toTagged } from '@zgeoff/std';
-import { ImpClaimError } from '../core/claims/imp-claim-error';
 import type { ClaimToken } from '../core/rows/types';
 import { withImpSavepoint } from '../core/rows/with-imp-transaction';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { isRefused } from '../core/tables/refused';
+import type { Refused } from '../core/tables/refused';
 import type { ImpID } from '../core/tables/types';
 import type { ImpWriter } from '../core/write-imp/imp-writer';
 import type { ImpTransaction } from '../platform/db/open-database';
@@ -21,9 +21,9 @@ export function createNewPolicyWriter(core: NewPolicyCore, writeNewImpPolicy: Wr
     impID: string,
     chosen: NewImpPolicy,
     token?: ClaimToken,
-  ): Promise<void> =>
-    withImpSavepoint(connection, async (joined) => {
-      const answer = await core.transact(async (trx) => {
+  ): Promise<Refused | null> =>
+    withImpSavepoint(connection, (joined) =>
+      core.transact(async (trx) => {
         const imp = await core.imps.writeImp(
           trx,
           { id: toTagged<ImpID>(impID), by: 'impd', ...(token !== undefined && { token }) },
@@ -31,10 +31,6 @@ export function createNewPolicyWriter(core: NewPolicyCore, writeNewImpPolicy: Wr
         );
 
         return isRefused(imp) ? imp : writeNewImpPolicy(trx, imp, chosen);
-      }, joined);
-
-      if (isRefused(answer)) {
-        throw new ImpClaimError(answer);
-      }
-    });
+      }, joined),
+    );
 }

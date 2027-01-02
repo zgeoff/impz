@@ -6,14 +6,16 @@ import * as z from 'zod';
 import type { ImpDatabase, ImpTransaction } from '../../../platform/db/open-database';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import type { StartTimer } from '../../../platform/process/start-timer';
-import { buildStoppingError } from '../../errors/build-not-found-error';
+import { buildStoppingRefusal } from '../../errors/build-stopping-refusal';
 import { formatOperationPrincipal } from '../../events/format-operation-principal';
 import { readImpById } from '../../rows/list-imps';
 import type { ImpRecord } from '../../rows/list-imps';
-import { withImpSavepoint, withImpTransaction } from '../../rows/with-imp-transaction';
+import { withImpSavepoint } from '../../rows/with-imp-transaction';
+import { withRefusableTransaction } from '../../rows/with-refusable-transaction';
+import { withRefusalRollback } from '../../rows/with-refusal-rollback';
 import type { KernelFault, ObservedImpFact } from '../../state/types';
 import { writeImpFact } from '../../state/write-imp-fact';
-import { isRefused } from '../../tables/refused';
+import { buildRefused, isRefused } from '../../tables/refused';
 import type { Refused } from '../../tables/refused';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
@@ -203,7 +205,7 @@ export function createStoredStops(deps: StopDeps) {
       imp: HeldRecord,
       how: 'asked' | 'forced',
       owner: StopOwner = {},
-    ): Promise<HeldRecord> => {
+    ): Promise<HeldRecord | Refused> => {
       invariant(imp.state !== 'creating' && imp.state !== 'stopped');
 
       const names = how === 'forced' ? required() : [];
@@ -220,8 +222,12 @@ export function createStoredStops(deps: StopDeps) {
         ...(owner.token !== undefined && { token: owner.token }),
       };
 
-      const queued = await withImpTransaction(deps.db, async (trx, now) => {
-        await caller?.requireAllowed(trx);
+      const queued = await withRefusableTransaction(deps.db, async (trx, now) => {
+        const denied = await caller?.checkAllowed(trx);
+
+        if (isRefused(denied)) {
+          return denied;
+        }
 
         return queueOperation(
           trx,
@@ -237,6 +243,10 @@ export function createStoredStops(deps: StopDeps) {
           deps.ids,
         );
       });
+
+      if (isRefused(queued)) {
+        return queued;
+      }
 
       const id = queued.operationId;
       const runner = deps.findRunner();
@@ -263,7 +273,7 @@ export function createStoredStops(deps: StopDeps) {
       invariant(work);
 
       if (work.state === 'queued' || work.state === 'running') {
-        throw buildStoppingError();
+        return buildStoppingRefusal();
       }
 
       if (work.error?.code === 'VM_ALIVE') {
@@ -271,9 +281,10 @@ export function createStoredStops(deps: StopDeps) {
       }
 
       if (work.state !== 'succeeded') {
-        throw new ImpdError('PRECONDITION_FAILED', {
-          message: work.error?.message ?? 'The stop did not finish.',
-        });
+        return buildRefused(
+          'PRECONDITION_FAILED',
+          work.error?.message ?? 'The stop did not finish.',
+        );
       }
 
       const stopped = await readImpById(deps.db, imp.id);
@@ -309,13 +320,19 @@ export function createStoredStops(deps: StopDeps) {
           return await transition(how);
         }
 
-        return await transition({
-          notice: { to: 'sleeping', how, required: names },
-          principal: caller === undefined ? 'impd' : formatOperationPrincipal(caller.id),
-          check: async (trx) => {
-            await caller?.requireAllowed(trx);
-          },
-        });
+        return await withRefusalRollback((refuse) =>
+          transition({
+            notice: { to: 'sleeping', how, required: names },
+            principal: caller === undefined ? 'impd' : formatOperationPrincipal(caller.id),
+            check: async (trx) => {
+              const denied = await caller?.checkAllowed(trx);
+
+              if (isRefused(denied)) {
+                refuse(denied);
+              }
+            },
+          }),
+        );
       } finally {
         sleepRows.delete(imp.id);
       }

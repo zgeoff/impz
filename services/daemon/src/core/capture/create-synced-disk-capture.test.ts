@@ -13,6 +13,7 @@ import { appendCapturedCheckpoint } from '../../features/checkpoints/append-capt
 import { buildCheckpointStore } from '../../impd/build-checkpoint-store';
 import { writeToDiskAsync } from '../../platform/process/write-to-disk-async';
 import { readAskByName } from '../../test-utils/core/read-ask-by-name';
+import { requireAnswer } from '../../test-utils/core/require-answer';
 import { listCheckpoints } from '../../test-utils/features/list-checkpoints';
 import { buildKillPoints } from '../../test-utils/platform/build-kill-points';
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
@@ -659,9 +660,11 @@ test.each([
     return ctx.storage.captureArtifactDisk(key, impID);
   });
 
-  const captured = await ctx.createStack().captureBackup(imp.name, (phase) => {
+  const answer = await ctx.createStack().captureBackup(imp.name, (phase) => {
     warnings.push(phase);
   });
+
+  const captured = requireAnswer(answer);
 
   const [operation] = await readOperationsOfKind(ctx.db, CAPTURE_KIND);
 

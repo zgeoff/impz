@@ -392,8 +392,8 @@ export interface RestoredFiles {
 interface CreatedImp {
   readonly imp: RestoredImp;
 
-  // the grants that this host refuses
-  readonly refused: readonly Omit<SkippedGrant, 'imp'>[];
+  // the grants that this host doesn't take
+  readonly skippedGrants: readonly Omit<SkippedGrant, 'imp'>[];
 }
 
 export interface BackupImps {
@@ -403,14 +403,14 @@ export interface BackupImps {
   ) => Promise<TryResult<T>>;
   readonly readHostCpus: () => number;
 
-  // throws for a name that impd keeps for itself
-  readonly requireFreeName: (imp: NamedImp) => void;
+  // refuses a name that impd keeps for itself
+  readonly checkFreeName: (imp: NamedImp) => Refused | null;
 
-  // Throws for an imp that this host can't make. What it answers makes the imp, stopped and with all
-  // that it had, in one commit.
+  // Refuses an imp that this host can't make. Else what it answers makes the imp, stopped and with
+  // all that it had, in one commit.
   readonly prepareImp: (
     wanted: WantedImp,
-  ) => Promise<(files: RestoredFiles) => Promise<CreatedImp>>;
+  ) => Promise<((files: RestoredFiles) => Promise<CreatedImp | Refused>) | Refused>;
 }
 
 export type Transact = <T>(work: (trx: Trx) => Promise<T | Refused>) => Promise<T | Refused>;
@@ -447,7 +447,7 @@ export interface RestoreDeps
       'buildDigestTag' | 'copies' | 'findNameRefusal' | 'guestArch' | 'layout' | 'paths'
     > {
   readonly store: Pick<BackupStore, 'listImps' | 'readImp'>;
-  readonly imps: Pick<BackupImps, 'prepareImp' | 'readHostCpus' | 'requireFreeName'>;
+  readonly imps: Pick<BackupImps, 'checkFreeName' | 'prepareImp' | 'readHostCpus'>;
 
   // the image here that has the digest, whatever its name is by now
   readonly readImage: (

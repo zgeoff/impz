@@ -66,6 +66,7 @@ import { buildProgramOpens } from './build-program-opens';
 import { buildSettledClient } from './build-settled-client';
 import type { SettledClient } from './build-settled-client';
 import { buildStubKernelOopsWatch } from './build-stub-kernel-oops-watch';
+import { buildThrowingCommands } from './build-throwing-commands';
 import { createStubImageRegistry } from './images/create-stub-image-registry';
 import { readNoTailscale } from './network/read-no-tailscale';
 import { buildStubTickerTimer } from './platform/build-stub-ticker-timer';
@@ -977,7 +978,9 @@ export async function startTestImpd(
       return buildImpdWithResolvedImages(current.impd);
     },
     get imps() {
-      return buildImpdWithResolvedImages(current.impd).imps;
+      const imps = buildImpdWithResolvedImages(current.impd).imps;
+
+      return { ...imps, ...buildThrowingCommands(imps) };
     },
     get governor() {
       return current.impd.governor;

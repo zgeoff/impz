@@ -1,8 +1,9 @@
 import { BackupRunSchema, parseStoredBackupRestore } from '@impz/api';
 import type { Handlers, HostCall, LiveCredential, Principal } from '../../api/types';
 import type { Begun } from '../../core/events/types';
-import { buildRefused } from '../../core/tables/refused';
+import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
+import { BackupError } from './backup-error';
 import type { BackupWorkName } from './create-backup-operations';
 import { createBackupService } from './create-backup-service';
 import type { BackupCall } from './types';
@@ -24,7 +25,7 @@ interface BackupEnd {
 interface BackupsDeps {
   // null while no repository is set
   readonly service: Parameters<typeof createBackupService>[0] | null;
-  readonly requireLive: (principal: Principal) => Promise<LiveCredential>;
+  readonly readLive: (principal: Principal) => Promise<LiveCredential | Refused>;
   readonly begin: (
     startedBy: Principal['id'],
     work: () => Promise<BackupEnd | Refused>,
@@ -51,7 +52,13 @@ export function createBackups(deps: BackupsDeps) {
     const principal = call.caller.principal;
 
     // the work can wait long for its turn, and asks again then
-    const requireLive = () => deps.requireLive(principal);
+    const requireLive = async () => {
+      const live = await deps.readLive(principal);
+
+      if (isRefused(live)) {
+        throw new BackupError(live.code, live.message);
+      }
+    };
 
     return deps.begin(principal.id, () =>
       deps.runOperation(name, (signal) => work({ requireLive, signal }), call),

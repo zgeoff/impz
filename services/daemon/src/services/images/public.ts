@@ -33,7 +33,7 @@ const REFUSALS = [
 // from the registry path it was given
 const ADD = {
   access: { scope: 'manage', on: 'image' },
-  refusals: [...REFUSALS, 'BAD_REQUEST'],
+  refusals: [...REFUSALS, 'BAD_REQUEST', 'POLICY_NOT_IN_FORCE'],
   answersWithin: { hours: 6 },
   whenCallerLeaves: 'ends',
   canRepeat: true,

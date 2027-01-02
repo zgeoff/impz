@@ -135,7 +135,7 @@ test('#writeImpRow emits one ImpAdded', async () => {
   expect(logged).toStrictEqual([{ ev: 'ImpAdded', imp, seq: head + 1, at: expect.any(Date) }]);
 });
 
-test('#writeImpRow rejects a duplicate name with a clash naming the column', async () => {
+test('#writeImpRow refuses a duplicate name', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
@@ -155,7 +155,7 @@ test('#writeImpRow rejects a duplicate name with a clash naming the column', asy
         ip: '10.66.0.3',
       }),
     ),
-  ).rejects.toMatchObject({ name: 'ImpClashError', column: 'name' });
+  ).rejects.toMatchObject({ code: 'CONFLICT', message: 'imp dev already exists' });
 });
 
 test('#writeImpRow keeps one name in two projects', async () => {
@@ -174,20 +174,7 @@ test('#writeImpRow keeps one name in two projects', async () => {
   expect(second.project).toBe('blog');
 });
 
-test('#writeImpRow rejects a second imp of one name with no project as a clash on name', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const base = { name: 'api', imageName: image.name, imageArtifactId: image.id };
-
-  await createImp(ctx.db, buildMockNewImp({ ...base, slot: 0 }));
-
-  await expect(
-    createImp(ctx.db, buildMockNewImp({ ...base, slot: 1, ip: '10.66.0.3' })),
-  ).rejects.toMatchObject({ name: 'ImpClashError', column: 'name' });
-});
-
-test('#writeImpRow rejects a second imp of one name in one project as a clash on name', async () => {
+test('#writeImpRow refuses a second imp of one name in one project', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
@@ -197,7 +184,7 @@ test('#writeImpRow rejects a second imp of one name in one project as a clash on
 
   await expect(
     createImp(ctx.db, buildMockNewImp({ ...base, slot: 1, ip: '10.66.0.3' })),
-  ).rejects.toMatchObject({ name: 'ImpClashError', column: 'name' });
+  ).rejects.toMatchObject({ code: 'CONFLICT', message: 'imp shop/api already exists' });
 });
 
 test('#writeImpRow stores and reads back the owner, project and labels', async () => {
@@ -526,7 +513,7 @@ test.each([
   { first: { name: 'pr--shop', project: null }, second: { name: 'pr', project: 'shop' } },
   { first: { name: 'pr', project: 'shop' }, second: { name: 'pr--shop', project: null } },
 ])(
-  '#writeImpRow rejects $second.name in project $second.project as a clash on its host label with $first.name',
+  '#writeImpRow refuses $second.name in project $second.project, whose host label $first.name holds',
   async (row) => {
     const ctx = await createTestDatabase();
     const image = await createImage(ctx.db, buildMockNewImage());
@@ -538,9 +525,8 @@ test.each([
     await expect(
       createImp(ctx.db, buildMockNewImp({ ...base, ...row.second, slot: 1, ip: '10.66.0.3' })),
     ).rejects.toMatchObject({
-      name: 'ImpClashError',
-      column: 'label',
-      holder: { name: row.first.name, project: row.first.project },
+      code: 'CONFLICT',
+      message: expect.stringContaining('would share its host label with another imp'),
     });
   },
 );

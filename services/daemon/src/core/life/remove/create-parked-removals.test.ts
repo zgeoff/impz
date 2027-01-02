@@ -979,7 +979,6 @@ test('it refuses a removal whose claim token was replaced while preparing hooks'
   });
 
   const removal = ctx.imps.destroyImpId(id, token);
-  const outcome = expect(removal).rejects.toMatchObject({ code: 'CLAIM_CHANGED' });
 
   await entered.promise;
 
@@ -997,11 +996,11 @@ test('it refuses a removal whose claim token was replaced while preparing hooks'
 
   invariant(!isRefused(replaced));
 
-  await outcome;
-
+  const answer = await removal;
   const operations = await ctx.readRemovals();
 
-  expect({ operations, diskExists: existsSync(disk) }).toStrictEqual({
+  expect({ answer, operations, diskExists: existsSync(disk) }).toStrictEqual({
+    answer: buildRefused('CLAIM_CHANGED', 'Another claim now holds the imp.'),
     operations: [],
     diskExists: true,
   });

@@ -8,6 +8,7 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { readImpWorkIds } from '../../impd/read-imp-work-ids';
+import { requireAnswer } from '../../test-utils/core/require-answer';
 import { withNamedImp } from '../../test-utils/core/with-named-imp';
 import { seedImpBeforeColdBoots } from '../../test-utils/platform/seed-imp-before-cold-boots';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -930,9 +931,11 @@ test('#openGuest never queues an uncounted observation behind a busy turn', asyn
 
   const ask = { id: imp.id, by: 'impd' } as const;
 
-  const found = await ctx.imps.withImp(ask, () =>
+  const opened = await ctx.imps.withImp(ask, () =>
     ctx.imps.openGuest(ask, { countAs: null, mode: 'now' }),
   );
+
+  const found = requireAnswer(opened);
 
   expect<string>(found.imp.id).toBe(imp.id);
   expect(found.available).toBeFalse();
@@ -974,7 +977,7 @@ test('#openGuest records no activity when a busy guest declines a now request', 
 
   const after = await readImpByName(ctx.db, imp.name);
 
-  expect(rejected.available).toBeFalse();
+  expect(requireAnswer(rejected).available).toBeFalse();
   expect(after?.lastActiveAt).toStrictEqual(imp.lastActiveAt);
   expect(after?.lastRequestAt).toBeNull();
   expect(ctx.imps.tracker.count(imp.id)).toBe(0);

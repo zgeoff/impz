@@ -30,7 +30,7 @@ import { createKernelFaultReader } from '../state/create-kernel-fault-reader';
 import { createVMUsage } from '../usage/create-vm-usage';
 import type { VMUsageReader } from '../usage/create-vm-usage';
 import type { UseTracker } from '../uses/create-use-tracker';
-import type { RequireCheck } from '../write-imp/ask';
+import type { CheckAsk } from '../write-imp/ask';
 import type { StartHookCalls } from './hooks/types';
 import type { SlotLeases } from './leases/create-slot-leases';
 import { createVMSightings } from './match/create-vm-sightings';
@@ -80,7 +80,7 @@ export interface LifeContextDeps extends LifeDrivers {
     readonly sleep: (durationMs: number) => Promise<void>;
   };
   readonly slotPlan: SlotPlan;
-  readonly requireCheck: RequireCheck;
+  readonly checkAsk: CheckAsk;
   readonly readLegacySessions: (vm: string | null) => readonly SeenSession[] | undefined;
   readonly inners: {
     readonly forget: (id: string) => void;

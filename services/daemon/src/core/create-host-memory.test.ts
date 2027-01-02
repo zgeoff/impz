@@ -6,6 +6,7 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { readAskByName } from '../test-utils/core/read-ask-by-name';
+import { requireAnswer } from '../test-utils/core/require-answer';
 import { listImps } from './rows/list-imps';
 
 // the governor counts each stub VM at 300 MiB
@@ -53,7 +54,7 @@ test('it skips a victim whose lock another boot holds instead of waiting for it'
   const restoring = ctx.imps.withImp(ask, async (imp) => {
     const halted = await ctx.imps.haltImp(imp, 'asked');
 
-    return ctx.imps.requireRunningImp(halted);
+    return ctx.imps.requireRunningImp(requireAnswer(halted));
   });
 
   await waitFor(() => {
@@ -343,9 +344,11 @@ test('it allows a nonblocking guest open during another turn', async () => {
   const first = await ctx.imps.createImp({ name: 'jade' });
   const second = await ctx.imps.createImp({ name: 'clay' });
 
-  const guest = await ctx.imps.withImpId(first.id, () =>
+  const opened = await ctx.imps.withImpId(first.id, () =>
     ctx.imps.openGuest({ id: second.id, by: 'impd' }, { mode: 'now', countAs: 'exec' }),
   );
+
+  const guest = requireAnswer(opened);
 
   guest.end();
 

@@ -86,6 +86,10 @@ export function createForks(deps: ForkDeps) {
     deps.withSource({ ...call, reference: request.source }, async (held) => {
       const source = await held.exportCopy();
 
+      if (isRefused(source)) {
+        return source;
+      }
+
       const refusal = pickSourceRefusal(held.state, request.memory);
 
       if (refusal !== null) {
@@ -94,7 +98,11 @@ export function createForks(deps: ForkDeps) {
 
       const input = buildInput(source, request, call);
 
-      await deps.requireCreatable(input);
+      const unmade = await deps.checkCreatable(input);
+
+      if (unmade !== null) {
+        return unmade;
+      }
 
       const files = await held.capture({ id, hold: deps.hold, hasMemory: request.memory });
 
@@ -159,7 +167,11 @@ export function createForks(deps: ForkDeps) {
 
     const input = buildInput(source, request, call);
 
-    await deps.requireCreatable(input);
+    const unmade = await deps.checkCreatable(input);
+
+    if (unmade !== null) {
+      return unmade;
+    }
 
     const diskFiles = { id: checkpoint.id, diskBytes: checkpoint.diskBytes };
     const copied = { copy: source.copy, input: { ...input, diskFiles } };

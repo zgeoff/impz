@@ -138,7 +138,7 @@ export interface HostUpkeepDeps extends HostInfoDeps {
   readonly clock: Pick<Clock, 'now'>;
   readonly listParked: () => readonly { readonly id: string }[];
   readonly work: UpkeepWork;
-  readonly readFit: (input: FitInput, live: LiveCredential) => Promise<Fit>;
+  readonly readFit: (input: FitInput, live: LiveCredential) => Promise<Fit | Refused>;
   readonly begin: (
     startedBy: Principal['id'],
     work: () => Promise<CleanUpEnd | Refused>,

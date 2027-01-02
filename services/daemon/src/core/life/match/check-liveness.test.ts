@@ -75,7 +75,7 @@ async function setupTest(options: TestImpdOptions = {}) {
     probeVm: VmDriver['probeVm'] = () => Promise.resolve(false),
     oops: Partial<Parameters<typeof createKernelFaultReader>[0]> = {},
   ) => ({
-    requireCheck: harness.impd.tableCore.requireCheck,
+    checkAsk: harness.impd.tableCore.checkAsk,
     turns: createTurns(() => {}),
     db: harness.db,
     now: harness.now,
@@ -1224,7 +1224,7 @@ test('#withImp refuses a caller whose token goes while the locked probe finds th
   const action = mock(() => Promise.resolve());
   const refusal = turns.withImp({ id: imp.id, by }, action);
 
-  await expect(refusal).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(refusal).resolves.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const after = await readImpById(ctx.db, imp.id);
 
@@ -1487,7 +1487,7 @@ test('#repairImp answers with the current row while a turn is held', async () =>
     return ctx.imps.repairImp(imp.id);
   });
 
-  expect(found?.state).toBe('running');
+  expect(found).toMatchObject({ state: 'running' });
 });
 
 test('#repairImp leaves the row alone after admission closes', async () => {
@@ -1544,8 +1544,7 @@ test('it lets a periodic reading wait for an active status check of the same VM'
   expect(pending).toBeInstanceOf(Promise);
   expect(free).toBeFalse();
   expect(sample.isFree()).toBeTrue();
-  expect(current.state).toBe('running');
-  expect(current.id).toBe(imp.id);
+  expect(current).toMatchObject({ state: 'running', id: imp.id });
 });
 
 test('#repairImp returns null when the imp has gone', async () => {

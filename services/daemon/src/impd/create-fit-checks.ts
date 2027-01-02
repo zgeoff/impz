@@ -1,20 +1,16 @@
 import { stat } from 'node:fs/promises';
 import type { EgressPolicy } from '@impz/api';
-import { toSettledResult } from '@zgeoff/std';
 import type { Config } from '../config';
-import { buildImpClashError } from '../core/create/build-imp-clash-error';
-import { requireFreeName } from '../core/create/require-free-name';
-import { requireProjectImpName } from '../core/create/require-project-imp-name';
+import { checkFreeName } from '../core/create/check-free-name';
+import { checkGuestArch } from '../core/create/check-guest-arch';
+import { checkProjectImpName } from '../core/create/check-project-imp-name';
 import { resolveCpuSettings } from '../core/create/resolve-cpu-settings';
 import { resolveDiskBytes } from '../core/create/resolve-disk-bytes';
 import type { CheckFit, FitAsk } from '../core/fits/types';
 import { withRefusal } from '../core/fits/with-refusal';
-import { ImpClashError } from '../core/rows/imp-clash-error';
-import { requireFreeHostLabel } from '../core/rows/require-free-host-label';
+import { checkFreeHostLabel } from '../core/rows/check-free-host-label';
 import { isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
-import { requireGuestArch } from '../platform/arch/require-guest-arch';
-import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImageRecord } from './images/image-record';
 import type { ImpdDeps } from './impd-deps';
 
@@ -75,80 +71,67 @@ export function createFitChecks(
     },
     others: [
       (ask) => parts.networks.checkNetworks(ask.networks),
-      makeCheckFit((ask) => {
-        requireValidName(config.https, ask);
-      }),
-      makeImageCheck(readImage, (image) => {
-        requireGuestArch(`image ${image.name}`, image.arch, config.guestArch);
-      }),
+      (ask) => Promise.resolve(checkValidName(config.https, ask)),
+      async (ask) => {
+        const image = await readImage(ask);
+
+        // the images part gives the reason for an image that isn't there
+        return isRefused(image)
+          ? null
+          : checkGuestArch(`image ${image.name}`, image.arch, config.guestArch);
+      },
       (ask) => {
         const refused = ask.policy === null ? null : parts.egress.checkPolicy(ask.policy);
 
         return Promise.resolve(refused);
       },
-      makeImageCheck(readImageWithFiles, async (image, ask) => {
-        await resolveDiskBytes(
-          { defaultDiskBytes: config.defaultDiskBytes, readImageDiskBytes },
-          { diskMib: ask.diskMib ?? undefined },
-          image,
-        );
-      }),
+      (ask) =>
+        withRefusal(async () => {
+          const image = await readImageWithFiles(ask);
+
+          if (isRefused(image)) {
+            return null;
+          }
+
+          const diskBytes = await resolveDiskBytes(
+            { defaultDiskBytes: config.defaultDiskBytes, readImageDiskBytes },
+            { diskMib: ask.diskMib ?? undefined },
+            image,
+          );
+
+          return isRefused(diskBytes) ? diskBytes : null;
+        }),
 
       // a new disk is a clone, so it needs no room of its own at first
-      makeCheckFit(() => parts.stored.diskBudget.checkRoom(0)),
-      makeCheckFit((ask) => {
-        resolveCpuSettings({ cpuLimit: ask.cpuLimit }, null, parts.host.hostCpus);
-      }),
-      makeCheckFit((ask) => requireUntakenName(deps.db, ask)),
+      () =>
+        withRefusal(async () => {
+          await parts.stored.diskBudget.checkRoom(0);
+
+          return null;
+        }),
+      (ask) => {
+        const cpu = resolveCpuSettings({ cpuLimit: ask.cpuLimit }, null, parts.host.hostCpus);
+        const refused = isRefused(cpu) ? cpu : null;
+
+        return Promise.resolve(refused);
+      },
+      (ask) =>
+        ask.name === null
+          ? Promise.resolve(null)
+          : checkFreeHostLabel(deps.db, {
+              project: ask.project,
+              name: ask.name,
+              servicePorts: {},
+            }),
     ],
   };
 }
 
-function makeCheckFit(require: (ask: FitAsk) => Promise<void> | void): CheckFit {
-  return (ask, showError) =>
-    withRefusal(async () => {
-      await require(ask);
-
-      return null;
-    }, showError);
-}
-
-function requireValidName(https: FitConfig['https'], ask: Pick<FitAsk, 'name' | 'project'>): void {
-  if (ask.name !== null) {
-    requireProjectImpName(ask.name, ask.project);
-    requireFreeName(https, ask.name, ask.project);
-  }
-}
-
-// a rule about the image, which has nothing to refuse when the image isn't there
-function makeImageCheck(
-  readImage: (ask: FitAsk) => Promise<ImageRecord | Refused>,
-  require: (image: ImageRecord, ask: FitAsk) => Promise<void> | void,
-): CheckFit {
-  return makeCheckFit(async (ask) => {
-    const image = await readImage(ask);
-
-    if (!isRefused(image)) {
-      await require(image, ask);
-    }
-  });
-}
-
-async function requireUntakenName(
-  db: ImpDatabase,
+function checkValidName(
+  https: FitConfig['https'],
   ask: Pick<FitAsk, 'name' | 'project'>,
-): Promise<void> {
-  if (ask.name === null) {
-    return;
-  }
-
-  const claim = { project: ask.project, name: ask.name, servicePorts: {} };
-
-  const checked = await toSettledResult(requireFreeHostLabel(db, claim));
-
-  if (checked.status === 'rejected') {
-    throw checked.reason instanceof ImpClashError
-      ? buildImpClashError(checked.reason, claim.project, claim.name)
-      : checked.reason;
-  }
+): Refused | null {
+  return ask.name === null
+    ? null
+    : (checkProjectImpName(ask.name, ask.project) ?? checkFreeName(https, ask.name, ask.project));
 }

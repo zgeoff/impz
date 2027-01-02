@@ -203,7 +203,7 @@ test('it clones a stopped imp without freezing it', async () => {
 
   const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.stopImp);
+  await withNamedImp(ctx.db, 'dev', ctx.imps.stopImp);
 
   const seen = ctx.events.length;
 
@@ -220,7 +220,7 @@ test('it takes a checkpoint of a sleeping imp and leaves it awake', async () => 
 
   const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  await ctx.impd.imps.sleepImp({ id: imp.id, by: 'impd' });
+  await ctx.imps.sleepImp({ id: imp.id, by: 'impd' });
 
   const sleeping = await readImpById(ctx.db, imp.id);
 
@@ -974,7 +974,7 @@ test('it restores a stopped imp and leaves it stopped', async () => {
 
   const disk = buildImpPaths(ctx.dataDir, imp.id).disk;
 
-  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.stopImp);
+  await withNamedImp(ctx.db, 'dev', ctx.imps.stopImp);
 
   writeFileSync(disk, 'changed');
 
@@ -998,7 +998,7 @@ test('it boots an imp restored on zfs while the host still holds artifacts it ca
   await ctx.storage.createImpDisk(gone.id, { kind: 'empty' });
   await ctx.client.checkpoints.create({ name: 'gone' });
 
-  await withNamedImp(ctx.db, 'gone', ctx.impd.imps.destroyImp);
+  await withNamedImp(ctx.db, 'gone', ctx.imps.destroyImp);
 
   const imp = await createImp(
     ctx.db,
@@ -1010,7 +1010,7 @@ test('it boots an imp restored on zfs while the host still holds artifacts it ca
   await ctx.storage.createImpDisk(imp.id, { kind: 'empty' });
 
   await writeFile(ctx.storage.resolveImpPaths(imp.id).disk, Buffer.alloc(1024 * 1024));
-  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.startImp);
+  await withNamedImp(ctx.db, 'dev', ctx.imps.startImp);
 
   await ctx.client.checkpoints.create({ name: 'dev', label: 'v1' });
 
@@ -1110,7 +1110,7 @@ test('it leaves an imp usable while the files of its deleted checkpoint are remo
 
   await reached.promise;
 
-  const stopped = await withNamedImp(ctx.db, 'dev', ctx.impd.imps.stopImp);
+  const stopped = await withNamedImp(ctx.db, 'dev', ctx.imps.stopImp);
 
   const whileRemoving = peek.status(removing);
 
@@ -1148,7 +1148,7 @@ test('it keeps a checkpoint that a restored zfs disk was cloned from until the i
     .where('id', '=', checkpoint.id)
     .execute();
 
-  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.destroyImp);
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   const afterDestroy = await ctx.db
     .selectFrom('file_holds')
@@ -1374,7 +1374,7 @@ test('it refuses a missing checkpoint disk before staging and keeps sleeping mem
 
   const checkpoint = await ctx.client.checkpoints.create({ name: 'dev', label: 'v1' });
 
-  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.sleepImp);
+  await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
 
   const checkpointDisk = await ctx.openCheckpointDisk(checkpoint.id);
 
@@ -1717,7 +1717,7 @@ test('it answers FORBIDDEN to an unpin of a kept checkpoint by a caller limited 
 
   await ctx.client.checkpoints.pin({ name: 'dev', checkpoint: 'pinned' });
 
-  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.destroyImp);
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   const token = await ctx.client.tokens.create({ name: 'ci', scope: 'manage', imps: ['dev'] });
 
@@ -1787,7 +1787,7 @@ test('it keeps a pinned checkpoint of a new key through a destroy and drops it o
 
   await ctx.client.checkpoints.pin({ name: 'dev', checkpoint: 'pinned' });
 
-  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.destroyImp);
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   const kept = await ctx.client.checkpoints.listKept();
 
@@ -1831,7 +1831,7 @@ test('it keeps a pinned checkpoint of the legacy layout through a destroy and dr
 
   await ctx.client.checkpoints.pin({ name: 'dev', checkpoint: 'pinned' });
 
-  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.destroyImp);
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   const kept = await ctx.client.checkpoints.listKept();
   const pinnedFiles = await ctx.storage.openPart(`${imp.id}/cp-pinned`, 'disk');
@@ -1869,7 +1869,7 @@ test('it keeps the files of a pinned legacy checkpoint that its imp let go throu
   await ctx.client.checkpoints.pin({ name: 'dev', checkpoint: 'pinned' });
   await ctx.client.checkpoints.remove({ name: 'dev', checkpoint: 'pinned' });
 
-  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.destroyImp);
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   const kept = await ctx.client.checkpoints.listKept();
   const pinnedFiles = await ctx.storage.openPart(`${imp.id}/cp-pinned`, 'disk');
@@ -1901,7 +1901,7 @@ test('it keeps the dataset of a pinned checkpoint of a new key through a destroy
 
   await ctx.client.checkpoints.pin({ name: 'dev', checkpoint: 'pinned' });
 
-  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.destroyImp);
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   const whileKept = ctx.zfs.listDatasets();
 
@@ -2021,7 +2021,7 @@ test('it reads the caller’s token before it writes, in the transaction that un
 
   await ctx.client.checkpoints.pin({ name: 'dev', checkpoint: 'pinned' });
 
-  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.destroyImp);
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   const token = await ctx.client.tokens.create({ name: 'ops', scope: 'manage' });
 

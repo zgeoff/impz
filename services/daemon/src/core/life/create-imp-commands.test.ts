@@ -346,12 +346,14 @@ test.each([
   {
     held: { name: 'pr-142--shop', project: null },
     made: { name: 'pr-142', project: 'shop' },
-    message: 'imp shop/pr-142 would share its host label with imp pr-142--shop',
+    message:
+      'imp shop/pr-142 would share its host label with another imp; choose another name or project',
   },
   {
     held: { name: 'pr-142', project: 'shop' },
     made: { name: 'pr-142--shop', project: null },
-    message: 'imp pr-142--shop would share its host label with imp shop/pr-142',
+    message:
+      'imp pr-142--shop would share its host label with another imp; choose another name or project',
   },
 ])(
   '#createImp refuses $made.name in project $made.project while $held.name holds its host label',
@@ -363,7 +365,7 @@ test.each([
 
     await expect(ctx.imps.createImp(row.made)).rejects.toMatchObject({
       code: 'CONFLICT',
-      fullMessage: row.message,
+      message: row.message,
     });
   },
 );
@@ -456,11 +458,9 @@ test.each([
     await ctx.imps.createImp({ name: 'dev' });
 
     const before = await readImpByName(ctx.db, 'dev');
+    const answer = await command(ctx.impd.imps, ask);
 
-    await expect(command(ctx.imps, ask)).rejects.toMatchObject({
-      code: 'NOT_FOUND',
-      data: { kind: 'imp', name: 'dev' },
-    });
+    expect(answer).toMatchObject({ code: 'NOT_FOUND', data: { kind: 'imp', name: 'dev' } });
 
     const after = await readImpByName(ctx.db, 'dev');
 

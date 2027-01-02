@@ -16,6 +16,7 @@ import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import type { Imp } from '../../core/write-imp/imp';
 import { buildMockCoreImp } from '../../test-utils/core/build-mock-core-imp';
+import { requireAnswer } from '../../test-utils/core/require-answer';
 import { waitForOutcome } from '../../test-utils/core/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedGrant } from '../../test-utils/services/seed-grant';
@@ -451,7 +452,7 @@ test('it runs the CA bundle step again after a reboot', async () => {
   await ctx.imps.withImp({ id: imp.id, by: 'impd' }, async (locked) => {
     const halted = await ctx.imps.haltImp(locked, 'asked');
 
-    await ctx.imps.requireRunningImp(halted);
+    await ctx.imps.requireRunningImp(requireAnswer(halted));
   });
 
   const second = await ctx.imps.openExec('dev', {

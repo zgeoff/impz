@@ -4,6 +4,7 @@ import { createTestDatabase } from '../../test-utils/platform/create-test-databa
 import { createTurns } from '../turns/create-turns';
 import { createTransactions } from './create-transactions';
 import { buildRefused } from './refused';
+import type { Refused } from './refused';
 
 async function setupTest() {
   const ctx = await createTestDatabase();
@@ -130,7 +131,7 @@ test('it releases inherited async work when the transaction ends', async () => {
 
   const work = () => Promise.resolve(ctx.turns.isTaken('cove'));
   const released = Promise.withResolvers<void>();
-  const child = Promise.withResolvers<boolean>();
+  const child = Promise.withResolvers<boolean | Refused>();
 
   await ctx.transactions.transact(() => {
     child.resolve(released.promise.then(() => ctx.turns.withImp('cove', work)));

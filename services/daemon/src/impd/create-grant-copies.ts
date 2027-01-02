@@ -1,7 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
-import { toTagged } from '@zgeoff/std';
+import { toSettledResult, toTagged } from '@zgeoff/std';
 import type { SecretRef } from '../api/types';
-import { ImpClaimError } from '../core/claims/imp-claim-error';
 import type { Left } from '../core/definition/types';
 import type { ClaimToken } from '../core/rows/types';
 import { withImpSavepoint } from '../core/rows/with-imp-transaction';
@@ -22,11 +21,7 @@ type GrantCopyCore = Pick<Awaited<ReturnType<typeof openTableCore>>, 'transact'>
 // Runs the grants service's part of each copy inside the transaction that its caller has open.
 export function createGrantCopies(core: GrantCopyCore, grants: Grants) {
   const joinWrite = <T>(connection: ImpTransaction, work: (trx: Trx) => Promise<T | Refused>) =>
-    withImpSavepoint(connection, async (joined) => {
-      const answer = await core.transact(work, joined);
-
-      return requireAnswer(answer);
-    });
+    withImpSavepoint(connection, (joined) => core.transact(work, joined));
 
   const withWritable = async <T>(
     trx: Trx,
@@ -55,32 +50,44 @@ export function createGrantCopies(core: GrantCopyCore, grants: Grants) {
     ): Promise<readonly Left[]> => {
       const log = getImpdLogger('imps').with({ imp: fork.name });
 
-      try {
-        const left = await joinWrite(connection, (trx) =>
-          withWritable(trx, fork.id, undefined, (imp) =>
-            grants.copyGrants(trx, toTagged<ImpID>(source.id), imp, mayGrant),
-          ),
-        );
-
-        for (const each of left) {
-          log.info('forked without {what} of {name}: {why}', {
-            what: each.what,
-            name: source.name,
-            why: each.why,
-          });
-        }
-
-        return left;
-      } catch (error) {
+      const skipEveryGrant = (cause: string): readonly Left[] => {
         log.warning('forked without the grants of {name}: {error}', {
           name: source.name,
-          error: getErrorMessage(error),
+          error: cause,
         });
 
         return [
           { what: 'every grant', why: 'impd could not copy the grants, and its log has the cause' },
         ];
+      };
+
+      const copied = await toSettledResult(
+        joinWrite(connection, (trx) =>
+          withWritable(trx, fork.id, undefined, (imp) =>
+            grants.copyGrants(trx, toTagged<ImpID>(source.id), imp, mayGrant),
+          ),
+        ),
+      );
+
+      if (copied.status === 'rejected') {
+        return skipEveryGrant(getErrorMessage(copied.reason));
       }
+
+      const left = copied.value;
+
+      if (isRefused(left)) {
+        return skipEveryGrant(left.message);
+      }
+
+      for (const each of left) {
+        log.info('forked without {what} of {name}: {why}', {
+          what: each.what,
+          name: source.name,
+          why: each.why,
+        });
+      }
+
+      return left;
     },
 
     writeCopied: (
@@ -93,12 +100,4 @@ export function createGrantCopies(core: GrantCopyCore, grants: Grants) {
         withWritable(trx, impID, token, (imp) => grants.writeCopied(trx, imp, copied)),
       ),
   };
-}
-
-function requireAnswer<T>(answer: T | Refused): T {
-  if (isRefused(answer)) {
-    throw new ImpClaimError(answer);
-  }
-
-  return answer;
 }

@@ -8,6 +8,7 @@ import * as z from 'zod';
 import { buildNotFoundError } from '../core/errors/build-not-found-error';
 import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
 import { isRefused } from '../core/tables/refused';
+import type { Refused } from '../core/tables/refused';
 import type { ImpID } from '../core/tables/types';
 import type { Access, AdmittedCall } from '../services/access/types';
 import { answerChange } from './answer-change';
@@ -22,6 +23,7 @@ import type {
   ApiPart,
   OpenCall,
   PairedProcedure,
+  PartCaller,
   Principal,
   ProcedureRegistry,
 } from './types';
@@ -34,6 +36,7 @@ export interface RpcContext {
 interface ImplementerDeps {
   readonly access: Pick<Access, 'buildCall' | 'buildCaller' | 'readCall' | 'readLive' | 'runCall'>;
   readonly toCallerError: RouterDeps['toCallerError'];
+  readonly showRefusal: RouterDeps['showRefusal'];
   readonly clock: RouterDeps['clock'];
   readonly now: () => number;
   readonly logFailure: (failure: unknown) => void;
@@ -83,7 +86,12 @@ export function createImplementer(
       );
     }
 
-    const binding = { procedure, errors: metadata.errorMap, refusals: registry.refusals };
+    const binding = {
+      procedure,
+      errors: metadata.errorMap,
+      refusals: registry.refusals,
+      showRefusal: makeShowRefusal(deps),
+    };
 
     if (procedure.declaration.rules.access.on === 'none') {
       const handler = implement({ entry })
@@ -135,6 +143,11 @@ export function createImplementer(
   }
 
   return { router, open };
+}
+
+function makeShowRefusal(deps: Pick<ImplementerDeps, 'now' | 'showRefusal'>) {
+  return (refused: Refused, caller: PartCaller) =>
+    deps.showRefusal(refused, { principal: caller.principal, nowMs: deps.now() });
 }
 
 function addHandler(root: object, path: string, handler: object): void {
@@ -202,6 +215,7 @@ function createAccessMiddleware(
         path: procedure,
         errors: ErrorMapSchema.parse(options.procedure['~orpc'].errorMap),
         refusals: registry.refusals,
+        showRefusal: makeShowRefusal(deps),
         caller: deps.access.buildCaller({
           principal: live.value.principal,
           ended: options.context.ends ?? new AbortController().signal,
@@ -342,7 +356,7 @@ function createProcedureCall(
       );
 
       if (isRefused(view)) {
-        throw buildNotFoundError('imp', id);
+        throw view.code === 'NOT_FOUND' ? buildNotFoundError('imp', id) : toRefusalError(view);
       }
 
       invariant(view.id === id, 'A different imp took this name.');

@@ -3,8 +3,10 @@ import { match } from 'ts-pattern';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { readOpenCreateImps } from '../../create/read-open-create-imps';
 import type { AdoptedVm } from '../../drivers/vm/types';
+import { RefusalError } from '../../errors/refusal-error';
 import { listImps } from '../../rows/list-imps';
 import type { ImpRecord } from '../../rows/list-imps';
+import { isRefused } from '../../tables/refused';
 import type { HeldRecord } from '../../turns/types';
 import { checkReboot } from '../boot/check-reboot';
 import { measureImpDisk } from '../grow/measure-imp-disk';
@@ -101,7 +103,7 @@ async function runMatch(deps: PassDependencies): Promise<void> {
   };
 
   try {
-    await Promise.all(
+    const turns = await Promise.all(
       work.imps.map((listed) =>
         deps.withMatchTurn(listed.id, async (held) => {
           if (held === undefined) {
@@ -132,6 +134,13 @@ async function runMatch(deps: PassDependencies): Promise<void> {
         }),
       ),
     );
+
+    // impd began to stop, so nothing knows what the imps left out do
+    const refused = turns.find((turn) => isRefused(turn));
+
+    if (refused !== undefined) {
+      throw new RefusalError(refused);
+    }
   } finally {
     deps.faults.finishStartup();
   }

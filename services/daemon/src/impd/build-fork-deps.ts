@@ -1,5 +1,4 @@
 import invariant from 'tiny-invariant';
-import { ImpClaimError } from '../core/claims/imp-claim-error';
 import { toCreateParams } from '../core/create/to-create-params';
 import type { CheckCreate, RunCreateRequest } from '../core/create/types';
 import { exportTwin } from '../core/definition/export-twin';
@@ -17,6 +16,7 @@ import type { StoredImp } from '../core/write-imp/stored-imp';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import type { ImpDatabase, ImpQueries, ImpTransaction } from '../platform/db/open-database';
 import { isImpdError } from '../platform/errors/impd-error';
+import { readLiveCredential } from '../services/access/auth/read-live-credential';
 import { checkCreateAccess } from '../services/access/check-create-access';
 import { canGiveSecret } from '../services/access/principal/can-give-secret';
 import { toImpOwner } from '../services/access/principal/to-imp-owner';
@@ -28,10 +28,8 @@ import type { createGrantCopies } from './create-grant-copies';
 import type { ForkDeps } from './create-parts';
 import { readImageArtifact } from './images/create-image';
 import { makeSourceReader } from './make-source-reader';
-import { requireAnswer } from './require-answer';
-import { requireLiveCredential } from './require-live-credential';
 
-type AskedFork = Parameters<ForkDeps['requireCreatable']>[0];
+type AskedFork = Parameters<ForkDeps['checkCreatable']>[0];
 
 type ForkInput = ReturnType<typeof buildForkInput> & {
   readonly checkCreate: CheckCreate;
@@ -42,8 +40,8 @@ type FilledFork = Parameters<ForkDeps['createImp']>[0]['input'];
 type FoundCheckpoint = Awaited<ReturnType<ForkDeps['readCheckpoint']>>;
 
 interface ForkCreateInput extends ForkInput, Pick<FilledFork, 'diskFiles' | 'memoryFiles'> {
-  readonly checkCopySource: (trx: ImpTransaction) => Promise<void>;
-  readonly onInserted: (trx: ImpTransaction, fork: StoredImp) => Promise<void>;
+  readonly checkCopySource: (trx: ImpTransaction) => Promise<Refused | null>;
+  readonly onInserted: (trx: ImpTransaction, fork: StoredImp) => Promise<Refused | null>;
 }
 
 export interface ForkHost {
@@ -60,10 +58,12 @@ export interface ForkHost {
   };
   readonly files: ForkDeps['files'];
   readonly hold: ForkDeps['hold'];
-  readonly withImp: <T>(ask: CallAsk, work: (held: HeldImp) => Promise<T>) => Promise<T>;
+  readonly withImp: <T>(ask: CallAsk, work: (held: HeldImp) => Promise<T>) => Promise<T | Refused>;
 
   // Refuses while an address of a service changes, and keeps each as it is while the hold is open
-  readonly holdServicePorts: ((id: string, hold: DisposableStack) => Promise<ServicePorts>) | null;
+  readonly holdServicePorts:
+    | ((id: string, hold: DisposableStack) => Promise<ServicePorts | Refused>)
+    | null;
   readonly captureDisk: Captures['captureDisk'];
   readonly capturePaused: Captures['capturePaused'];
   readonly readCheckpoint: (
@@ -71,8 +71,8 @@ export interface ForkHost {
     impID: string,
     ref: string,
   ) => Promise<FoundCheckpoint>;
-  readonly requireCreatable: (input: ForkInput) => Promise<void>;
-  readonly runCreate: (request: RunCreateRequest<ForkCreateInput>) => Promise<StoredImp>;
+  readonly checkCreatable: (input: ForkInput) => Promise<Refused | null>;
+  readonly runCreate: (request: RunCreateRequest<ForkCreateInput>) => Promise<StoredImp | Refused>;
   readonly grants: Pick<ReturnType<typeof createGrantCopies>, 'copyForkGrants'>;
   readonly storage: Pick<StorageBackend, 'readPartState'>;
 }
@@ -88,21 +88,21 @@ export function buildForkDeps(
     return {
       ...fork,
       checkCreate: async (queries: ImpQueries) => {
-        const live = await requireLiveCredential(queries, asked.caller, host.now());
+        const live = await readLiveCredential(queries, asked.caller, host.now());
 
-        const denied = await checkCreateAccess(makeSourceReader(queries), {
-          input: { name: fork.name, project: fork.project, labels: fork.labels },
-          image: null,
-          live,
-        });
-
-        requireAnswer(denied);
+        return isRefused(live)
+          ? live
+          : checkCreateAccess(makeSourceReader(queries), {
+              input: { name: fork.name, project: fork.project, labels: fork.labels },
+              image: null,
+              live,
+            });
       },
     };
   };
 
   const createImp: ForkDeps['createImp'] = async (request) => {
-    const answer: { refused?: Refused; left?: readonly Left[] } = {};
+    const answer: { left?: readonly Left[] } = {};
     const asked = request.input;
     const principal = asked.caller;
     const source = request.source;
@@ -111,23 +111,22 @@ export function buildForkDeps(
       ...toCheckedInput(asked),
       diskFiles: asked.diskFiles,
       ...(asked.memoryFiles !== undefined && { memoryFiles: asked.memoryFiles }),
-      checkCopySource: async (connection) => {
-        const refused = await joinCheck(core, connection, request.checkSource);
-
-        if (refused !== null) {
-          answer.refused = refused;
-          throw new ImpClaimError(refused);
-        }
-      },
+      checkCopySource: (connection) => joinCheck(core, connection, request.checkSource),
       onInserted: async (trx, fork) => {
         // the caller's rights may have shrunk since the call began
-        const live = await requireLiveCredential(trx, principal, host.now());
+        const live = await readLiveCredential(trx, principal, host.now());
+
+        if (isRefused(live)) {
+          return live;
+        }
 
         answer.left = await host.grants.copyForkGrants(trx, source, fork, (secret) =>
           canGiveSecret(live.principal, secret),
         );
 
         request.recordFork({ id: fork.id, name: fork.name, project: fork.project });
+
+        return null;
       },
     };
 
@@ -139,14 +138,14 @@ export function buildForkDeps(
         onStored: host.noteStored,
       });
 
+      if (isRefused(fork)) {
+        return fork;
+      }
+
       invariant(answer.left, 'the transaction that makes a fork copies its grants');
 
       return { id: fork.id, left: answer.left };
     } catch (error) {
-      if (answer.refused !== undefined) {
-        return answer.refused;
-      }
-
       if (isImpdError(error, 'CANCELLED')) {
         return buildRefused(error.code, error.message);
       }
@@ -171,6 +170,10 @@ export function buildForkDeps(
               host.holdServicePorts === null
                 ? held.servicePorts
                 : await host.holdServicePorts(held.id, portsHold);
+
+            if (isRefused(servicePorts)) {
+              return servicePorts;
+            }
 
             const policy = await host.policies.readCopied('twin', held.id);
             const left = await host.exposures.readLeft('twin', held.id);
@@ -232,7 +235,7 @@ export function buildForkDeps(
     readDiskState: (storageKey) => host.storage.readPartState(storageKey, 'disk'),
     files: host.files,
     hold: host.hold,
-    requireCreatable: (input) => host.requireCreatable(toCheckedInput(input)),
+    checkCreatable: (input) => host.checkCreatable(toCheckedInput(input)),
     createImp,
     hasMemoryForks,
   };

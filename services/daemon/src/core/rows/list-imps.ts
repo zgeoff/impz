@@ -2,9 +2,11 @@ import type { ImpState, PrincipalId } from '@impz/api';
 import type { ImpDatabase, ImpQueries, ImpTransaction } from '../../platform/db/open-database';
 import { appendImpChange } from '../events/append-imp-change';
 import { appendImpEvent } from '../events/append-imp-event';
+import { isRefused } from '../tables/refused';
+import type { Refused } from '../tables/refused';
+import { checkFreeHostLabel } from './check-free-host-label';
 import { JAIL_UIDS } from './constants';
 import { captureImpBefore, writeObservedImp } from './observe-imp-writes';
-import { requireFreeHostLabel } from './require-free-host-label';
 import type { ServicePorts } from './service-ports-schema';
 import type { ClaimView, ImpClaimColumns } from './to-imp-claim';
 import { toImpClash } from './to-imp-clash';
@@ -137,15 +139,21 @@ async function allocateJailUid(db: ImpQueries): Promise<number> {
   return uid;
 }
 
+// Run it in a transaction that a refusal rolls back: a part can refuse after the insert.
 export async function writeImpRow(
   db: ImpTransaction,
   imp: NewImp,
   at: number,
-  onInserted?: (trx: ImpTransaction, imp: ImpRecord) => Promise<void>,
-): Promise<ImpRecord> {
+  onInserted?: (trx: ImpTransaction, imp: ImpRecord) => Promise<Refused | null>,
+): Promise<ImpRecord | Refused> {
   const project = imp.project ?? null;
+  const claim = { project, name: imp.name, servicePorts: imp.servicePorts ?? {} };
 
-  await requireFreeHostLabel(db, { project, name: imp.name, servicePorts: imp.servicePorts ?? {} });
+  const taken = await checkFreeHostLabel(db, claim);
+
+  if (taken !== null) {
+    return taken;
+  }
 
   const jailUid = await allocateJailUid(db);
 
@@ -195,7 +203,12 @@ export async function writeImpRow(
 
   const created = toImpRecord(row);
 
-  await onInserted?.(db, created);
+  const refused = await onInserted?.(db, created);
+
+  if (isRefused(refused)) {
+    return refused;
+  }
+
   await appendImpEvent(db, { ev: 'ImpAdded', imp: created }, at);
 
   return created;

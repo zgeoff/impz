@@ -11,6 +11,7 @@ import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { readImpById, readImpByName } from '../rows/list-imps';
 import { buildRefused } from '../tables/refused';
+import type { Refused } from '../tables/refused';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -44,7 +45,7 @@ test('#withImp refuses an imp whose move is in flight', async () => {
 
   const action = mock(() => Promise.resolve());
 
-  await expect(ctx.turns.withImp({ id: imp.id, by: 'impd' }, action)).rejects.toMatchObject({
+  await expect(ctx.turns.withImp({ id: imp.id, by: 'impd' }, action)).resolves.toMatchObject({
     code: 'MOVING',
   });
 });
@@ -83,7 +84,7 @@ test('#withImpId refuses an imp whose move is in flight', async () => {
   const action = mock(() => Promise.resolve());
   const refusal = ctx.turns.withImpId(imp.id, action);
 
-  await expect(refusal).rejects.toMatchObject({ code: 'MOVING' });
+  await expect(refusal).resolves.toMatchObject({ code: 'MOVING' });
 
   expect(action).not.toHaveBeenCalled();
 });
@@ -121,7 +122,7 @@ test('#withImpId runs on an imp that is not moving', async () => {
 
   const seen = await ctx.turns.withImpId(imp.id, (locked) => Promise.resolve(locked?.id));
 
-  expect<string | undefined>(seen).toBe(imp.id);
+  expect<string | Refused | undefined>(seen).toBe(imp.id);
 });
 
 test('#tryWithImp refuses an imp whose move is in flight', async () => {
@@ -176,7 +177,7 @@ test('#withImp refuses a caller whose check refuses under its turn, and runs no 
   const refused = buildRefused('FORBIDDEN', 'Not for you.');
   const refusal = ctx.turns.withImp({ id: imp.id, by: () => Promise.resolve(refused) }, action);
 
-  await expect(refusal).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(refusal).resolves.toMatchObject({ code: 'FORBIDDEN' });
 
   expect(action).not.toHaveBeenCalled();
 });
@@ -234,7 +235,7 @@ test("#withImp completes impd's repair of a sleeping imp whose memory is lost, t
     Promise.resolve(),
   );
 
-  await expect(refusal).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(refusal).resolves.toMatchObject({ code: 'FORBIDDEN' });
 
   const after = await readImpById(ctx.db, imp.id);
 
