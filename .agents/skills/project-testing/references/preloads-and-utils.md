@@ -85,8 +85,8 @@ Read a util's signature and its test to tell how it releases its resource:
 
 - **A util that takes a stack as its first parameter**, such as
   [`startTestImpd`](../../../../testing/testing/src/stand-in/start-test-impd.ts), defers its release
-  into that stack and registers nothing. Search the repo for `stack: Readonly<AsyncDisposableStack>`
-  to find the others.
+  into that stack and registers nothing. Search the repo for `stack: .*AsyncDisposableStack` to find
+  the others.
 - **A util that returns a function**, such as
   [`startImpdLogCapture`](../../../../testing/testing/src/stand-in/platform/start-impd-log-capture.ts),
   returns its release. Register that function with `onTestFinished`, or defer it into your stack, on

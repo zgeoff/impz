@@ -121,17 +121,18 @@ invented name.
   because its tools call impd through the client. `@impz/testing` is published, yet sits in
   `testing/` because it serves tests, in this repo and in others, and `bun verify`.
 - impd's code in `services/daemon/src/` sits in one folder per layer. Read what each folder may
-  import in the `daemon-*` entries of `zgeoff/import-zones`. In a feature or a service, import only
-  these of impd's files: its own, the ones in the `daemon-part-contracts` zone and the wake proxy's
-  types. Pass in any other call through `create-parts.ts`. The composition root sits above every
-  layer: `main.ts` and `start-impd.ts` at the top of `src/`, and `create-impd.ts` with its siblings
-  in `src/impd/`. They build impd from the layers. Read the system clock and `fetch` only in
-  `main.ts` and the `start-*.ts` files, which is where `start-impd.ts` creates impd's real outside
-  dependencies, and pass them down. `start-impd.ts` also takes the command runners from
-  `@impz/process-bun`, and passes them down: no other daemon file imports that package but a test or
-  a test util. It passes `Bun.spawn` and `Bun.spawnSync` down too, to the code that starts a
-  long-lived process or a one-off probe. `zgeoff/no-unported-call` fails a read of the clock, a call
-  of `fetch`, or a call of `Bun.spawn` or `Bun.spawnSync` anywhere else in `apps/` and `services/`.
+  import in the `daemon-*` entries of `zgeoff/import-zones`. In the production code of a feature or
+  a service, import only these of impd's files: its own, the ones in the `daemon-part-contracts`
+  zone and the wake proxy's types. Pass in any other call through `create-parts.ts`. The composition
+  root sits above every layer: `main.ts` and `start-impd.ts` at the top of `src/`, and
+  `create-impd.ts` with its siblings in `src/impd/`. They build impd from the layers. Read the
+  system clock and `fetch` only in `main.ts` and the `start-*.ts` files, which is where
+  `start-impd.ts` creates impd's real outside dependencies, and pass them down. `start-impd.ts` also
+  takes the command runners from `@impz/process-bun`, and passes them down: no other daemon file
+  imports that package but a test or a test util. It passes `Bun.spawn` and `Bun.spawnSync` down
+  too, to the code that starts a long-lived process or a one-off probe. `zgeoff/no-unported-call`
+  fails a read of the clock, a call of `fetch`, or a call of `Bun.spawn` or `Bun.spawnSync` anywhere
+  else in `apps/` and `services/`.
 - In a folder of the vm layer, `services/daemon/src/vm/`, import vm code only from that folder and
   the vm folders below it, so no import cycle runs between two vm folders. Take their order from the
   `daemon-vm-folder-*` entries. Give a new vm folder a place in that order.
