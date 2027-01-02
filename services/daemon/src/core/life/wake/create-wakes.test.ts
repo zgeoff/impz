@@ -13,6 +13,8 @@ import { readBrokenInvariants } from '../../../test-utils/core/read-broken-invar
 import { waitForOutcome } from '../../../test-utils/core/wait-for-outcome';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { buildOperationTrace } from '../../../test-utils/platform/build-operation-trace';
+import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
+import { collectWriteTransaction } from '../../../test-utils/platform/collect-write-transaction';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
 import { seedOperation } from '../../../test-utils/platform/seed-operation';
 import { buildMockWakeParams } from '../../../test-utils/vm/build-mock-wake-params';
@@ -876,20 +878,8 @@ test.each([
 
 // The wake's first write of the row spends the memory. The second says that the guest is gone.
 test('it stops an imp whose wake failed after its resume when impd dies before it writes the row', async () => {
-  const baseline = buildOperationKiller({
-    stopAt: Number.MAX_SAFE_INTEGER,
-    moment: 'after-commit',
-    table: 'imps',
-  });
-
-  const counted = await setupTest({ wrapDatabase: baseline.wrap });
-
-  await createReadyImp(counted.client, { name: 'dev' });
-
-  await counted.client.imps.sleep({ name: 'dev' });
-
   const killer = buildOperationKiller({
-    stopAt: baseline.countWrites() + 2,
+    stopAt: 'unarmed',
     moment: 'before-commit',
     table: 'imps',
   });
@@ -898,6 +888,10 @@ test('it stops an imp whose wake failed after its resume when impd dies before i
   const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
+
+  const log = buildStatementLog(ctx.db);
+
+  killer.arm(2);
 
   const meta = await readSleepMeta(ctx.db, created.id);
 
@@ -914,6 +908,14 @@ test('it stops an imp whose wake failed after its resume when impd dies before i
   );
 
   await killer.stopped;
+
+  const transaction = log.statements.slice(log.statements.lastIndexOf('begin'));
+
+  expect({
+    spent: log.readWriteTransaction('imps').at(-1),
+    stopped: collectWriteTransaction(transaction, 'imps').at(-1),
+    released: collectWriteTransaction(transaction, 'file_holds').at(-1),
+  }).toStrictEqual({ spent: 'commit', stopped: 'rollback', released: 'rollback' });
 
   // the restart knows by this hold that a guest ran from the memory
   const heldAtCut = await readHeldArtifacts(ctx.db, `imp:${created.id}`, 'sleep');

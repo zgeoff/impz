@@ -1035,12 +1035,19 @@ test('it clears the pending identity reset of a fork whose claim committed befor
 
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
+  const trace = buildOperationTrace(ctx.db);
+
   ignoreRejection(
     ctx.client.imps.wake({ name: 'copy' }),
     'the test replaces impd during this call, and reads what the next impd finds',
   );
 
   await killer.stopped;
+
+  const cut = trace.read();
+
+  expect(cut.writes.at(-1)).toBe('claimGuest succeeded');
+  expect(cut.rolledBack).toStrictEqual([]);
 
   await ctx.restartImpd();
 
