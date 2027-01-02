@@ -1,7 +1,7 @@
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { Caller } from '../api/types';
-import { buildRefused } from '../core/tables/refused';
+import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { OpenImpGuest } from '../core/uses/create-guest-opener';
 import type { OpenGuest, UseRequest } from '../core/uses/types';
@@ -41,6 +41,11 @@ export function makeGuestOpener(deps: OpenerDeps): OpenGuestFor {
     }
 
     const guest = opened.value;
+
+    if (isRefused(guest)) {
+      return guest;
+    }
+
     const imp = guest.imp;
 
     if (!guest.available) {

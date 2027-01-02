@@ -55,21 +55,21 @@ interface UpdatedImp extends Pick<UpdateResult, 'warning'> {
 // Each command decides on the caller and the imp again once it has the imp's turn.
 interface ImpCommands {
   // the imps that the caller may see at the moment of the read
-  readonly listImps: (sight: Sight) => Promise<readonly SeenImp[]>;
+  readonly listImps: (sight: Sight) => Promise<readonly SeenImp[] | Refused>;
 
   // repairs the state of the imp first, from its VM
-  readonly readImp: (ask: ReadAsk) => Promise<SeenImp>;
+  readonly readImp: (ask: ReadAsk) => Promise<SeenImp | Refused>;
   readonly createImp: (
     input: CreateInput,
     call: Pick<HostCall, 'caller' | 'readCaller'>,
-  ) => Promise<BegunCreate>;
-  readonly startImp: (ask: ImpAsk) => Promise<SeenImp>;
-  readonly wakeImp: (ask: ImpAsk, restartError: boolean | undefined) => Promise<SeenImp>;
-  readonly stopImp: (ask: ImpAsk, isForced: boolean) => Promise<SeenImp>;
-  readonly sleepImp: (ask: ImpAsk, isForced: boolean) => Promise<SeenImp>;
-  readonly updateImp: (ask: ImpAsk, change: UpdateInput) => Promise<UpdatedImp>;
-  readonly resizeDisk: (ask: ImpAsk, diskMib: number) => Promise<SeenImp>;
-  readonly removeImp: (ask: ImpAsk, id: string | undefined) => Promise<void>;
+  ) => Promise<BegunCreate | Refused>;
+  readonly startImp: (ask: ImpAsk) => Promise<SeenImp | Refused>;
+  readonly wakeImp: (ask: ImpAsk, restartError: boolean | undefined) => Promise<SeenImp | Refused>;
+  readonly stopImp: (ask: ImpAsk, isForced: boolean) => Promise<SeenImp | Refused>;
+  readonly sleepImp: (ask: ImpAsk, isForced: boolean) => Promise<SeenImp | Refused>;
+  readonly updateImp: (ask: ImpAsk, change: UpdateInput) => Promise<UpdatedImp | Refused>;
+  readonly resizeDisk: (ask: ImpAsk, diskMib: number) => Promise<SeenImp | Refused>;
+  readonly removeImp: (ask: ImpAsk, id: string | undefined) => Promise<Refused | null>;
 }
 
 interface MeasuredShares {

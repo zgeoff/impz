@@ -1,5 +1,4 @@
 import type { Principal } from '../api/types';
-import { AddressTakenError } from '../core/errors/address-taken-error';
 import { RamBudgetError } from '../core/host-memory/ram-budget-error';
 import type { ProtectedImp } from '../core/host-memory/ram-budget-error';
 import { ImpdError } from '../platform/errors/impd-error';
@@ -11,14 +10,6 @@ interface Viewer {
 }
 
 export function toCallerError(error: unknown, viewer: Readonly<Viewer> | null): unknown {
-  if (error instanceof AddressTakenError) {
-    return viewer !== null &&
-      error.holder !== null &&
-      isImpVisible(viewer.principal, error.holder, 'read', viewer.nowMs)
-      ? new ImpdError(error.code, { message: error.fullMessage, data: error.data })
-      : error;
-  }
-
   if (!(error instanceof RamBudgetError)) {
     return error;
   }

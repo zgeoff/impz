@@ -1,5 +1,6 @@
 import type { ApiPart, Call, Handlers } from '../../api/types';
 import { buildRefused, isRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
 import { createImpViews } from './create-imp-views';
 import { readExplanation } from './read-explanation';
 import type { ImpAsk, ImpsAPIDeps, SeenImp } from './types';
@@ -14,7 +15,7 @@ export function createImpsAPI(deps: ImpsAPIDeps) {
   const answerLife = async (
     call: Call,
     reference: string,
-    work: (ask: ImpAsk) => Promise<SeenImp>,
+    work: (ask: ImpAsk) => Promise<SeenImp | Refused>,
   ) => {
     const sight = { caller: call.caller, nowMs: deps.clock.now() };
 
@@ -28,13 +29,13 @@ export function createImpsAPI(deps: ImpsAPIDeps) {
 
     const imp = await commands.readImp({ call, reference });
 
-    return views.readCallerImp(sight, imp, reference);
+    return isRefused(imp) ? imp : views.readCallerImp(sight, imp, reference);
   };
 
   const showImp: NonNullable<ApiPart['showImp']> = async (imp, sight) => {
     const seen = await commands.readImp({ call: { imp }, reference: imp.id });
 
-    return views.readCallerImp(sight, seen, imp.id);
+    return isRefused(seen) ? seen : views.readCallerImp(sight, seen, imp.id);
   };
 
   const procedures: Handlers<'imps-api'> = {
@@ -43,6 +44,10 @@ export function createImpsAPI(deps: ImpsAPIDeps) {
         const sight = { caller: call.caller, nowMs: deps.clock.now() };
 
         const begun = await commands.createImp(input, call);
+
+        if (isRefused(begun)) {
+          return begun;
+        }
 
         if (begun.imp !== null) {
           call.recordImp(begun.imp);
@@ -64,7 +69,7 @@ export function createImpsAPI(deps: ImpsAPIDeps) {
 
         const imps = await commands.listImps(sight);
 
-        return views.readCallerImps(sight, imps);
+        return isRefused(imps) ? imps : views.readCallerImps(sight, imps);
       },
 
       get: (input, call) => showRepaired(call, input.name),

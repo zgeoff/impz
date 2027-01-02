@@ -19,9 +19,9 @@ import { readDiskHeldArtifactIds } from '../../core/life/restore/read-disk-held-
 import { readImpById, readImpByName } from '../../core/rows/list-imps';
 import { readImpByRef } from '../../core/rows/read-imp-by-ref';
 import { updateImpSettings } from '../../core/rows/update-imp-settings';
-import { requireAnswer } from '../../impd/require-answer';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { readCallAudit } from '../../services/access/audit/read-call-audit';
+import { requireAnswer } from '../../test-utils/core/require-answer';
 import { buildMockNewCheckpoint } from '../../test-utils/features/build-mock-new-checkpoint';
 import { runForkKillTrial } from '../../test-utils/features/run-fork-kill-trial';
 import { seedAdoptedCheckpoint } from '../../test-utils/features/seed-adopted-checkpoint';

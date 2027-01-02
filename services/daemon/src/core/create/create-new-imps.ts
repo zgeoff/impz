@@ -15,10 +15,12 @@ import { createNewImpMemory } from '../life/saved-memory/create-new-imp-memory';
 import type { SleepMemory } from '../life/saved-memory/types';
 import type { ImpRecord } from '../rows/list-imps';
 import type { ImpClaimColumns } from '../rows/to-imp-claim';
+import { isRefused } from '../tables/refused';
+import type { Refused } from '../tables/refused';
 import type { Claim } from '../write-imp/claim';
 import { toStoredImp } from '../write-imp/to-stored-imp';
 import { createImpCreation } from './create-imp-creation';
-import { prepareNewImp, requireCreatable } from './prepare-new-imp';
+import { checkCreatable, prepareNewImp } from './prepare-new-imp';
 import type { CreateDiskSizing, CreateImpInput, ImpCreation, NewImpDeps } from './types';
 
 type CreationCalls = Pick<
@@ -38,7 +40,9 @@ interface NewImpsDeps extends NewImpDeps, CreationCalls, ImpRemovalCalls, Stoppe
 
 export interface NewImps extends ImpCreation<CreateImpInput> {
   // refuses a create that `runCreate` would refuse now, for a caller that has work to do first
-  readonly requireCreatable: (input: CreateImpInput & { readonly name: string }) => Promise<void>;
+  readonly checkCreatable: (
+    input: CreateImpInput & { readonly name: string },
+  ) => Promise<Refused | null>;
 }
 
 export function createNewImps(deps: NewImpsDeps): NewImps {
@@ -63,14 +67,24 @@ export function createNewImps(deps: NewImpsDeps): NewImps {
 
       const columns = claim === undefined ? undefined : deps.encodeClaim(claim);
 
-      const writeInserted = async (trx: ImpTransaction, imp: ImpRecord): Promise<void> => {
-        await input.onInserted?.(trx, toStoredImp(imp));
+      const writeInserted = async (
+        trx: ImpTransaction,
+        imp: ImpRecord,
+      ): Promise<Refused | null> => {
+        const refused = await input.onInserted?.(trx, toStoredImp(imp));
+
+        if (isRefused(refused)) {
+          return refused;
+        }
+
         await create.onInserted(trx, imp);
+
+        return null;
       };
 
       const prepared = await prepareNewImp(deps, { ...input, onInserted: writeInserted }, columns);
 
-      return { ...prepared, token: claim?.token };
+      return isRefused(prepared) ? prepared : { ...prepared, token: claim?.token };
     },
     createDisk: (id, key) => deps.storage.createImpDisk(id, { kind: 'artifact', key }),
     releaseDiskSource: async (trx, id) => {
@@ -104,5 +118,5 @@ export function createNewImps(deps: NewImpsDeps): NewImps {
     removeImp: (imp) => removeLockedImp(deps, imp),
   });
 
-  return { ...creation, requireCreatable: (input) => requireCreatable(deps, input) };
+  return { ...creation, checkCreatable: (input) => checkCreatable(deps, input) };
 }

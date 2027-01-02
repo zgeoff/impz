@@ -3378,8 +3378,8 @@ test('it refuses a call that waits behind a restore that a stop of impd cuts', a
     state: after?.state,
   }).toStrictEqual({
     waited: {
-      status: 'rejected',
-      reason: expect.objectContaining({ code: 'SERVICE_UNAVAILABLE' }),
+      status: 'fulfilled',
+      value: expect.objectContaining({ kind: 'refused', code: 'SERVICE_UNAVAILABLE' }),
     },
     calls: 0,
     cut: 'running',
@@ -3413,7 +3413,7 @@ test('it rejects a create whose input arrives after restart admission closes', a
 
   gate.resolve();
 
-  await expect(pending).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+  await expect(pending).resolves.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
 
   const rows = await listImps(ctx.db);
 

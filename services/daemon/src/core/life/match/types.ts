@@ -8,6 +8,7 @@ import type { VmHandle } from '../../drivers/vm/vm-handle';
 import type { MemoryAdmission } from '../../host-memory/memory-admission';
 import type { ImpRecord } from '../../rows/list-imps';
 import type { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
+import type { Refused } from '../../tables/refused';
 import type { HeldRecord } from '../../turns/types';
 import type { SlotLeases } from '../leases/create-slot-leases';
 import type { SleepMemory } from '../saved-memory/types';
@@ -64,7 +65,7 @@ export interface MatchTurns {
   readonly withMatchTurn: <T>(
     id: string,
     action: (imp: HeldRecord | undefined) => Promise<T>,
-  ) => Promise<T>;
+  ) => Promise<T | Refused>;
 
   // takes the imp's turn only when nobody has it or waits for it
   readonly tryWithImp: <T>(

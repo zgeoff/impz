@@ -7,10 +7,12 @@ import type { ImpDatabase, ImpTransaction } from '../../../platform/db/open-data
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { parseCapturedMemory } from '../../capture/memory-capture-params';
 import type { VmDriver } from '../../drivers/vm/types';
+import { RefusalError } from '../../errors/refusal-error';
 import { CREATE_KIND, GROW_KIND, RESTART_KIND } from '../../events/constants';
 import { readImpById } from '../../rows/list-imps';
 import type { ImpRecord } from '../../rows/list-imps';
 import type { ObservedImpFact } from '../../state/types';
+import { isRefused } from '../../tables/refused';
 import { buildRecoveryTurn } from '../../turns/build-recovery-turn';
 import type { ImpTurns } from '../../turns/create-imp-turns';
 import { toHeldRecord } from '../../turns/to-held-record';
@@ -177,7 +179,7 @@ export function createRecovery(deps: RecoveryDeps): Recovery {
       try {
         const token = await readRecoveryToken(kind, operation.params, impId);
 
-        await deps.turns.withImpId(
+        const resumed = await deps.turns.withImpId(
           impId,
           (imp) => {
             begun.resolve();
@@ -186,6 +188,10 @@ export function createRecovery(deps: RecoveryDeps): Recovery {
           },
           buildRecoveryTurn(kind, id, token),
         );
+
+        if (isRefused(resumed)) {
+          throw new RefusalError(resumed);
+        }
       } catch (error) {
         logStopped(impId, error);
 

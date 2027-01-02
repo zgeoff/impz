@@ -1,8 +1,10 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { createImage } from '../../impd/images/create-image';
-import { requireLiveCredential } from '../../impd/require-live-credential';
+import type { ImpTransaction } from '../../platform/db/open-database';
+import { readLiveCredential } from '../../services/access/auth/read-live-credential';
 import { buildMockNewImp } from '../../test-utils/core/build-mock-new-imp';
+import { requireAnswer } from '../../test-utils/core/require-answer';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
@@ -12,6 +14,7 @@ import { buildMockPrincipal } from '../../test-utils/services/build-mock-princip
 import { buildMockTokenRecord } from '../../test-utils/services/build-mock-token-record';
 import { writeTokenRecord } from '../../test-utils/services/write-token-record';
 import { listImps } from '../rows/list-imps';
+import { isRefused } from '../tables/refused';
 import { createImpInFreeSlot } from './create-imp-in-free-slot';
 
 async function setupTest() {
@@ -19,7 +22,15 @@ async function setupTest() {
 
   const database = await createTestDatabase(clock.now);
 
-  return { ...database, clock };
+  const makeTokenCheck = (tokenID: string) => async (trx: ImpTransaction) => {
+    const caller = buildMockPrincipal({ credentialId: tokenID, revokedBy: [tokenID] });
+
+    const live = await readLiveCredential(trx, caller, clock.now());
+
+    return isRefused(live) ? live : null;
+  };
+
+  return { ...database, clock, makeTokenCheck };
 }
 
 test('it puts the imp in the lowest free slot', async () => {
@@ -51,9 +62,9 @@ test('it refuses a caller whose token row is gone, and writes no imp', async () 
   const ctx = await setupTest();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+  const check = ctx.makeTokenCheck('gone');
 
-  const creating = createImpInFreeSlot(
+  const answer = await createImpInFreeSlot(
     ctx.db,
     {
       name: 'dev',
@@ -66,15 +77,16 @@ test('it refuses a caller whose token row is gone, and writes no imp', async () 
     {
       count: 16,
       findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`,
-      check: (queries) => requireLiveCredential(queries, caller, Date.now()),
+      check,
     },
   );
 
-  await expect(creating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
   const imps = await listImps(ctx.db);
 
-  expect(imps).toStrictEqual([]);
+  expect({ answer, imps }).toStrictEqual({
+    answer: expect.objectContaining({ code: 'UNAUTHORIZED' }),
+    imps: [],
+  });
 });
 
 test('it reads the caller first in the transaction that writes the imp', async () => {
@@ -85,7 +97,7 @@ test('it reads the caller first in the transaction that writes the imp', async (
 
   await writeTokenRecord(ctx.db, token, []);
 
-  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const check = ctx.makeTokenCheck(token.id);
   const log = buildStatementLog(ctx.db);
 
   await createImpInFreeSlot(
@@ -101,7 +113,7 @@ test('it reads the caller first in the transaction that writes the imp', async (
     {
       count: 16,
       findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`,
-      check: (queries) => requireLiveCredential(queries, caller, Date.now()),
+      check,
     },
   );
 
@@ -116,7 +128,7 @@ test('it emits one ImpAdded, once it commits', async () => {
   const image = await createImage(ctx.db, buildMockNewImage());
   const head = await ctx.db.log.readHead();
 
-  const imp = await createImpInFreeSlot(
+  const answer = await createImpInFreeSlot(
     ctx.db,
     {
       name: 'dev',
@@ -128,6 +140,8 @@ test('it emits one ImpAdded, once it commits', async () => {
     },
     { count: 16, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}` },
   );
+
+  const imp = requireAnswer(answer);
 
   const logged = await readLoggedEvents(ctx.db, head);
 
@@ -154,5 +168,5 @@ test('it stamps the time of the database clock', async () => {
     { count: 16, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}` },
   );
 
-  expect(imp.createdAt).toStrictEqual(new Date(1_700_000_000_000));
+  expect(requireAnswer(imp).createdAt).toStrictEqual(new Date(1_700_000_000_000));
 });

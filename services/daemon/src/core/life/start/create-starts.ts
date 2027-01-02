@@ -5,12 +5,13 @@ import { createSemaphore } from '@impz/shared/limits/semaphore';
 import { toSettledResult } from '@zgeoff/std';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { findSurvivor } from '../../../vm/runtime/find-survivor';
-import { requireHeldClaim } from '../../claims/require-held-claim';
+import { checkHeldClaim } from '../../claims/check-held-claim';
 import type { SlotAddress } from '../../drivers/network/derive-slot-address';
 import { pickColdBootLink } from '../../drivers/network/pick-cold-boot-link';
 import type { HugePages, RunningVm } from '../../drivers/vm/types';
 import { buildVmId } from '../../drivers/vm/vm-handle';
 import { buildStoppingError } from '../../errors/build-not-found-error';
+import { RefusalError } from '../../errors/refusal-error';
 import { requireTransition } from '../../state/require-transition';
 import type { ObservedImpFact, WriteWithFact } from '../../state/types';
 import type { HeldRecord } from '../../turns/types';
@@ -308,7 +309,11 @@ export function createStarts(deps: Readonly<StartDependencies>): Starts {
 
   return {
     startImp: async (imp) => {
-      await requireHeldClaim(deps.db, imp, 'run');
+      const unheld = await checkHeldClaim(deps.db, imp, 'run');
+
+      if (unheld !== null) {
+        throw new RefusalError(unheld);
+      }
 
       if (imp.state === 'running') {
         return imp;

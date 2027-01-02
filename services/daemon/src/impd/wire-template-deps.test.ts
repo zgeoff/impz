@@ -21,6 +21,7 @@ import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import type { ImpQueries, ImpTransaction } from '../platform/db/open-database';
 import { BUILDER_IMAGE } from '../services/images/constants';
 import { buildMockNewImp } from '../test-utils/core/build-mock-new-imp';
+import { requireAnswer } from '../test-utils/core/require-answer';
 import { withNamedImp } from '../test-utils/core/with-named-imp';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { createImp } from '../test-utils/platform/create-imp';
@@ -254,7 +255,7 @@ test('it makes a template of a sleeping imp, and leaves the imp awake', async ()
 
   const dev = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.sleepImp);
+  await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
 
   const before = ctx.events.length;
 
@@ -285,7 +286,7 @@ test('it clones a stopped imp without a freeze', async () => {
 
   const dev = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.stopImp);
+  await withNamedImp(ctx.db, 'dev', ctx.imps.stopImp);
 
   const before = ctx.events.length;
 
@@ -449,11 +450,11 @@ test('it boots a template copy without a reset after its first boot', async () =
   await ctx.createTemplate('dev', 'tools');
   await ctx.impd.imps.createImp({ name: 'copy', image: 'tools' });
 
-  await withNamedImp(ctx.db, 'copy', ctx.impd.imps.stopImp);
+  await withNamedImp(ctx.db, 'copy', ctx.imps.stopImp);
 
   const before = ctx.fake.boots.length;
 
-  await withNamedImp(ctx.db, 'copy', ctx.impd.imps.startImp);
+  await withNamedImp(ctx.db, 'copy', ctx.imps.startImp);
 
   expect(ctx.fake.boots.slice(before)).toStrictEqual([
     { hostname: 'copy', isIdentityReset: false },
@@ -507,7 +508,7 @@ test('it resets a template copy made stopped on its first boot', async () => {
 
   const before = ctx.fake.boots.length;
 
-  await withNamedImp(ctx.db, 'copy', ctx.impd.imps.startImp);
+  await withNamedImp(ctx.db, 'copy', ctx.imps.startImp);
 
   expect(ctx.fake.boots.slice(before)).toStrictEqual([{ hostname: 'copy', isIdentityReset: true }]);
 });
@@ -636,7 +637,7 @@ test('it removes an unpublished template capture after restart', async () => {
   await ctx.restartImpd();
 
   const listed = await ctx.impd.files.listFiles({ kind: 'template' });
-  const disk = await ctx.storage.readPartState(captured.storageKey, 'disk');
+  const disk = await ctx.storage.readPartState(requireAnswer(captured).storageKey, 'disk');
 
   expect({ listed, disk }).toStrictEqual({ listed: [], disk: 'missing' });
 });
@@ -1249,13 +1250,13 @@ test('it keeps the reset pending when a boot reports nothing of it', async () =>
 
   await ctx.impd.imps.createImp({ name: 'copy', image: 'tools' });
 
-  await withNamedImp(ctx.db, 'copy', ctx.impd.imps.stopImp);
+  await withNamedImp(ctx.db, 'copy', ctx.imps.stopImp);
 
   ctx.fake.setIdentityReset(undefined);
 
   const lines = captureImpdLogs();
 
-  await withNamedImp(ctx.db, 'copy', ctx.impd.imps.startImp);
+  await withNamedImp(ctx.db, 'copy', ctx.imps.startImp);
 
   const copy = await readImpByName(ctx.db, 'copy');
 
@@ -1282,11 +1283,11 @@ test('it clears a pending reset once a later boot reports it done', async () => 
 
   await ctx.impd.imps.createImp({ name: 'copy', image: 'tools' });
 
-  await withNamedImp(ctx.db, 'copy', ctx.impd.imps.stopImp);
+  await withNamedImp(ctx.db, 'copy', ctx.imps.stopImp);
 
   ctx.fake.setIdentityReset('ok');
 
-  await withNamedImp(ctx.db, 'copy', ctx.impd.imps.startImp);
+  await withNamedImp(ctx.db, 'copy', ctx.imps.startImp);
 
   const copy = await readImpByName(ctx.db, 'copy');
 
@@ -1379,7 +1380,7 @@ test('it refuses a template of an imp read before its name moved to another imp,
   const moved = { events: 0 };
 
   const onStart: CheckHook = async () => {
-    await withNamedImp(ctx.db, 'dev', ctx.impd.imps.destroyImp);
+    await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
     await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 

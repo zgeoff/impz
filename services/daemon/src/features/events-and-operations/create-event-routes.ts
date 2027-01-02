@@ -1,5 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Handlers, PartCaller } from '../../api/types';
+import { isRefused } from '../../core/tables/refused';
 import { createEventCheck } from './create-event-check';
 import { openEventStream } from './open-event-stream';
 import type { EventLogReads } from './open-event-stream';
@@ -60,7 +61,7 @@ export function createEventRoutes(
 
       const imps = await deps.listImps(live);
 
-      return { imps, position };
+      return isRefused(imps) ? imps : { imps, position };
     },
 
     stream: (input, call) =>

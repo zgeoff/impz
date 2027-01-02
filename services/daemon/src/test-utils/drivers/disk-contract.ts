@@ -593,7 +593,7 @@ export const diskContract = {
     await expect(storage.readPartState(key, 'disk')).resolves.toBe('present');
     await expect(storage.readPartState(toStageKey(WORK_ID), 'disk')).resolves.toBe('present');
 
-    await withNamedImp(daemon.db, 'reed', daemon.impd.imps.destroyImp);
+    await withNamedImp(daemon.db, 'reed', daemon.imps.destroyImp);
 
     expect(retention.removals).toStrictEqual([[{ id: CHECKPOINT_ID, key, isPinned: true }]]);
 

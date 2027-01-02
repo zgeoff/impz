@@ -25,7 +25,7 @@ async function setupTest() {
   const execClock = createFakeClock();
 
   const openBuilderExec = makeBuilderExec({
-    openGuest: harness.imps.openGuest,
+    openGuest: harness.impd.imps.openGuest,
     startTimer: execClock.schedule,
   });
 

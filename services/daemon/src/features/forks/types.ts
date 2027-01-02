@@ -62,7 +62,7 @@ interface HeldSource {
 
   // Reads what the fork copies. It refuses while an address of a service changes, and keeps each one
   // as it is until the turn ends.
-  readonly exportCopy: () => Promise<SourceCopy>;
+  readonly exportCopy: () => Promise<SourceCopy | Refused>;
 
   // Copies the disk to files under that ID, and wakes a sleeping imp for it. With its memory, it
   // refuses before the pause when no other imp could wake with that memory.
@@ -136,7 +136,7 @@ export interface ForkDeps {
   readonly hold: Hold;
 
   // refuses a fork that no create could make now, before the source is copied
-  readonly requireCreatable: (input: ForkInput) => Promise<void>;
+  readonly checkCreatable: (input: ForkInput) => Promise<Refused | null>;
 
   // creates the fork and copies the grants in one transaction, and waits until the fork is ready
   readonly createImp: (request: CreateRequest) => Promise<CreatedFork | Refused>;

@@ -61,7 +61,7 @@ export interface CoreDrivers extends LifeDrivers {
 // What the parts of impd bring to an imp's life before they are made
 interface CoreParts
   extends
-    Pick<LifeContextDeps, 'diskBudget' | 'requireCheck'>,
+    Pick<LifeContextDeps, 'checkAsk' | 'diskBudget'>,
     Pick<LifeDeps, 'encodeClaim' | 'readClaimToken' | 'readImage' | 'writeImageUse'> {
   // the store that a capture saves its files in, and who hears of each checkpoint
   readonly captures: Pick<CaptureDeps, 'files' | 'transactions' | 'onPublished' | 'freezer'>;
@@ -177,7 +177,7 @@ export function createCore(deps: Readonly<CoreDeps>): Core {
     sleep: deps.sleep,
     sleepTiming: deps.sleepTiming,
     slotPlan: deps.slotPlan,
-    requireCheck: parts.requireCheck,
+    checkAsk: parts.checkAsk,
     readLegacySessions: joined.readLegacySessions,
     inners: joined.inners,
     startHooks: joined.startHooks,

@@ -42,7 +42,6 @@ import { matchImpdImps } from './match-impd-imps';
 import { requireCompatibleHostDatabase } from './open-host-database';
 import { openImpdTables } from './open-impd-tables';
 import { removeStaleBootTemplates } from './remove-stale-boot-templates';
-import { requireAnswer } from './require-answer';
 import { resolveImpdIpv6 } from './resolve-impd-ipv6';
 import { setupDefaultImage } from './setup-default-image';
 import { startImpdListeners } from './start-impd-listeners';
@@ -263,9 +262,7 @@ async function startImpdParts(
     ],
     stopParts: [...made.parts, ...(boundaries.stopParts ?? [])],
     egress: {
-      requirePolicy: (policy) => {
-        requireAnswer(egress.checkPolicy(policy));
-      },
+      checkPolicy: egress.checkPolicy,
       writeNewPolicy: firewall.writeNewPolicy,
     },
     countSessions: (imp) =>

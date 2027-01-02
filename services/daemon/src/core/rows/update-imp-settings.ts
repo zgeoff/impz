@@ -1,13 +1,14 @@
 import { formatHostLabel } from '@impz/api';
 import type { ImpDatabase, ImpTransaction } from '../../platform/db/open-database';
 import { appendImpChange } from '../events/append-imp-change';
+import { isRefused } from '../tables/refused';
+import type { Refused } from '../tables/refused';
+import { checkFreeHostLabel } from './check-free-host-label';
 import type { CpuSettings, ImpRecord } from './list-imps';
 import { captureImpBefore } from './observe-imp-writes';
-import { requireFreeHostLabel } from './require-free-host-label';
 import { parseServicePorts } from './service-ports-schema';
-import { toImpClash } from './to-imp-clash';
 import { toImpRecord } from './to-imp-record';
-import { withImpTransaction } from './with-imp-transaction';
+import { withRefusableTransaction } from './with-refusable-transaction';
 
 interface ImpSettings {
   readonly cpu: Readonly<CpuSettings>;
@@ -19,7 +20,7 @@ interface ImpSettings {
   readonly labels?: Readonly<Record<string, string>>;
 
   // runs first in the transaction that writes them
-  readonly check?: (trx: ImpTransaction) => Promise<void>;
+  readonly check?: (trx: ImpTransaction) => Promise<Refused | null>;
 }
 
 // An update that changes the project checks the host label in the same transaction as the write,
@@ -28,11 +29,15 @@ export function updateImpSettings(
   db: ImpDatabase,
   id: string,
   settings: Readonly<ImpSettings>,
-): Promise<ImpRecord> {
+): Promise<ImpRecord | Refused> {
   const cpu = settings.cpu;
 
-  return withImpTransaction(db, async (trx, at) => {
-    await settings.check?.(trx);
+  return withRefusableTransaction(db, async (trx, at) => {
+    const denied = await settings.check?.(trx);
+
+    if (isRefused(denied)) {
+      return denied;
+    }
 
     const current = await trx
       .selectFrom('imps')
@@ -41,12 +46,16 @@ export function updateImpSettings(
       .executeTakeFirstOrThrow();
 
     if (settings.project !== undefined) {
-      await requireFreeHostLabel(trx, {
+      const taken = await checkFreeHostLabel(trx, {
         id,
         project: settings.project,
         name: current.name,
         servicePorts: parseServicePorts(current.service_ports),
       });
+
+      if (taken !== null) {
+        return taken;
+      }
     }
 
     await captureImpBefore(trx, id);
@@ -63,10 +72,7 @@ export function updateImpSettings(
       })
       .where('id', '=', id)
       .returningAll()
-      .executeTakeFirstOrThrow()
-      .catch((error: unknown) => {
-        throw toImpClash(error) ?? error;
-      });
+      .executeTakeFirstOrThrow();
 
     const updated = toImpRecord(row);
     const fromHostLabel = formatHostLabel(current);

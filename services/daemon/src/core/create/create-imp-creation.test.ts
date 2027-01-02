@@ -10,6 +10,7 @@ import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { readBrokenInvariants } from '../../test-utils/core/read-broken-invariants';
+import { requireAnswer } from '../../test-utils/core/require-answer';
 import { waitForFreeSlots } from '../../test-utils/core/wait-for-free-slots';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -81,12 +82,14 @@ test('it makes an imp that starts stopped, with its disk and no VM', async () =>
 
   invariant(image, 'The setup made the image.');
 
-  const created = await ctx.impd.copyWork.creates.runCreate({
+  const answer = await ctx.impd.copyWork.creates.runCreate({
     params: toCreateParams({ name: 'web' }),
     principal: null,
     start: 'stopped',
     readInput: () => Promise.resolve({ name: 'web', image }),
   });
+
+  const created = requireAnswer(answer);
 
   const [imp] = await listImps(ctx.db);
   const operations = await readOperationsOfKind(ctx.db, 'imp.new');

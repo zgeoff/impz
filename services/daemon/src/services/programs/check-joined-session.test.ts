@@ -8,6 +8,7 @@ import { toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import type { ImpID } from '../../core/tables/types';
+import { requireAnswer } from '../../test-utils/core/require-answer';
 import { waitForOutcome } from '../../test-utils/core/wait-for-outcome';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { revokeGrant } from '../../test-utils/services/revoke-grant';
@@ -786,7 +787,7 @@ test('it refuses an attach that requires the broker to a session a cold boot sta
   await restarted.imps.withImp({ id: imp.id, by: 'impd' }, async (locked) => {
     const halted = await restarted.imps.haltImp(locked, 'asked');
 
-    await restarted.imps.requireRunningImp(halted);
+    await restarted.imps.requireRunningImp(requireAnswer(halted));
   });
 
   await agent.reboot();

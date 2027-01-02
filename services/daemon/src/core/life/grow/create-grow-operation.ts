@@ -6,13 +6,14 @@ import * as z from 'zod';
 import type { ImpTransaction } from '../../../platform/db/open-database';
 import { ImpdError, isImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { buildStoppingError } from '../../errors/build-not-found-error';
+import { buildStoppingRefusal } from '../../errors/build-stopping-refusal';
 import { GROW_KIND, GROW_RECOVERY } from '../../events/constants';
 import { formatOperationPrincipal } from '../../events/format-operation-principal';
 import { readImpById } from '../../rows/list-imps';
-import { withImpTransaction } from '../../rows/with-imp-transaction';
+import { withRefusableTransaction } from '../../rows/with-refusable-transaction';
 import type { ObservedImpFact } from '../../state/types';
 import { writeImpFact } from '../../state/write-imp-fact';
+import { buildRefused, isRefused } from '../../tables/refused';
 import type { ImpID } from '../../tables/types';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
@@ -257,8 +258,12 @@ export function createGrowOperation() {
 
       const params = Params.parse({ beforeBytes, targetBytes, vmId: imp.vmId });
 
-      const queued = await withImpTransaction(calls.db, async (trx, now) => {
-        await caller?.requireAllowed(trx);
+      const queued = await withRefusableTransaction(calls.db, async (trx, now) => {
+        const denied = await caller?.checkAllowed(trx);
+
+        if (isRefused(denied)) {
+          return denied;
+        }
 
         return queueOperation(
           trx,
@@ -274,6 +279,10 @@ export function createGrowOperation() {
           calls.ids,
         );
       });
+
+      if (isRefused(queued)) {
+        return queued;
+      }
 
       invariant(queued.kind === 'queued');
 
@@ -295,13 +304,14 @@ export function createGrowOperation() {
       invariant(work);
 
       if (work.state === 'queued' || work.state === 'running') {
-        throw buildStoppingError();
+        return buildStoppingRefusal();
       }
 
       if (work.state === 'cancelled') {
-        throw new ImpdError('PRECONDITION_FAILED', {
-          message: 'The disk resize was cancelled before growth started.',
-        });
+        return buildRefused(
+          'PRECONDITION_FAILED',
+          'The disk resize was cancelled before growth started.',
+        );
       }
 
       if (work.state !== 'succeeded') {

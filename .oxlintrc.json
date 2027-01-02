@@ -318,8 +318,10 @@
           // without the write of an imp's settings, which only the core's writer makes
           "daemon-core-rows": [
             "services/daemon/src/core/errors/**",
-            "services/daemon/src/core/rows/{build-address-refusal-error,find-address-refusal,imp-clash-error,constants,list-imps,observe-imp-writes,read-address-refusal,read-imp-by-ref,require-free-host-label,service-ports-schema,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,types,with-imp-transaction}.ts"
+            "services/daemon/src/core/rows/{check-free-host-label,find-address-refusal,imp-clash-error,constants,list-imps,observe-imp-writes,read-address-refusal,read-imp-by-ref,service-ports-schema,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,types,with-imp-transaction,with-refusable-transaction,with-refusal-rollback}.ts",
+            "services/daemon/src/core/tables/refused.ts"
           ],
+          "daemon-refused": ["services/daemon/src/core/tables/refused.ts"],
           "daemon-core-data": [
             "services/daemon/src/core/{claims,errors,rows,tables,write-imp,events,definition,state}/**",
             "services/daemon/src/core/files/{build-checkpoint-reader,checkpoint-identity-schema,create-file-arrivals,create-files,create-open-holds,create-saved-file-proofs,create-saved-files,read-file-metadata,read-ready-file,read-saved-file-memory-notes,read-saved-files,saved-memory-notes-schema,types}.{test.,}ts"
@@ -348,19 +350,19 @@
           ],
           "daemon-claim-contract": ["services/daemon/src/core/write-imp/claim.ts"],
           "daemon-claim-checks": [
-            "services/daemon/src/core/claims/{check-stored-claim,imp-claim-error,require-held-claim}.ts",
+            "services/daemon/src/core/claims/{check-held-claim,check-stored-claim}.ts",
             "services/daemon/src/core/write-imp/claim.ts"
           ],
           "daemon-ask-check": [
-            "services/daemon/src/core/write-imp/{ask,build-work-caller,format-asked-imp,require-ask-allowed}.ts"
+            "services/daemon/src/core/write-imp/{ask,build-work-caller,check-ask-allowed,format-asked-imp}.ts"
           ],
           "daemon-state-input": [
-            "services/daemon/src/core/state/{types,build-invalid-state-error,write-imp-fact,require-transition,constants,decide-imp-change,create-kernel-fault-reader}.ts"
+            "services/daemon/src/core/state/{types,build-invalid-state-error,build-invalid-state-refusal,check-transition,write-imp-fact,require-transition,constants,decide-imp-change,create-kernel-fault-reader}.ts"
           ],
           "daemon-state-writer": ["services/daemon/src/core/state/write-imp-fact.ts"],
           "daemon-core-uses": ["services/daemon/src/core/uses/**"],
           "daemon-use-dependencies": [
-            "services/daemon/src/core/state/{build-invalid-state-error,list-cold-boots}.ts",
+            "services/daemon/src/core/state/{build-invalid-state-refusal,list-cold-boots}.ts",
             "services/daemon/src/core/tables/refused.ts"
           ],
           "daemon-core-repair": ["services/daemon/src/core/repair/**"],
@@ -387,7 +389,9 @@
           ],
           "daemon-core-turns": ["services/daemon/src/core/turns/**"],
           "daemon-trx-guard": ["services/daemon/src/core/tables/require-outside-transaction.ts"],
-          "daemon-turn-test-row": ["services/daemon/src/test-utils/core/build-mock-imp-record.ts"],
+          "daemon-turn-test-row": [
+            "services/daemon/src/test-utils/core/{build-mock-imp-record,require-answer}.ts"
+          ],
           "daemon-turn-commit": ["services/daemon/src/core/turns/commit-held-record.ts"],
           "daemon-turn-input": ["services/daemon/src/core/rows/list-imps.ts"],
           "daemon-held-record": [
@@ -408,7 +412,7 @@
             "services/daemon/src/core/turns/{build-recovery-turn,create-imp-turns}.ts"
           ],
           "daemon-turn-reads": [
-            "services/daemon/src/core/errors/build-not-found-error.ts",
+            "services/daemon/src/core/errors/{build-not-found-refusal,build-stopping-refusal}.ts",
             "services/daemon/src/core/rows/{list-imps,types}.ts",
             "services/daemon/src/platform/db/{open-database,types}.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
@@ -423,8 +427,8 @@
           ],
           "daemon-stop-input": [
             "services/daemon/src/core/tables/refused.ts",
-            "services/daemon/src/core/errors/build-not-found-error.ts",
-            "services/daemon/src/core/rows/{list-imps,types,with-imp-transaction}.ts",
+            "services/daemon/src/core/errors/build-stopping-refusal.ts",
+            "services/daemon/src/core/rows/{list-imps,types,with-imp-transaction,with-refusable-transaction}.ts",
             "services/daemon/src/platform/db/{open-database,types}.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/platform/process/get-impd-logger.ts"
@@ -439,7 +443,7 @@
           "daemon-core-restore": ["services/daemon/src/core/life/restore/**"],
           "daemon-core-grow": ["services/daemon/src/core/life/grow/**"],
           "daemon-grow-dependencies": [
-            "services/daemon/src/platform/errors/build-disk-too-small-error.ts",
+            "services/daemon/src/core/errors/build-disk-too-small-refusal.ts",
             "services/daemon/src/vm/agent-client/is-agent-error.ts"
           ],
           "daemon-core-restart": ["services/daemon/src/core/life/restart/**"],
@@ -556,9 +560,9 @@
             "services/daemon/src/core/uses/create-use-tracker.ts",
             "services/daemon/src/vm/runtime/index.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,storage-backend}.ts",
-            "services/daemon/src/core/errors/build-not-found-error.ts",
+            "services/daemon/src/core/errors/{build-not-found-refusal,build-stopping-refusal,refusal-error}.ts",
             "services/daemon/src/core/events/append-imp-event.ts",
-            "services/daemon/src/core/rows/{list-imps,observe-imp-writes,types,with-imp-transaction}.ts",
+            "services/daemon/src/core/rows/{list-imps,observe-imp-writes,types,with-imp-transaction,with-refusable-transaction,with-refusal-rollback}.ts",
             "services/daemon/src/platform/db/{open-database,types}.ts",
             "services/daemon/src/platform/errors/impd-error.ts"
           ],
@@ -679,7 +683,7 @@
             "services/daemon/src/services/access/principal/{describe-expired,has-all-grant,pick-credential-verdict,pick-fresh-principal}.ts"
           ],
           "daemon-access-entries": [
-            "services/daemon/src/services/access/{build-credential-gone-refusal,check-create-access,create-caller-checks,create-login-access,is-move-claim,list-caller-imps}.ts",
+            "services/daemon/src/services/access/{build-credential-gone-refusal,check-create-access,create-caller-checks,create-login-access,is-move-claim,list-caller-imps,show-refusal}.ts",
             "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,parse-tailnet-rules,read-live-credential,revocations,tailscale-status,token-store,types}.ts",
             "services/daemon/src/services/access/audit/{api-audit,read-audit-view,read-call-audit}.ts",
             "services/daemon/src/services/access/principal/{can-give-secret,check-allowed,check-image-add,check-image-pin,is-imp-visible,is-operation-visible,to-api-actor,to-imp-owner,to-legacy-grants,to-legacy-principal,to-legacy-reach,to-principal-id}.ts",
@@ -688,6 +692,7 @@
           "daemon-part-contracts": [
             "services/daemon/src/api/types.ts",
             "services/daemon/src/core/definition/{define-copy-part,host-part,types}.ts",
+            "services/daemon/src/core/errors/build-address-taken-refusal.ts",
             "services/daemon/src/core/{files,fits}/types.ts",
             "services/daemon/src/core/life/stop/types.ts",
             "services/daemon/src/core/tables/{refused,tables,types}.ts",
@@ -1081,9 +1086,7 @@
             "ignore": [
               "services/daemon/src/core/**",
               "services/daemon/src/test-utils/**",
-              "**/*.test.ts",
-              // lists the imps for the network drivers until the firewall is built with the other parts
-              "services/daemon/src/impd/create-impd-firewall.ts"
+              "**/*.test.ts"
             ],
             "reason": "ImpRecord is the core's own type of an imp's row. Outside the core, take a StoredImp from read-stored-imp.ts, or a HeldImp from a turn."
           },
@@ -1137,6 +1140,7 @@
             "allow": [
               "daemon-core-turns",
               "daemon-claim-checks",
+              "daemon-refused",
               "daemon-stored-imp",
               "daemon-trx-guard",
               "daemon-turn-input",
@@ -1174,6 +1178,7 @@
               "daemon-imp-disk-holder",
               "daemon-operation-starter-format",
               "daemon-core-remove",
+              "daemon-refused",
               "daemon-removal-dependencies",
               "daemon-state-writer",
               "daemon-core-restart",
@@ -1523,7 +1528,7 @@
               "services/daemon/src/features/{checkpoints,commands,events-and-operations,host-upkeep,imps-api,leases,mcp,tailnet-names}/*.test.ts",
               "services/daemon/src/features/{sessions,ssh}/**/{*.test,test-utils/*}.ts",
               "services/daemon/src/features/https/**/*.test.ts",
-              "services/daemon/src/services/access/{check-network-scope,check-template-source,create-access,create-access-host-part,create-access-procedures,create-caller-checks,read-call-access,read-caller,run-access-call}.test.ts",
+              "services/daemon/src/services/access/{check-network-scope,check-template-source,create-access,create-access-host-part,create-access-procedures,create-caller-checks,read-call-access,read-caller,run-access-call,show-refusal}.test.ts",
               "services/daemon/src/services/access/audit/{api-audit,read-audited-imp,read-call-audit}.test.ts",
               "services/daemon/src/services/access/auth/{authenticate,create-tailnet-identities,is-allowed-ambient-request,login-keys,read-live-credential,revocations,tailscale-status,token,token-store}.test.ts",
               "services/daemon/src/services/access/principal/{can-give-secret,decide,is-host-manager,is-imp-visible,pick-credential-verdict,to-identity}.test.ts",

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildRefused } from '../core/tables/refused';
+import { buildRefused } from '../../core/tables/refused';
 import { requireAnswer } from './require-answer';
 
 test('it throws a refusal as the error that carries its code, message and data', () => {

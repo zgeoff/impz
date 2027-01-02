@@ -233,8 +233,8 @@ export interface SessionsDeps extends SessionStoreDeps, LogDeps {
   readonly followOpened: (listener: (imp: SessionGuestImp, opened: OpenedSession) => void) => void;
   readonly dialImp: (imp: Pick<Imp, 'name' | 'vmID'>) => GuestDial;
 
-  // never starts the imp, and throws when it isn't there
-  readonly lookAtGuest: (imp: Call['imp']) => Promise<GuestLook>;
+  // never starts the imp, and refuses when it isn't there
+  readonly lookAtGuest: (imp: Call['imp']) => Promise<GuestLook | Refused>;
 
   // Counts as an exec, and wakes the imp. A refusal names only the other imps that the caller may
   // see, and calls this one what the caller did.

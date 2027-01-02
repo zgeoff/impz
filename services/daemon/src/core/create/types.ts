@@ -14,6 +14,7 @@ import type { GuestLink } from '../drivers/network/slot-lease';
 import type { ArtifactService } from '../files/artifacts/types';
 import type { ImpRecord } from '../rows/list-imps';
 import type { ServicePorts } from '../rows/service-ports-schema';
+import type { Refused } from '../tables/refused';
 import type { HeldRecord } from '../turns/types';
 import type { Claim, ClaimToken } from '../write-imp/claim';
 import type { StoredImp } from '../write-imp/stored-imp';
@@ -21,9 +22,9 @@ import type { HttpsHosts } from './find-https-label';
 
 export type CreateParams = Record<string, JsonValue>;
 
-// Throws when the caller, as its credential's rows hold it now, may not make this imp from its
+// Refuses when the caller, as its credential's rows hold it now, may not make this imp from its
 // sources.
-export type CheckCreate = (queries: ImpQueries) => Promise<void>;
+export type CheckCreate = (queries: ImpQueries) => Promise<Refused | null>;
 
 interface NewImpImage {
   readonly id: string;
@@ -91,7 +92,7 @@ export interface CreateImpInput {
 
   // checks whether the source of a copied imp is still what the copy was made of, and whether the
   // caller can still copy it, first in the transaction that writes the imp's row
-  readonly checkCopySource?: (trx: ImpTransaction) => Promise<void>;
+  readonly checkCopySource?: (trx: ImpTransaction) => Promise<Refused | null>;
   readonly project?: string | null | undefined;
   readonly labels?: Readonly<Record<string, string>> | undefined;
 
@@ -102,8 +103,9 @@ export interface CreateImpInput {
   // imp that impd makes for itself
   readonly checkCreate?: CheckCreate;
 
-  // runs last in the transaction that writes the imp's row, so what it writes commits with the row
-  readonly onInserted?: (trx: ImpTransaction, imp: StoredImp) => Promise<void>;
+  // runs last in the transaction that writes the imp's row, so what it writes commits with the row,
+  // and a refusal leaves no imp
+  readonly onInserted?: (trx: ImpTransaction, imp: StoredImp) => Promise<Refused | null>;
 }
 
 interface NewImpPolicy {
@@ -115,7 +117,7 @@ interface NewImpPolicy {
 }
 
 export interface NewImpEgress {
-  readonly requirePolicy: (policy: EgressPolicy) => void;
+  readonly checkPolicy: (policy: EgressPolicy) => Refused | null;
 
   // writes what a new imp may reach, in the transaction that makes the imp
   readonly writeNewPolicy: (
@@ -123,7 +125,7 @@ export interface NewImpEgress {
     impID: string,
     chosen: NewImpPolicy,
     token?: ClaimToken,
-  ) => Promise<void>;
+  ) => Promise<Refused | null>;
 }
 
 export interface NewImpDeps {
@@ -192,7 +194,7 @@ export interface CreateRequest<TInput> {
   readonly retryKey: string | null;
 
   // reads what the create needs, such as its image; a retry skips it
-  readonly readInput: () => Promise<TInput>;
+  readonly readInput: () => Promise<TInput | Refused>;
 }
 
 export interface RunCreateRequest<TInput> extends Omit<CreateRequest<TInput>, 'retryKey'> {
@@ -214,11 +216,14 @@ export interface StartedCreate {
 }
 
 export interface ImpCreation<TInput> {
-  // Returns once the imp's row and the operation are stored, and goes on with the work
-  readonly startCreate: (request: Readonly<CreateRequest<TInput>>) => Promise<StartedCreate>;
+  // Returns once the imp's row and the operation are stored, and goes on with the work. A refusal
+  // stores neither.
+  readonly startCreate: (
+    request: Readonly<CreateRequest<TInput>>,
+  ) => Promise<StartedCreate | Refused>;
 
-  // Returns the imp once it runs, and throws what stopped the create
-  readonly runCreate: (request: Readonly<RunCreateRequest<TInput>>) => Promise<ImpRecord>;
+  // Returns the imp once it runs, and throws what stopped a create that was stored
+  readonly runCreate: (request: Readonly<RunCreateRequest<TInput>>) => Promise<ImpRecord | Refused>;
 
   // goes on with a create that a restart cut, under its imp's turn
   readonly resumeCreate: (imp: HeldRecord, operationId: string) => Promise<void>;

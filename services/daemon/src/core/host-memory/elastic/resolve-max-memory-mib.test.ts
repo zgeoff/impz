@@ -17,6 +17,7 @@ import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
 import { buildMemoryMax, createCpuCgroups } from '../../../vm/backends/firecracker/cpu-cgroups';
 import { buildImpPaths } from '../../../vm/storage/build-imp-paths';
 import { readImpById } from '../../rows/list-imps';
+import { buildRefused } from '../../tables/refused';
 import {
   getLowMib,
   getSpareTotalMib,
@@ -72,17 +73,10 @@ test('#resolveMaxMemoryMib takes a max up to 4 times the memory', () => {
   expect(resolveMaxMemoryMib(512, 2048)).toBe(2048);
 });
 
-test('#resolveMaxMemoryMib refuses a max below the memory as a bad request', async () => {
-  await expect(Promise.try(() => resolveMaxMemoryMib(512, 256))).rejects.toMatchObject({
-    code: 'BAD_REQUEST',
-    message: 'the max memory (256 MiB) is less than the memory (512 MiB)',
-  });
-});
-
-test('#resolveMaxMemoryMib refuses a max past 4 times the memory as a bad request', async () => {
-  await expect(Promise.try(() => resolveMaxMemoryMib(512, 2050))).rejects.toMatchObject({
-    code: 'BAD_REQUEST',
-  });
+test('#resolveMaxMemoryMib refuses a max below the memory as a bad request', () => {
+  expect(resolveMaxMemoryMib(512, 256)).toStrictEqual(
+    buildRefused('BAD_REQUEST', 'the max memory (256 MiB) is less than the memory (512 MiB)'),
+  );
 });
 
 test.each([
@@ -91,9 +85,12 @@ test.each([
 ])(
   '#resolveMaxMemoryMib refuses a growing imp of $memoryMib MiB and a max of $requested MiB',
   (row) => {
-    expect(() => resolveMaxMemoryMib(row.memoryMib, row.requested)).toThrow(
-      `an imp that grows needs a memory (${String(row.memoryMib)} MiB) and a max memory (${String(row.requested)} MiB) of whole 2 MiB blocks`,
-    );
+    expect(resolveMaxMemoryMib(row.memoryMib, row.requested)).toMatchObject({
+      code: 'BAD_REQUEST',
+      message: expect.stringContaining(
+        `an imp that grows needs a memory (${String(row.memoryMib)} MiB) and a max memory (${String(row.requested)} MiB) of whole 2 MiB blocks`,
+      ),
+    });
   },
 );
 
@@ -102,9 +99,12 @@ test('#resolveMaxMemoryMib takes an odd memory for an imp that does not grow', (
 });
 
 test('#resolveMaxMemoryMib says to raise the memory with a max past 4 times it', () => {
-  expect(() => resolveMaxMemoryMib(512, 2050)).toThrow(
-    'the max memory (2050 MiB) is more than 4 × the memory (2048 MiB)',
-  );
+  expect(resolveMaxMemoryMib(512, 2050)).toMatchObject({
+    code: 'BAD_REQUEST',
+    message: expect.stringContaining(
+      'the max memory (2050 MiB) is more than 4 × the memory (2048 MiB)',
+    ),
+  });
 });
 
 test('it refuses a max above 4 × the memory at create', async () => {
@@ -483,12 +483,12 @@ test('it keeps memory.max at the plugged size across a sleep and a wake', async 
 
   const before = await readFile(limitPath, 'utf8');
 
-  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.sleepImp);
+  await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
 
   invariant(!ctx.fake.alive.has(oldPID));
 
   await writeFile(procsPath, '');
-  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.wakeImp);
+  await withNamedImp(ctx.db, 'dev', ctx.imps.wakeImp);
 
   const woken = await readImpById(ctx.db, created.id);
 
@@ -577,11 +577,11 @@ test.each([
 
     const before = await readFile(limitPath, 'utf8');
 
-    await withNamedImp(ctx.db, 'dev', ctx.impd.imps.stopImp);
+    await withNamedImp(ctx.db, 'dev', ctx.imps.stopImp);
 
     const didRemoveCgroup = !existsSync(group);
 
-    await withNamedImp(ctx.db, 'dev', ctx.impd.imps.startImp);
+    await withNamedImp(ctx.db, 'dev', ctx.imps.startImp);
 
     const restarted = await readImpById(ctx.db, created.id);
 
@@ -662,9 +662,9 @@ test('it never limits a guest below its plugged memory in a sleep before any tic
 
   stub.memoryMaxWrites.length = 0;
 
-  const restarted = await ctx.restartImpd();
+  await ctx.restartImpd();
 
-  await withNamedImp(ctx.db, 'dev', restarted.imps.sleepImp);
+  await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
 
   const writes = stub.memoryMaxWrites.filter((write) => write.impId === created.id);
 

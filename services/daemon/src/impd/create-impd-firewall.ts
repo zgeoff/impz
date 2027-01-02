@@ -3,7 +3,7 @@ import { runChecked } from '@impz/shared/commands/run-checked';
 import type { Config } from '../config';
 import { deriveGuestIp6 } from '../core/drivers/network/derive-guest-ip6';
 import type { Ipv6Plan } from '../core/drivers/network/types';
-import { listImps } from '../core/rows/list-imps';
+import { listStoredImps } from '../core/write-imp/read-stored-imp';
 import { createNftRunner } from '../drivers/enforcement/create-nft-writer';
 import { createNftablesDriver } from '../drivers/enforcement/create-nftables-driver';
 import {
@@ -102,7 +102,7 @@ export function createImpdFirewall(
     secretTables: core.secretTables,
     imps: core.imps,
     listImps: async () => {
-      const imps = await listImps(deps.db);
+      const imps = await listStoredImps(deps.db);
 
       return imps.filter((imp) => imp.claim?.isHidden !== true);
     },

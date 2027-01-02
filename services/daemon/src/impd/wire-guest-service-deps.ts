@@ -9,9 +9,9 @@ import {
   SnapshotMetaSchema,
   encodeSnapshotServices,
 } from '../core/life/saved-memory/snapshot-meta';
-import { requireFreeHostLabel } from '../core/rows/require-free-host-label';
+import { checkFreeHostLabel } from '../core/rows/check-free-host-label';
 import type { openTableCore } from '../core/tables/open-table-core';
-import { buildRefused } from '../core/tables/refused';
+import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
 import type { OpenGuest } from '../core/uses/types';
@@ -36,7 +36,6 @@ import type { GuestServiceDeps } from './create-guest-parts';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { makeDeclaredRefusal } from './make-declared-refusal';
 import { makeGuestOpener } from './make-guest-opener';
-import { toCallerError } from './to-caller-error';
 import type { GuestRuntime } from './types';
 
 interface GuestServiceDrivers extends Pick<GuestServiceDeps, 'readLegacyServices' | 'clock'> {
@@ -60,11 +59,24 @@ export function wireGuestServiceDeps(
   const now = drivers.clock.now;
   const runtime = drivers.runtime;
 
+  const openGuest = makeGuestOpener({
+    openGuest: runtime.openGuest,
+    now,
+    toRefusal: toAddRefusal,
+  });
+
   return {
     readLegacyServices: drivers.readLegacyServices,
     clock: drivers.clock,
     guest: buildGuestServiceCalls(now, runtime.findPaths),
-    openGuest: makeGuestOpener({ openGuest: runtime.openGuest, now, toRefusal: toOpenRefusal }),
+    openGuest: async (...opening) => {
+      const opened = await openGuest(...opening);
+
+      // The runtime knows the imp by its ID. Without data, the API names it as the caller did.
+      return isRefused(opened) && opened.code === 'NOT_FOUND'
+        ? buildRefused(opened.code, opened.message)
+        : opened;
+    },
     access: createCallerChecks({ readCredential: core.readCredential, now }),
     encodeSnapshotServices,
     inOrder: createTurnQueue().runExclusive,
@@ -74,19 +86,8 @@ export function wireGuestServiceDeps(
     writeServicePorts: core.writeServicePorts,
     stopping: core.stopping,
     readCapturedServices: (id, trx) => readCapturedServices(core.readLegacyQueries(trx), id),
-    checkAddress: async (caller, trx, imp, servicePorts) => {
-      const checked = await toSettledResult(
-        requireFreeHostLabel(core.readLegacyQueries(trx), { ...imp, servicePorts }),
-      );
-
-      if (checked.status === 'fulfilled') {
-        return null;
-      }
-
-      const viewer = caller === null ? null : { principal: caller.principal, nowMs: now() };
-
-      return toAddRefusal(toCallerError(checked.reason, viewer));
-    },
+    checkAddress: (trx, imp, servicePorts) =>
+      checkFreeHostLabel(core.readLegacyQueries(trx), { ...imp, servicePorts }),
     log: {
       warn: (message, fields) => {
         getImpdLogger('imps').warning('{message}: {imp}: {error}', { message, ...fields });
@@ -177,13 +178,6 @@ function toGuestDefinition(def: Readonly<ServiceDef>): Parameters<typeof sendSer
     ...(def.user !== undefined && { user: def.user }),
     ...(def.restart !== undefined && { restart: def.restart }),
   };
-}
-
-// The runtime knows the imp by its ID. Without data, the API names it as the caller did.
-function toOpenRefusal(error: unknown): Refused {
-  const refused = toAddRefusal(error);
-
-  return refused.code === 'NOT_FOUND' ? buildRefused(refused.code, refused.message) : refused;
 }
 
 async function readCapturedServices(db: ImpQueries, id: string) {

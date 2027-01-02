@@ -1,7 +1,7 @@
 import type { AccessGrant, ForbiddenReason } from '@impz/api';
 import { ImpdError } from '../../platform/errors/impd-error';
 
-type ResourceKind =
+export type ResourceKind =
   | 'imp'
   | 'image'
   | 'image alias'

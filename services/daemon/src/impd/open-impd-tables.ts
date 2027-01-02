@@ -4,7 +4,7 @@ import { openTableCore } from '../core/tables/open-table-core';
 import type { ExtraTablePart } from '../core/tables/open-table-core';
 import type { Trx } from '../core/tables/types';
 import type { ClaimsSpec } from '../core/write-imp/claim';
-import { makeRequireCheck } from '../core/write-imp/make-require-check';
+import { makeCheckAsk } from '../core/write-imp/make-check-ask';
 import type { Activity } from '../core/write-imp/read-core-imp';
 import { openBrokerTables } from '../features/credential-broker/audit/open-broker-tables';
 import { createExposureStore } from '../features/public-exposure/create-exposure-store';
@@ -70,6 +70,6 @@ export async function openImpdTables(db: LoggedDatabase, options: Readonly<ImpdT
     writeImageMetadata: (trx: Trx, row: ImageRows['own']['image_file_metadata']) =>
       imageTables.insert(trx, 'image_file_metadata', row),
     readCredential,
-    requireCheck: makeRequireCheck({ transact: core.transact, readImp: core.imps.readImp }),
+    checkAsk: makeCheckAsk({ transact: core.transact, readImp: core.imps.readImp }),
   };
 }

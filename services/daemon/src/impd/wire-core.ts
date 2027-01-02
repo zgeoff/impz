@@ -4,6 +4,7 @@ import { createCore } from '../core/create-core';
 import type { CoreDrivers } from '../core/create-core';
 import type { Ipv6Plan } from '../core/drivers/network/types';
 import { findImpHandle } from '../core/drivers/vm/find-imp-handle';
+import { RefusalError } from '../core/errors/refusal-error';
 import { createLifeParts } from '../core/life/create-life-parts';
 import { getPoolChargeMib } from '../core/life/start/get-pool-charge-mib';
 import type { ImpActivity } from '../core/types';
@@ -32,7 +33,6 @@ import { writeImageUse } from './images/write-image-use';
 import type { ImpdDeps } from './impd-deps';
 import { makeImageTreeWriter } from './make-image-tree-writer';
 import { readImpdErrorCode } from './read-impd-error-code';
-import { requireAnswer } from './require-answer';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
 import type { ImpdTables } from './types';
 import { wireBootTemplates } from './wire-boot-templates';
@@ -41,7 +41,7 @@ import { wireVmDriver } from './wire-vm-driver';
 interface CoreSources {
   readonly tables: Pick<
     ImpdTables,
-    'encodeClaim' | 'files' | 'readClaimToken' | 'requireCheck' | 'transactions'
+    'checkAsk' | 'encodeClaim' | 'files' | 'readClaimToken' | 'transactions'
   >;
   readonly activity: ImpActivity;
   readonly storage: Pick<ImpdStorage, 'diskBudget' | 'publishingKeys'>;
@@ -136,7 +136,10 @@ export function wireCore(config: Config, deps: Readonly<ImpdDeps>, sources: Read
   const writeImageTree: CoreDrivers['writeImageTree'] = async (...tree) => {
     const refused = await writeTree(...tree);
 
-    requireAnswer(refused);
+    // a step of the stored operation that saves an image
+    if (refused !== null) {
+      throw new RefusalError(refused);
+    }
   };
 
   const core = createCore({
@@ -189,7 +192,7 @@ export function wireCore(config: Config, deps: Readonly<ImpdDeps>, sources: Read
     },
     parts: {
       life,
-      requireCheck: tables.requireCheck,
+      checkAsk: tables.checkAsk,
       encodeClaim: tables.encodeClaim,
       readClaimToken: tables.readClaimToken,
       readImage: (filesID) => readImageArtifact(deps.db, filesID),

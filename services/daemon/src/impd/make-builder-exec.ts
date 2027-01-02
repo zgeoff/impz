@@ -1,3 +1,5 @@
+import { RefusalError } from '../core/errors/refusal-error';
+import { isRefused } from '../core/tables/refused';
 import type { OpenImpGuest } from '../core/uses/create-guest-opener';
 import { openCountedStream } from '../core/uses/open-counted-stream';
 import type { ClaimToken } from '../core/write-imp/claim';
@@ -28,6 +30,11 @@ export function makeBuilderExec(deps: BuilderExecDeps) {
       { id: builder.id, by: 'impd', reference: builder.name },
       { countAs: 'exec', mode: 'wake', token },
     );
+
+    // a build's exec has no answer but its stream
+    if (isRefused(guest)) {
+      throw new RefusalError(guest);
+    }
 
     return openCountedStream(guest, () =>
       withConnectFailure({ imp: guest.imp.name, op: request.argv[0] ?? 'exec' }, () =>

@@ -1,8 +1,8 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
-import { buildRefused } from '../core/tables/refused';
-import { runSql } from '../test-utils/platform/run-sql';
-import { withImageTransaction } from './with-image-transaction';
+import { runSql } from '../../test-utils/platform/run-sql';
+import { buildRefused } from '../tables/refused';
+import { withRefusableTransaction } from './with-refusable-transaction';
 
 async function setupTest() {
   const db = await openMigratedCopy(() => 1000);
@@ -17,7 +17,7 @@ async function setupTest() {
 test('it keeps the writes of work that returns a value, and hands the value back', async () => {
   const ctx = await setupTest();
 
-  const answer = await withImageTransaction(ctx.db, async (trx) => {
+  const answer = await withRefusableTransaction(ctx.db, async (trx) => {
     await runSql(trx, "insert into notes values ('kept')");
 
     return 'done';
@@ -33,7 +33,7 @@ test('it drops the writes of work that returns a refusal, and hands the refusal 
 
   const refusal = buildRefused('CONFLICT', 'the name is taken', { kind: 'image', name: 'web' });
 
-  const answer = await withImageTransaction(ctx.db, async (trx) => {
+  const answer = await withRefusableTransaction(ctx.db, async (trx) => {
     await runSql(trx, "insert into notes values ('dropped')");
 
     return refusal;
@@ -49,7 +49,7 @@ test('it drops the writes of work that fails, and throws the failure on', async 
 
   const failure = new Error('the disk broke');
 
-  const working = withImageTransaction(ctx.db, async (trx) => {
+  const working = withRefusableTransaction(ctx.db, async (trx) => {
     await runSql(trx, "insert into notes values ('dropped')");
 
     throw failure;

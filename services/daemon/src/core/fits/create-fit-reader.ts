@@ -2,7 +2,7 @@ import type { Fit } from '@impz/api';
 import type { MemoryFit, RamUsage } from '../host-memory/types';
 import { isRefused } from '../tables/refused';
 import type { Refused } from '../tables/refused';
-import type { CheckFit, FitAsk, ShowError } from './types';
+import type { CheckFit, FitAsk } from './types';
 import { withRefusal } from './with-refusal';
 
 export interface FitReaderDeps {
@@ -25,7 +25,10 @@ interface FitQuestion {
   // template, so this caller hears the denial alone.
   readonly denied: Refused | null;
   readonly checks: readonly CheckFit[];
-  readonly showError: ShowError;
+
+  // cut what a rule answers or throws to what this caller may see, as a create's own answer is
+  readonly showRefusal: (refused: Refused) => Refused;
+  readonly showError: (error: unknown) => unknown;
 }
 
 export function createFitReader(deps: FitReaderDeps): (question: FitQuestion) => Promise<Fit> {
@@ -39,7 +42,7 @@ export function createFitReader(deps: FitReaderDeps): (question: FitQuestion) =>
 
     return {
       fits: reasons.length === 0,
-      reasons: reasons.map((refused) => toReason(refused)),
+      reasons: reasons.map((refused) => toReason(question.showRefusal(refused))),
       sleepsOthers: answers.includes('after-sleep'),
       freeMemoryMib:
         deps.budgetMib - use.usedMib - use.reservedMib - use.headroomMib - use.priorityKeptMib,
@@ -54,7 +57,7 @@ function readAnswers(
   question: FitQuestion,
 ): Promise<(MemoryFit | Refused | null)[]> {
   return Promise.all([
-    ...question.checks.map((check) => check(question.ask, question.showError)),
+    ...question.checks.map((check) => check(question.ask)),
     withRefusal(() => deps.readMemoryFit(question.ask), question.showError),
   ]);
 }

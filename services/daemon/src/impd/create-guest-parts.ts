@@ -1,5 +1,4 @@
 import type { Config } from '../config';
-import { isRefused } from '../core/tables/refused';
 import { createCheckpointPins } from '../features/checkpoints/create-checkpoint-pins';
 import { createCommands } from '../features/commands/create-commands';
 import { createGuestServices } from '../features/guest-services/create-guest-services';
@@ -11,7 +10,6 @@ import { createEndedSessions } from '../features/sign-in/sessions/create-ended-s
 import { readServePorts } from '../features/tailnet-names/read-serve-ports';
 import { createTunnels } from '../features/tunnels/create-tunnels';
 import { createWatchdog } from '../features/watchdog/create-watchdog';
-import { ImpdError } from '../platform/errors/impd-error';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
 import type { createPreparedSessions } from '../services/programs/create-prepared-sessions';
 import type { createPrograms } from '../services/programs/create-programs';
@@ -21,7 +19,6 @@ import { assemblePublicExposure } from './assemble-public-exposure';
 import { assembleTailnetNames } from './assemble-tailnet-names';
 import { assembleTelemetry } from './assemble-telemetry';
 import { buildCheckpointStore } from './build-checkpoint-store';
-import type { ForkHost } from './build-fork-deps';
 import { buildLeaseDeps } from './build-lease-deps';
 import { buildWatchdogDrivers } from './build-watchdog-drivers';
 import { createCommandDeps } from './create-command-deps';
@@ -219,16 +216,6 @@ export function createGuestParts(
     movesPart,
   ];
 
-  const holdServicePorts: ForkHost['holdServicePorts'] = async (id, hold) => {
-    const held = await guestServices.holdServicePorts(id, hold);
-
-    if (isRefused(held)) {
-      throw new ImpdError(held.code, { message: held.message, data: held.data });
-    }
-
-    return held;
-  };
-
   return {
     services,
     features,
@@ -237,7 +224,7 @@ export function createGuestParts(
     idleSleep,
     watchdog,
     sessions,
-    holdServicePorts,
+    holdServicePorts: guestServices.holdServicePorts,
     programAccess,
     checkpointPins: createCheckpointPins({ ...core, store: buildCheckpointStore(deps.db) }),
     endedSessions: createEndedSessions({ ...core, revocations, now }),

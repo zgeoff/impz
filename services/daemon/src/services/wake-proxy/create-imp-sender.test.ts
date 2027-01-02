@@ -95,6 +95,11 @@ test.each([
     { status: 503, retryAfter: '30', detail: 'orchard could not wake: work holds it' },
   ],
   [
+    'tailnet',
+    buildRefused('SERVICE_UNAVAILABLE', 'impd is stopping'),
+    { status: 503, retryAfter: null, detail: 'orchard could not wake: impd is stopping' },
+  ],
+  [
     'public',
     buildRefused('NOT_FOUND', 'it is gone'),
     { status: 404, retryAfter: null, detail: 'No public imp here.' },

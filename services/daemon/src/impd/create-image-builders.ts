@@ -1,8 +1,8 @@
 import { systemClock, toSettledResult } from '@zgeoff/std';
 import { checkStoredClaim } from '../core/claims/check-stored-claim';
-import { ImpClaimError } from '../core/claims/imp-claim-error';
 import { toCreateParams } from '../core/create/to-create-params';
 import type { RunCreateRequest } from '../core/create/types';
+import { isRefused } from '../core/tables/refused';
 import type { ClaimToken } from '../core/write-imp/claim';
 import { readStoredImp } from '../core/write-imp/read-stored-imp';
 import type { ImpDatabase } from '../platform/db/open-database';
@@ -14,7 +14,6 @@ import type { BuildersDeps } from '../services/images/builders/create-builders';
 import type { BuilderInput, Builders } from '../services/images/types';
 import { AgentWaitError } from '../vm/agent-client/agent-wait-error';
 import { buildImpdLog } from './build-impd-log';
-import { requireAnswer } from './require-answer';
 
 export interface ImageBuildersDeps extends Omit<
   BuildersDeps,
@@ -36,18 +35,17 @@ export function createImageBuilders(deps: ImageBuildersDeps): Builders {
     startTimer:
       deps.startTimer ??
       ((fire, durationMs) => startRealTimer(fire, durationMs, { isUnref: true })),
-    createImp: (builder) =>
-      deps.creates.runCreate({
+    createImp: async (builder) => {
+      const made = await deps.creates.runCreate({
         params: toCreateParams({ name: builder.name, image: builder.image }),
         principal: null,
         signal: builder.signal,
-        readInput: async () => {
-          const input = await builder.readInput();
+        readInput: builder.readInput,
+      });
 
-          return requireAnswer(input);
-        },
-      }),
-    probeStaleClaim: (id, token, error) => probeStaleClaim(deps.db, id, token, error),
+      return isRefused(made) ? made : null;
+    },
+    probeStaleClaim: (id, token, failure) => probeStaleClaim(deps.db, id, token, failure),
     isExecWaitError: (error) => error instanceof AgentWaitError,
   });
 }
@@ -56,13 +54,13 @@ async function probeStaleClaim(
   db: ImpDatabase,
   id: string,
   token: ClaimToken,
-  error: unknown,
+  failure: unknown,
 ): Promise<boolean> {
-  if (error instanceof ImpClaimError) {
-    return error.code === 'CLAIM_ENDED' || error.code === 'CLAIM_CHANGED';
+  if (isRefused(failure)) {
+    return failure.code === 'CLAIM_ENDED' || failure.code === 'CLAIM_CHANGED';
   }
 
-  if (!isImpdError(error, 'PARKED')) {
+  if (!isImpdError(failure, 'PARKED')) {
     return false;
   }
 

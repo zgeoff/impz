@@ -1,11 +1,12 @@
 import type { GuestArch } from '@impz/api';
 import { ImpdError } from '../errors/impd-error';
+import { findArchMismatch } from './find-arch-mismatch';
 
-// Refuses a part built for another architecture than the host's guests.
+// For a part that the host's own start needs, such as its kernel
 export function requireGuestArch(subject: string, found: GuestArch, host: GuestArch): void {
-  if (found !== host) {
-    throw new ImpdError('BAD_REQUEST', {
-      message: `${subject} is for ${found}, and this host boots ${host} guests`,
-    });
+  const mismatch = findArchMismatch(subject, found, host);
+
+  if (mismatch !== null) {
+    throw new ImpdError('BAD_REQUEST', { message: mismatch });
   }
 }

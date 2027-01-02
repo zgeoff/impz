@@ -1,4 +1,4 @@
-import { ImpClaimError } from '../../core/claims/imp-claim-error';
+import { requireAnswer } from '../core/require-answer';
 import { requireTestImpID } from './require-test-imp-id';
 import { resolveTestGrants } from './resolve-test-grants';
 import type { GrantHost } from './types';
@@ -18,7 +18,5 @@ export async function revokeGrant(
     by: { imp: () => Promise.resolve(null), secret: () => () => Promise.resolve(null) },
   });
 
-  if (refused !== null) {
-    throw new ImpClaimError(refused);
-  }
+  requireAnswer(refused);
 }

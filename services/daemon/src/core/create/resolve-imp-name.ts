@@ -2,10 +2,10 @@ import { formatHostLabel } from '@impz/api';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readAddressRefusal } from '../rows/read-address-refusal';
 import type { ServicePorts } from '../rows/service-ports-schema';
+import { findReservedService } from './check-free-name';
 import { GENERATED_NAME_PREFIX } from './constants';
 import { findHttpsLabel } from './find-https-label';
 import type { HttpsHosts } from './find-https-label';
-import { findReservedService } from './require-free-name';
 
 interface NamingContext {
   readonly db: ImpDatabase;

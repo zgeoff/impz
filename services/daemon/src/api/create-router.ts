@@ -1,5 +1,6 @@
 import { callerContract, procedureOwners, publicParts } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
+import type { Refused } from '../core/tables/refused';
 import type { Access } from '../services/access/types';
 import { createImplementer } from './create-implementer';
 import { createProcedureRegistry } from './create-procedure-registry';
@@ -11,6 +12,9 @@ export interface RouterDeps {
 
   // the error as the caller may read it, such as without the imps that it can't see
   readonly toCallerError: (error: unknown, viewer: LiveCredential) => unknown;
+
+  // the same for a refusal that a part returns
+  readonly showRefusal: (refused: Refused, viewer: LiveCredential) => Refused;
 
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
   readonly now: () => number;

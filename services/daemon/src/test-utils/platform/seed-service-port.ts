@@ -1,10 +1,11 @@
 import { appendImpChange } from '../../core/events/append-imp-change';
+import { checkFreeHostLabel } from '../../core/rows/check-free-host-label';
 import { captureImpBefore } from '../../core/rows/observe-imp-writes';
-import { requireFreeHostLabel } from '../../core/rows/require-free-host-label';
 import type { ServicePorts } from '../../core/rows/service-ports-schema';
 import { toImpRecord } from '../../core/rows/to-imp-record';
 import { withImpTransaction } from '../../core/rows/with-imp-transaction';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { requireAnswer } from '../core/require-answer';
 
 interface ServicePortChange {
   readonly service: string;
@@ -50,7 +51,9 @@ export function seedServicePort(
     const servicePorts: ServicePorts = Object.fromEntries(held);
 
     if (change.port !== null) {
-      await requireFreeHostLabel(trx, { ...imp, servicePorts });
+      const refused = await checkFreeHostLabel(trx, { ...imp, servicePorts });
+
+      requireAnswer(refused);
     }
 
     await captureImpBefore(trx, id);

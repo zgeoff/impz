@@ -128,10 +128,7 @@ export function createServiceAddresses(deps: AddressDeps) {
 
         if (isRefused(named)) {
           const isAboutAddress = named.code === 'CONFLICT' || named.code === 'BAD_REQUEST';
-
-          const detailed = isAboutAddress
-            ? await deps.checkAddress(from.caller, trx, imp, servicePorts)
-            : null;
+          const detailed = isAboutAddress ? await deps.checkAddress(trx, imp, servicePorts) : null;
 
           return detailed ?? named;
         }

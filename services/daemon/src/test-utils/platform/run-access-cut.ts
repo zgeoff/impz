@@ -2,10 +2,10 @@ import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-
 import invariant from 'tiny-invariant';
 import { CREDENTIAL_TOOLS } from '../../impd/credential-tools';
 import { openStandaloneAccessTables } from '../../impd/open-standalone-access-tables';
-import { requireAnswer } from '../../impd/require-answer';
 import type { ImpTransaction } from '../../platform/db/open-database';
 import { loadTokenStore } from '../../services/access/auth/token-store';
 import { writeApiCall } from '../../services/access/storage/list-api-calls';
+import { requireAnswer } from '../core/require-answer';
 
 const [path, action, moment] = process.argv.slice(2);
 

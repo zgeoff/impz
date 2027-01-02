@@ -4,7 +4,7 @@ import type { Config } from '../config';
 import { formatOperationPrincipal } from '../core/events/format-operation-principal';
 import type { DiskBudget } from '../core/files/disk-budget';
 import type { openTableCore } from '../core/tables/open-table-core';
-import { buildRefused } from '../core/tables/refused';
+import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { HeldImp } from '../core/turns/types';
 import type { Captures } from '../core/types';
@@ -34,7 +34,7 @@ interface CheckpointHost {
   readonly now: () => number;
   readonly files: CheckpointDeps['files'];
   readonly begin: CheckpointDeps['begin'];
-  readonly withImp: <T>(ask: CallAsk, work: (held: HeldImp) => Promise<T>) => Promise<T>;
+  readonly withImp: <T>(ask: CallAsk, work: (held: HeldImp) => Promise<T>) => Promise<T | Refused>;
   readonly captureDisk: Captures['captureDisk'];
   readonly startRestore: (imp: HeldImp, source: RestoreSource, ask: CallAsk) => Promise<unknown>;
   readonly storage: Pick<StorageBackend, 'readPartState'>;
@@ -120,9 +120,9 @@ export function buildCheckpointDeps(
 
 async function refuseCancelled(work: Promise<unknown>): Promise<Refused | null> {
   try {
-    await work;
+    const ended = await work;
 
-    return null;
+    return isRefused(ended) ? ended : null;
   } catch (error) {
     if (isImpdError(error, 'CANCELLED')) {
       return buildRefused(error.code, error.message);

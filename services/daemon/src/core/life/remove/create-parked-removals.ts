@@ -5,13 +5,16 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import type { ImpTransaction } from '../../../platform/db/open-database';
 import { ImpdError } from '../../../platform/errors/impd-error';
-import { requireHeldClaim } from '../../claims/require-held-claim';
+import { checkHeldClaim } from '../../claims/check-held-claim';
 import type { WorkID } from '../../drivers/disk/types';
-import { buildStoppingError } from '../../errors/build-not-found-error';
+import { buildStoppingRefusal } from '../../errors/build-stopping-refusal';
 import { formatOperationPrincipal } from '../../events/format-operation-principal';
 import type { ImpRecord } from '../../rows/list-imps';
 import { publishAfterCommit } from '../../rows/observe-imp-writes';
-import { withImpTransaction } from '../../rows/with-imp-transaction';
+import { withRefusableTransaction } from '../../rows/with-refusable-transaction';
+import { withRefusalRollback } from '../../rows/with-refusal-rollback';
+import { isRefused } from '../../tables/refused';
+import type { Refused } from '../../tables/refused';
 import { isHeldRecord } from '../../turns/is-held-record';
 import type { HeldRecord } from '../../turns/types';
 import type { WorkCaller } from '../../write-imp/ask';
@@ -25,7 +28,7 @@ import { stopRemovedImp } from './stop-removed-imp';
 import type { ParkedEntry, RemovalCalls } from './types';
 
 export interface StoredRemovals {
-  readonly remove: (imp: HeldRecord, caller?: WorkCaller) => Promise<void>;
+  readonly remove: (imp: HeldRecord, caller?: WorkCaller) => Promise<Refused | null>;
 
   // goes on with a removal that a restart cut, under its imp's turn
   readonly resume: (imp: HeldRecord, operationID: string) => Promise<void>;
@@ -149,7 +152,11 @@ export function createParkedRemovals(deps: RemovalDeps) {
     },
   });
 
-  const remove = async (calls: RemovalCalls, imp: HeldRecord, caller?: WorkCaller) => {
+  const remove = async (
+    calls: RemovalCalls,
+    imp: HeldRecord,
+    caller?: WorkCaller,
+  ): Promise<Refused | null> => {
     invariant(isHeldRecord(imp), 'removal requires a live imp lock');
 
     const parked = calls.listParked().filter((entry) => entry.impIds.includes(imp.id));
@@ -161,7 +168,7 @@ export function createParkedRemovals(deps: RemovalDeps) {
       target: ImpRecord,
       rows: RemovalRows,
       params?: z.infer<typeof RemovalSchema>,
-    ) => {
+    ): Promise<Refused | null> => {
       const guard =
         params === undefined ? undefined : { kind: REMOVE_KIND, targetId: target.id, params };
 
@@ -187,22 +194,23 @@ export function createParkedRemovals(deps: RemovalDeps) {
       invariant(work);
 
       if (work.state === 'queued' || work.state === 'running') {
-        throw buildStoppingError();
+        return buildStoppingRefusal();
       }
 
       invariant(work.state === 'succeeded', 'Removal did not finish');
+
+      return null;
     };
 
     if (pending !== undefined) {
       const rows = await deps.prepareRemoval(imp);
 
-      if (caller !== undefined) {
-        await withImpTransaction(calls.db, (trx) => caller.requireAllowed(trx));
-      }
+      const denied =
+        caller === undefined
+          ? null
+          : await withRefusableTransaction(calls.db, (trx) => caller.checkAllowed(trx));
 
-      await run(pending.id, imp, rows);
-
-      return;
+      return denied ?? run(pending.id, imp, rows);
     }
 
     // Builder and backup cleanup can run before deferred removals have taken their turns.
@@ -211,19 +219,27 @@ export function createParkedRemovals(deps: RemovalDeps) {
     if (
       open.some((work) => work.targetId === imp.id && !parked.some((entry) => entry.id === work.id))
     ) {
-      throw buildStoppingError();
+      return buildStoppingRefusal();
     }
 
     const rows = await deps.prepareRemoval(imp);
 
+    const parkedIDs = parked.map((entry) => entry.id);
     const planned: { id?: string; params?: z.infer<typeof RemovalSchema> } = {};
 
-    await runner.failParked(
-      parked.map((entry) => entry.id),
-      async (trx, at) => {
-        await caller?.requireAllowed(trx);
+    const refused = await withRefusalRollback((refuse) =>
+      runner.failParked(parkedIDs, async (trx, at) => {
+        const denied = await caller?.checkAllowed(trx);
 
-        await requireHeldClaim(trx, imp, 'remove');
+        if (isRefused(denied)) {
+          refuse(denied);
+        }
+
+        const unheld = await checkHeldClaim(trx, imp, 'remove');
+
+        if (unheld !== null) {
+          refuse(unheld);
+        }
 
         const vmIds = new Set<string>();
 
@@ -288,12 +304,16 @@ export function createParkedRemovals(deps: RemovalDeps) {
 
         planned.id = queued.operationId;
         planned.params = params;
-      },
+      }),
     );
+
+    if (isRefused(refused)) {
+      return refused;
+    }
 
     invariant(planned.id !== undefined, 'the removal is queued with the end of the parked work');
 
-    await run(planned.id, imp, rows, planned.params);
+    return run(planned.id, imp, rows, planned.params);
   };
 
   return {

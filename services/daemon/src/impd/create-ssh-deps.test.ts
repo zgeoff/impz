@@ -39,7 +39,7 @@ async function setupTest() {
         checkStoredImp: answerUnexpected,
       },
       runtime: {
-        openGuest: harness.imps.openGuest,
+        openGuest: harness.impd.imps.openGuest,
         findPaths: (id) => buildTestVmPaths(harness.dataDir, id),
       },
       keys: {

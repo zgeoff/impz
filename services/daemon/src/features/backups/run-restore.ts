@@ -127,7 +127,11 @@ export async function runRestore(
       servicePorts: imp.servicePorts,
     };
 
-    deps.imps.requireFreeName(claim);
+    const reserved = deps.imps.checkFreeName(claim);
+
+    if (reserved !== null) {
+      throw new BackupError(reserved.code, reserved.message);
+    }
 
     requireRestorableName(deps.findNameRefusal, claimed, claim);
 

@@ -79,7 +79,7 @@ export interface TemplateDeps<Published> {
     call: Caller,
     signal: AbortSignal,
     work: (held: HeldSource) => Promise<T>,
-  ) => Promise<T>;
+  ) => Promise<T | Refused>;
 
   // names the files in one transaction, and drops them when it refuses
   readonly publishImage: (files: FilesID, image: NewTemplate) => Promise<Published | Refused>;

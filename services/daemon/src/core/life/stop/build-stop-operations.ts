@@ -23,7 +23,7 @@ export interface StopOperations {
     imp: HeldRecord,
     how: 'asked' | 'forced',
     owner?: StopOwner,
-  ) => Promise<HeldRecord>;
+  ) => Promise<HeldRecord | Refused>;
 
   readonly sleepImpVm: (
     imp: HeldRecord,

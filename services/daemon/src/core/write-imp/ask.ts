@@ -18,14 +18,14 @@ export interface Ask {
 // decides on the imp as it is now, inside the write
 export type Check = (trx: Trx, imp: Imp) => Promise<Refused | null>;
 
-// Runs a check on the imp as it is now, and throws its refusal. It runs in the transaction given,
-// or in one of its own. The reference names the imp in an error.
-export type RequireCheck = (
+// Runs a check on the imp as it is now. It runs in the transaction given, or in one of its own. The
+// reference names the imp in a refusal.
+export type CheckAsk = (
   id: ImpID,
   by: Check,
   reference: string,
   within?: ImpTransaction,
-) => Promise<void>;
+) => Promise<Refused | null>;
 
 // The imp that a call acts on. Only its ID finds it, so a name that is used again never leads to
 // another imp. The check runs after each wait: once the call has the imp's turn, and again once a
@@ -42,10 +42,10 @@ export interface CallAsk extends Pick<Ask, 'by'> {
 }
 
 // On whose word stored work starts. Call the check in the transaction that stores the work, so that
-// no change of the imp or of the caller's rights lands between the two. It throws a refusal.
+// no change of the imp or of the caller's rights lands between the two.
 export interface WorkCaller {
   readonly id: PrincipalId;
-  readonly requireAllowed: (trx: ImpTransaction) => Promise<void>;
+  readonly checkAllowed: (trx: ImpTransaction) => Promise<Refused | null>;
 }
 
 // the same for a call that names no imp

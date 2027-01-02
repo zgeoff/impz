@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { buildMockImpRecord } from '../../test-utils/core/build-mock-imp-record';
+import { buildRefused } from '../tables/refused';
 import { createTurns } from './create-turns';
 
 function setupTest() {
@@ -245,12 +245,13 @@ test('#withImp refuses to wait for a second imp while it holds one', async () =>
 
 test('#withImp refuses ordinary work after admission closes', async () => {
   const ctx = setupTest();
+  const closing = buildRefused('SERVICE_UNAVAILABLE', 'closing');
 
-  ctx.turns.stopAdmission(new Error('closing'));
+  ctx.turns.stopAdmission(closing);
 
-  await expect(ctx.turns.withImp('orchard', () => Promise.resolve('late'))).rejects.toThrow(
-    'closing',
-  );
+  const answer = await ctx.turns.withImp('orchard', () => Promise.resolve('late'));
+
+  expect(answer).toStrictEqual(closing);
 });
 
 test('#withImp refuses work that still waits for its turn when admission closes', async () => {
@@ -263,24 +264,26 @@ test('#withImp refuses work that still waits for its turn when admission closes'
     return ctx.gate.promise;
   });
 
-  const waiting = toSettledResult(ctx.turns.withImp('orchard', () => Promise.resolve('late')));
+  const waiting = ctx.turns.withImp('orchard', () => Promise.resolve('late'));
 
   await taken.promise;
 
-  ctx.turns.stopAdmission(new Error('closing'));
+  const closing = buildRefused('SERVICE_UNAVAILABLE', 'closing');
+
+  ctx.turns.stopAdmission(closing);
   ctx.gate.resolve();
 
   await first;
 
   const waited = await waiting;
 
-  expect(waited).toStrictEqual({ status: 'rejected', reason: new Error('closing') });
+  expect(waited).toStrictEqual(closing);
 });
 
 test('#tryWithImp skips work after admission closes', async () => {
   const ctx = setupTest();
 
-  ctx.turns.stopAdmission(new Error('closing'));
+  ctx.turns.stopAdmission(buildRefused('SERVICE_UNAVAILABLE', 'closing'));
 
   const result = await ctx.turns.tryWithImp('orchard', () => Promise.resolve('late'));
 
@@ -293,23 +296,27 @@ test('#observe invalidates an observation when admission closes', () => {
 
   onTestFinished(read.end);
 
-  ctx.turns.stopAdmission(new Error('closing'));
+  ctx.turns.stopAdmission(buildRefused('SERVICE_UNAVAILABLE', 'closing'));
 
-  expect(read.isFree).toThrow('closing');
+  expect(read.isFree()).toBeFalse();
 });
 
-test('#observe refuses a new observation after admission closes', () => {
+test('#observe finds no imp free after admission closes', () => {
   const ctx = setupTest();
 
-  ctx.turns.stopAdmission(new Error('closing'));
+  ctx.turns.stopAdmission(buildRefused('SERVICE_UNAVAILABLE', 'closing'));
 
-  expect(() => ctx.turns.observe('orchard')).toThrow('closing');
+  const read = ctx.turns.observe('orchard');
+
+  onTestFinished(read.end);
+
+  expect(read.isFree()).toBeFalse();
 });
 
 test('#withImp lets shutdown take a fresh turn after admission closes', async () => {
   const ctx = setupTest();
 
-  ctx.turns.stopAdmission(new Error('closing'));
+  ctx.turns.stopAdmission(buildRefused('SERVICE_UNAVAILABLE', 'closing'));
 
   const result = await ctx.turns.withImp('orchard', () => Promise.resolve('slept'), {
     isShutdown: true,
@@ -321,7 +328,7 @@ test('#withImp lets shutdown take a fresh turn after admission closes', async ()
 test('#withImp refuses a nested shutdown turn after admission closes', async () => {
   const ctx = setupTest();
 
-  ctx.turns.stopAdmission(new Error('closing'));
+  ctx.turns.stopAdmission(buildRefused('SERVICE_UNAVAILABLE', 'closing'));
 
   const nested = ctx.turns.withImp(
     'orchard',

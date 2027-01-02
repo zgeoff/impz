@@ -140,7 +140,7 @@ export function createSessions(deps: SessionsDeps) {
   const readObserved = async (call: Call) => {
     const opened = await toSettledResult(deps.lookAtGuest(call.imp));
 
-    if (opened.status === 'rejected') {
+    if (opened.status === 'rejected' || isRefused(opened.value)) {
       return null;
     }
 

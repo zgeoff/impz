@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
-import { ignoreRejection } from '@zgeoff/std';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { isRefused } from '../../../core/tables/refused';
 import type { Refused } from '../../../core/tables/refused';
 import type { Log } from '../../../core/tables/types';
@@ -20,7 +20,7 @@ import { createGuestExec } from './create-guest-exec';
 const REMOVE_RETRY_MS = 30_000;
 
 interface BuilderImps extends BuilderExecBackend {
-  readonly destroyImpId: (id: string, token?: ClaimToken) => Promise<void>;
+  readonly destroyImpId: (id: string, token?: ClaimToken) => Promise<Refused | null>;
 }
 
 export interface BuildersDeps {
@@ -34,10 +34,10 @@ export interface BuildersDeps {
   readonly log: Log;
   readonly imps: BuilderImps;
 
-  readonly createImp: (builder: NewBuilder) => Promise<unknown>;
+  readonly createImp: (builder: NewBuilder) => Promise<Refused | null>;
 
-  // whether a removal failed because the builder's claim ended or changed
-  readonly probeStaleClaim: (id: string, token: ClaimToken, error: unknown) => Promise<boolean>;
+  // whether a removal was refused, or failed, because the builder's claim ended or changed
+  readonly probeStaleClaim: (id: string, token: ClaimToken, failure: unknown) => Promise<boolean>;
 
   // whether the guest's agent sent no exec start inside its limit
   readonly isExecWaitError: (error: unknown) => error is Error;
@@ -68,26 +68,32 @@ export function createBuilders(deps: BuildersDeps): Builders {
     name: string,
     token: ClaimToken,
   ): Promise<RemovalOutcome> => {
-    try {
-      await deps.imps.destroyImpId(id, token);
+    const removal = await toSettledResult(deps.imps.destroyImpId(id, token));
 
+    const failure: unknown = removal.status === 'rejected' ? removal.reason : removal.value;
+
+    if (failure === null) {
       return 'removed';
-    } catch (error) {
-      const isStale = await deps.probeStaleClaim(id, token, error);
-
-      if (isStale) {
-        return 'stale';
-      }
-
-      if (!deps.stopping.aborted) {
-        deps.log.error(
-          'image build: the builder survives its removal, tried again every {retryS} s: {error}',
-          { imp: name, retryS: REMOVE_RETRY_MS / 1000, error: getErrorMessage(error) },
-        );
-      }
-
-      return 'retry';
     }
+
+    const isStale = await deps.probeStaleClaim(id, token, failure);
+
+    if (isStale) {
+      return 'stale';
+    }
+
+    if (!deps.stopping.aborted) {
+      deps.log.error(
+        'image build: the builder survives its removal, tried again every {retryS} s: {error}',
+        {
+          imp: name,
+          retryS: REMOVE_RETRY_MS / 1000,
+          error: isRefused(failure) ? failure.message : getErrorMessage(failure),
+        },
+      );
+    }
+
+    return 'retry';
   };
 
   const removeLater = (id: string, name: string, token: ClaimToken): void => {
@@ -175,7 +181,7 @@ export function createBuilders(deps: BuildersDeps): Builders {
       const token = claims.buildToken(key);
 
       try {
-        await deps.createImp({
+        const refused = await deps.createImp({
           name,
           image: BUILDER_IMAGE,
           signal,
@@ -208,6 +214,10 @@ export function createBuilders(deps: BuildersDeps): Builders {
             };
           },
         });
+
+        if (refused !== null) {
+          return refused;
+        }
 
         const exec = createGuestExec(
           (request) => deps.imps.openBuilderExec({ id, name, project: null }, request, token),

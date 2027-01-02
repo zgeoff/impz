@@ -1125,9 +1125,9 @@ test('it retries pending disk growth on the first wake of a memory fork', async 
 
   ctx.fake.queue('grow', 'fail');
 
-  await expect(
-    withNamedImp(ctx.db, 'dev', (ask) => ctx.impd.imps.resizeDisk(ask, 8)),
-  ).rejects.toThrow('the disk grew');
+  await expect(withNamedImp(ctx.db, 'dev', (ask) => ctx.imps.resizeDisk(ask, 8))).rejects.toThrow(
+    'the disk grew',
+  );
 
   const fork = await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 

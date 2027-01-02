@@ -29,7 +29,7 @@ async function setupTest() {
     imps: {
       // a wake sets the row's address back to the slot's, and the echo listens on loopback
       openGuest: async (name, options) => {
-        const running = await impd.imps.openGuest(name, options);
+        const running = await harness.imps.openGuest(name, options);
 
         return { ...running, imp: { ...running.imp, ip: '127.0.0.1' } };
       },
@@ -43,6 +43,7 @@ async function setupTest() {
   return {
     db,
     impd,
+    imps: harness.imps,
     stack,
     echo,
     proxy,
@@ -413,7 +414,7 @@ test('it wakes no imp for plain http on the domain', async () => {
 
   await ctx.impd.imps.createImp({ name: 'web' });
 
-  await withNamedImp(ctx.db, 'web', ctx.impd.imps.sleepImp);
+  await withNamedImp(ctx.db, 'web', ctx.imps.sleepImp);
 
   listeners.setAddresses(['127.0.0.1']);
 

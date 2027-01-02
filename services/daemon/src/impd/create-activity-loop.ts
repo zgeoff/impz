@@ -2,6 +2,8 @@ import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import { isGuestExpected } from '../core/claims/is-guest-expected';
+import { RefusalError } from '../core/errors/refusal-error';
+import { isRefused } from '../core/tables/refused';
 import type { ImpID } from '../core/tables/types';
 import type { OpenImpGuest } from '../core/uses/create-guest-opener';
 import type { Imp } from '../core/write-imp/imp';
@@ -63,6 +65,11 @@ export function createActivityLoop(
       const ask = { id: imp.id, by: 'impd', reference: formatImpRef(imp) } as const;
 
       const guest = await imps.openGuest(ask, { countAs: null, mode: 'now' });
+
+      // the loop logs why it could not look
+      if (isRefused(guest)) {
+        throw new RefusalError(guest);
+      }
 
       const vmID = guest.imp.state === 'running' ? guest.imp.vmID : null;
 

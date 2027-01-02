@@ -46,6 +46,7 @@ function setupTest() {
         procedure: { declaration, path: 'fruit.open', handle: mock(() => Promise.resolve(value)) },
         errors: { OFFLINE: {} },
         refusals,
+        showRefusal: (refused) => refused,
       },
       {},
       request,

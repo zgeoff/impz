@@ -2,18 +2,18 @@ import { getErrorMessage } from '@impz/shared';
 import { toSettledResult, toTagged } from '@zgeoff/std';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { buildImpClashError } from '../create/build-imp-clash-error';
-import { requireFreeName } from '../create/require-free-name';
-import { requireProjectImpName } from '../create/require-project-imp-name';
+import { checkFreeName } from '../create/check-free-name';
+import { checkProjectImpName } from '../create/check-project-imp-name';
 import { resolveCpuSettings } from '../create/resolve-cpu-settings';
-import { ImpClashError } from '../rows/imp-clash-error';
 import type { CpuSettings, ImpRecord } from '../rows/list-imps';
 import { updateImpSettings } from '../rows/update-imp-settings';
-import { buildInvalidStateError } from '../state/build-invalid-state-error';
+import { buildInvalidStateRefusal } from '../state/build-invalid-state-refusal';
+import { isRefused } from '../tables/refused';
+import type { Refused } from '../tables/refused';
 import type { ImpID } from '../tables/types';
 import type { ImpTurns } from '../turns/create-imp-turns';
 import { toHeldRecord } from '../turns/to-held-record';
-import type { CallAsk, RequireCheck } from './ask';
+import type { CallAsk, CheckAsk } from './ask';
 import { formatAskedImp } from './format-asked-imp';
 import { resolveImpBecomes } from './resolve-imp-becomes';
 import { toImpAttributes } from './to-imp-attributes';
@@ -39,12 +39,12 @@ export interface UpdatedImp {
 interface UpdateImpParts {
   readonly context: {
     readonly db: ImpDatabase;
-    readonly config: { readonly https: Parameters<typeof requireFreeName>[0] };
+    readonly config: { readonly https: Parameters<typeof checkFreeName>[0] };
     readonly host: {
       readonly hostCpus: number;
       readonly setLimits?: (impID: string, vmID: string, cpu: CpuSettings) => Promise<void>;
     };
-    readonly requireCheck: RequireCheck;
+    readonly checkAsk: CheckAsk;
   };
   readonly turns: Pick<ImpTurns, 'withImp'>;
 }
@@ -56,7 +56,7 @@ export function updateImp(
   parts: UpdateImpParts,
   ask: CallAsk,
   change: ImpUpdate,
-): Promise<UpdatedImp> {
+): Promise<UpdatedImp | Refused> {
   const context = parts.context;
 
   return parts.turns.withImp(
@@ -66,14 +66,23 @@ export function updateImp(
       const vcpus = change.vcpus ?? imp.vcpus;
 
       if (vcpus !== imp.vcpus && imp.state !== 'stopped') {
-        throw buildInvalidStateError(imp.state, ['stopped'], 'change the vCPU count of');
+        return buildInvalidStateRefusal(imp.state, ['stopped'], 'change the vCPU count of');
       }
 
       const cpu = resolveCpuSettings(change, imp.cpu, context.host.hostCpus);
 
-      if (becomes.project !== imp.project) {
-        requireProjectImpName(imp.name, becomes.project);
-        requireFreeName(context.config.https, imp.name, becomes.project, imp.servicePorts);
+      if (isRefused(cpu)) {
+        return cpu;
+      }
+
+      const misplaced =
+        becomes.project === imp.project
+          ? null
+          : (checkProjectImpName(imp.name, becomes.project) ??
+            checkFreeName(context.config.https, imp.name, becomes.project, imp.servicePorts));
+
+      if (misplaced !== null) {
+        return misplaced;
       }
 
       const by = ask.by;
@@ -86,13 +95,13 @@ export function updateImp(
         ...(change.labels !== undefined && { labels: becomes.labels }),
         ...(by !== 'impd' && {
           check: (trx) =>
-            context.requireCheck(toTagged<ImpID>(imp.id), by, formatAskedImp(ask, imp), trx),
+            context.checkAsk(toTagged<ImpID>(imp.id), by, formatAskedImp(ask, imp), trx),
         }),
-      }).catch((error: unknown) => {
-        throw error instanceof ImpClashError
-          ? buildImpClashError(error, becomes.project, imp.name)
-          : error;
       });
+
+      if (isRefused(updated)) {
+        return updated;
+      }
 
       const warning =
         imp.state === 'running' && (change.cpuLimit !== undefined || change.cpuWeight !== undefined)

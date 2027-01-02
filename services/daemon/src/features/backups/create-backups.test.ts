@@ -43,7 +43,7 @@ async function setupTest() {
         now: host.now,
         backup: buildMockBackupConfig({ intervalS }),
       },
-      requireLive: () => Promise.reject(new Error('This test makes no call.')),
+      readLive: () => Promise.reject(new Error('This test makes no call.')),
       begin: () => Promise.reject(new Error('This test makes no call.')),
       runOperation: () => Promise.reject(new Error('This test makes no call.')),
     });

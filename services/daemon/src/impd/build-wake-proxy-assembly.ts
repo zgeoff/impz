@@ -1,7 +1,7 @@
 import type { Config } from '../config';
-import { ImpClaimError } from '../core/claims/imp-claim-error';
 import { deriveSlotAddress } from '../core/drivers/network/derive-slot-address';
 import { buildRefused } from '../core/tables/refused';
+import type { Refused } from '../core/tables/refused';
 import type { OpenImpGuest } from '../core/uses/create-guest-opener';
 import { isImpdError } from '../platform/errors/impd-error';
 import { openUpstreamSocket } from '../platform/http/open-upstream-socket';
@@ -22,7 +22,7 @@ interface WakeProxyAssembly extends Omit<WakeProxyDeps, 'imps'> {
 interface ProxyDrivers
   extends Pick<ImpdDeps, 'proxyPorts'>, Pick<WakeProxyAssembly, 'readTailnetHost'> {
   readonly peers: ForwardedPeers;
-  readonly openGuest: (...opening: Parameters<OpenImpGuest>) => Promise<OpenedGuest>;
+  readonly openGuest: (...opening: Parameters<OpenImpGuest>) => Promise<OpenedGuest | Refused>;
 }
 
 export function buildWakeProxyAssembly(
@@ -52,10 +52,7 @@ export function buildWakeProxyAssembly(
           { mode: 'wake', countAs: 'proxy', isRequest: true, signal },
         );
       } catch (error) {
-        if (error instanceof ImpClaimError) {
-          return error.refusal;
-        }
-
+        // the imp went while it woke
         if (isImpdError(error, 'NOT_FOUND')) {
           return buildRefused(error.code, error.message);
         }

@@ -1,5 +1,6 @@
 import { toSettledResult } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
+import { isStoredEnd } from '../core/errors/build-stored-end-refusal';
 import type { Begun } from '../core/events/types';
 import { isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
@@ -44,19 +45,22 @@ export async function answerChange<T, Result>(
   if (outcome.status === 'rejected') {
     const failure = options.showFailure(outcome.reason);
 
-    // impd is stopping, and settles the work at its next start, so it has not failed yet
-    if (operationID === null || failure.code === 'SERVICE_UNAVAILABLE') {
+    if (operationID === null || isUnsettled(failure)) {
       throw outcome.reason;
     }
 
     return buildFailedAnswer(operationID, failure);
   }
 
-  if (isRefused(outcome.value)) {
-    return operationID === null ? outcome.value : buildFailedAnswer(operationID, outcome.value);
+  const value = outcome.value;
+
+  if (isRefused(value)) {
+    return operationID === null || (isUnsettled(value) && !isStoredEnd(value))
+      ? value
+      : buildFailedAnswer(operationID, value);
   }
 
-  const result = await show(outcome.value);
+  const result = await show(value);
 
   return isRefused(result) ? result : { operationID, state: 'succeeded', result, error: null };
 }
@@ -90,6 +94,11 @@ async function waitForEnd<T>(options: AnswerOptions, ended: Promise<T>): Promise
   } finally {
     cancel();
   }
+}
+
+// impd is stopping, and settles the work at its next start, so it has not failed yet
+function isUnsettled(failure: Failure): boolean {
+  return failure.code === 'SERVICE_UNAVAILABLE';
 }
 
 function buildFailedAnswer(operationID: string, failure: Failure): Changed<never> {

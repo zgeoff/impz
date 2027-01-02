@@ -3,6 +3,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { buildMockNewImp } from '../../test-utils/core/build-mock-new-imp';
+import { requireAnswer } from '../../test-utils/core/require-answer';
 import { buildCommitGate } from '../../test-utils/platform/build-commit-gate';
 import { createImp } from '../../test-utils/platform/create-imp';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
@@ -39,7 +40,7 @@ test('it moves a creating imp to stopped', async () => {
     return updateLockedImpState(ctx.db, locked[RECORD], { kind: 'stopped' });
   });
 
-  expect(stopped.state).toBe('stopped');
+  expect(stopped).toMatchObject({ state: 'stopped' });
 });
 
 test('it refuses a move the lifecycle table does not list', async () => {
@@ -80,7 +81,9 @@ test('it refuses a record kept past the callback that held its lock', async () =
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  const kept = await ctx.turns.withImpId(imp.id, (locked) => Promise.resolve(locked));
+  const answer = await ctx.turns.withImpId(imp.id, (locked) => Promise.resolve(locked));
+
+  const kept = requireAnswer(answer);
 
   invariant(kept);
 
@@ -218,7 +221,7 @@ test('it rolls back a detached write that gets the database after its turn expir
     resume.resolve();
   });
 
-  const queued = await ctx.turns.withImpId(imp.id, async (held) => {
+  const answer = await ctx.turns.withImpId(imp.id, async (held) => {
     invariant(held);
 
     const entered = Promise.withResolvers<void>();
@@ -236,6 +239,7 @@ test('it rolls back a detached write that gets the database after its turn expir
     return { owner, write };
   });
 
+  const queued = requireAnswer(answer);
   const observed = Promise.allSettled([queued.write]);
 
   resume.resolve();
@@ -289,7 +293,7 @@ test.each(['before', 'after'] as const)(
     gate.release();
 
     const result = await owner;
-    const row = await result.write;
+    const row = await requireAnswer(result).write;
 
     expect({
       occupied,

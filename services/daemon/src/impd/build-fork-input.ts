@@ -1,7 +1,7 @@
 import { buildCopyInput } from '../core/definition/build-copy-input';
 import type { ForkDeps } from './create-parts';
 
-type AskedFork = Parameters<ForkDeps['requireCreatable']>[0];
+type AskedFork = Parameters<ForkDeps['checkCreatable']>[0];
 
 // what a create needs to make a fork of the source, all but the fork's disk
 export function buildForkInput(asked: Omit<AskedFork, 'caller'>) {
