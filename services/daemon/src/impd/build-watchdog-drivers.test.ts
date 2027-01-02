@@ -11,12 +11,14 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import type { ArtifactKind } from '../core/files/artifacts/types';
 import { REMOVE_KIND } from '../core/life/remove/read-open-removals';
 import { readImpById, readImpByName } from '../core/rows/list-imps';
 import { listColdBoots } from '../core/state/list-cold-boots';
 import { getStubPid } from '../test-utils/core/get-stub-pid';
 import { readBrokenInvariants } from '../test-utils/core/read-broken-invariants';
 import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
+import { buildOperationTrace } from '../test-utils/platform/build-operation-trace';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { seedAwakeUntil } from '../test-utils/platform/seed-awake-until';
 import { readArtifactHolders } from '../test-utils/vm/read-artifact-holders';
@@ -353,6 +355,7 @@ test('it keeps the memory for impd’s own user under snapshot, then boots the i
   invariant(typeof created?.vmId === 'string');
 
   const lines = captureImpdLogs();
+  const trace = buildOperationTrace(ctx.db);
 
   await ctx.followSilence('dev');
 
@@ -368,6 +371,11 @@ test('it keeps the memory for impd’s own user under snapshot, then boots the i
   const paths = await Promise.all([
     ctx.storage.openPart(memory.id, 'mem'),
     ctx.storage.openPart(memory.id, 'vmstate'),
+  ]);
+
+  expect(trace.read().writes.slice(7, 9)).toStrictEqual([
+    'files.capture succeeded',
+    'imp.restart queued',
   ]);
 
   expect(kept).toHaveLength(2);
@@ -471,39 +479,57 @@ test.each(['before-commit', 'after-commit'] as const)(
   },
 );
 
-test.each(
-  (['before-commit', 'after-commit'] as const).flatMap((moment) =>
-    Array.from({ length: 8 }, (_, index) => ({ moment, stop: index + 1 })),
-  ),
-)(
-  'it leaves the imp running and restarts it later when impd was killed at write $stop $moment of a restart that keeps memory',
+test.each([
+  ...[1, 2, 3, 4, 5, 6, 7, 8].map((stop) => ({
+    moment: 'before-commit' as const,
+    stop,
+    rolledBack: [stop],
+    kept: (stop > 5 ? ['sleep', 'watchdog'] : []) satisfies ArtifactKind[],
+  })),
+  ...[1, 2, 3, 4, 5, 6, 7, 8].map((stop) => ({
+    moment: 'after-commit' as const,
+    stop,
+    rolledBack: [],
+    kept: (stop >= 5 ? ['sleep', 'watchdog'] : []) satisfies ArtifactKind[],
+  })),
+])(
+  'it leaves the imp running and restarts it later when impd was killed at write $stop $moment of the watchdog snapshot',
   async (row) => {
     updateEnv('IMP_WATCHDOG_ACTION', 'snapshot');
     updateEnv('IMP_WATCHDOG_TIMEOUT_S', '10');
 
-    const baseline = buildOperationKiller({
-      stopAt: Number.MAX_SAFE_INTEGER,
-      moment: 'after-commit',
-    });
-
-    const whole = await setupTest({ wrapDatabase: baseline.wrap });
-
-    await whole.createTestImage('ubuntu');
-    await whole.impd.imps.createImp({ name: 'dev' });
-
-    const setupWrites = baseline.countWrites();
-    const killer = buildOperationKiller({ stopAt: setupWrites + row.stop, moment: row.moment });
+    const killer = buildOperationKiller({ stopAt: 'unarmed', moment: row.moment });
 
     const ctx = await setupTest({ wrapDatabase: killer.wrap });
 
     await ctx.createTestImage('ubuntu');
     await ctx.impd.imps.createImp({ name: 'dev' });
 
+    const trace = buildOperationTrace(ctx.db);
+
+    killer.arm(row.stop);
+
     const created = await ctx.client.imps.get({ name: 'dev' });
 
     ignoreRejection(ctx.followSilence('dev'), 'the impd that restarts the guest is killed');
 
     await killer.stopped;
+
+    const writes = [
+      'files.capture queued',
+      'files.capture running, stage running',
+      'stage replace undo',
+      'stage replace undo',
+      'stage succeeded',
+      'commit running',
+      'commit succeeded',
+      'files.capture succeeded',
+    ];
+
+    expect(trace.read()).toStrictEqual({
+      writes: writes.slice(0, row.stop),
+      rolledBack: row.rolledBack,
+    });
 
     await ctx.restartImpd();
 
@@ -528,9 +554,15 @@ test.each(
     const imp = await ctx.client.imps.get({ name: 'dev' });
     const kept = await ctx.readKept(created.id);
 
-    expect({ between: between.state, guest, broken }).toStrictEqual({
+    expect({
+      between: between.state,
+      guest,
+      kept: left.map((files) => files.kind).toSorted(),
+      broken,
+    }).toStrictEqual({
       between: 'running',
       guest: 'Running',
+      kept: row.kept,
       broken: [],
     });
 
