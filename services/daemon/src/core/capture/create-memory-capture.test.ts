@@ -14,6 +14,7 @@ import invariant from 'tiny-invariant';
 import { getStubPid } from '../../test-utils/core/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/core/read-broken-invariants';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { buildOperationTrace } from '../../test-utils/platform/build-operation-trace';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { createTestVmRuntime } from '../../test-utils/vm/create-test-vm-runtime';
@@ -306,16 +307,40 @@ test('it takes the memory in the step that copies the disk, and leaves no holder
   const ctx = await setupTest(stack);
 
   await ctx.createWokenDev();
+
+  const source = await ctx.readSource();
+
+  const snapshots = ctx.fake.snapshotTypes.length;
+  const trace = buildOperationTrace(ctx.db);
+
   await ctx.forkDev();
 
+  const completed = trace.read();
+
+  const sourceAfter = await ctx.readSource();
+  const copy = await readImpByName(ctx.db, 'copy');
   const capture = await ctx.readCapture();
 
   expect({
+    writes: completed.writes.length,
+    rolledBack: completed.rolledBack,
+    snapshots: ctx.fake.snapshotTypes.length - snapshots,
+    marker: await ctx.readMarker(source.id),
+    source: sourceAfter.state,
+    copy: copy?.state,
+    broken: await readBrokenInvariants(ctx, true),
     steps: capture.steps.map((step) => step.name),
     state: capture.state,
     holders: await ctx.readOperationHolders(),
     vm: await ctx.readSourceVmState(),
   }).toStrictEqual({
+    writes: 15,
+    rolledBack: [],
+    snapshots: 1,
+    marker: true,
+    source: 'running',
+    copy: 'sleeping',
+    broken: [],
     steps: ['stage', 'commit'],
     state: 'succeeded',
     holders: [],
@@ -398,26 +423,9 @@ test.each(
 )(
   'it leaves a fork that impd dies in at write $stop $moment whole or removed, with the source running',
   async (row) => {
-    const baseline = buildOperationKiller({
-      stopAt: Number.MAX_SAFE_INTEGER,
-      moment: 'after-commit',
-    });
-
-    await using baselineStack = new AsyncDisposableStack();
-
-    const baselineCtx = await setupTest(baselineStack, { wrapDatabase: baseline.wrap });
-
-    await baselineCtx.createWokenDev();
-
-    const setupWrites = baseline.countWrites();
-
-    await baselineCtx.forkDev();
-
-    const forkWrites = baseline.countWrites() - setupWrites;
-
     await using stack = new AsyncDisposableStack();
 
-    const killer = buildOperationKiller({ stopAt: setupWrites + row.stop, moment: row.moment });
+    const killer = buildOperationKiller({ stopAt: 'unarmed', moment: row.moment });
 
     const ctx = await setupTest(stack, { wrapDatabase: killer.wrap });
 
@@ -426,12 +434,44 @@ test.each(
     const source = await ctx.readSource();
 
     const snapshotsBefore = ctx.fake.snapshotTypes.length;
+    const callsBefore = ctx.cgroups.calls.length;
+    const trace = buildOperationTrace(ctx.db);
+
+    killer.arm(row.stop);
+
     const forking = Promise.allSettled([ctx.forkDev()]);
 
     const ended = await Promise.race([
       killer.stopped.then(() => 'cut' as const),
       forking.then(() => 'finished' as const),
     ]);
+
+    const writes = [
+      'files.capture queued',
+      'files.capture running, stage running',
+      'stage replace undo',
+      'stage replace undo',
+      'stage succeeded',
+      'commit running',
+      'commit succeeded',
+      'files.capture succeeded',
+      'imp.new queued',
+      'imp.new running, disk running',
+      'disk succeeded, boot running',
+      'boot succeeded',
+      'finish running',
+      'finish succeeded',
+      'imp.new succeeded',
+    ];
+
+    // Both undo records leave the stage running. Only the second follows the limit lift.
+    const lifted = ctx.cgroups.calls.slice(callsBefore).includes(`lift memory ${source.id}`);
+
+    expect({ ...trace.read(), lifted }).toStrictEqual({
+      lifted: row.stop >= 4,
+      writes: writes.slice(0, row.stop),
+      rolledBack: row.moment === 'before-commit' ? [row.stop] : [],
+    });
 
     await ctx.restartImpd();
 
@@ -450,7 +490,6 @@ test.each(
     const hasMarker = await ctx.readMarker(source.id);
 
     expect({
-      forkWrites,
       ended,
       source: sourceAfter.state,
       vm: await ctx.readSourceVmState(),
@@ -462,7 +501,6 @@ test.each(
       holders: await ctx.readOperationHolders(),
       broken: await readBrokenInvariants(ctx, true),
     }).toStrictEqual({
-      forkWrites: 15,
       ended: 'cut',
       source: 'running',
       vm: 'Running',

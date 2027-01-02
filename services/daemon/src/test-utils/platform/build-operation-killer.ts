@@ -10,7 +10,7 @@ interface StepMatch {
 
 type OperationKillerOptions = Readonly<{
   // the counted transaction that the process dies at, counted from 1
-  stopAt: number;
+  stopAt: number | 'unarmed';
   moment: 'before-commit' | 'after-commit';
 
   // holds the process here after the counted commit, in place of its death
@@ -52,7 +52,7 @@ const OPERATION_TABLES = ['operations', 'operation_steps'];
 // and nothing of that impd runs again. Hand `wrap` to the impd that is to die. An impd that starts
 // after the death gets the plain database.
 export function buildOperationKiller(options: OperationKillerOptions) {
-  const state = { writes: 0, hasStopped: false };
+  const state = { writes: 0, hasStopped: false, stopAt: options.stopAt };
   const named = options.table === undefined ? OPERATION_TABLES : [options.table];
   const written = options.everyTable === true ? null : named;
   const stopped = Promise.withResolvers<void>();
@@ -93,14 +93,14 @@ export function buildOperationKiller(options: OperationKillerOptions) {
           position.count = state.writes;
         }
 
-        if (position.count === options.stopAt && options.moment === 'before-commit') {
+        if (position.count === state.stopAt && options.moment === 'before-commit') {
           throw new ProcessStoppedError();
         }
 
         return value;
       });
 
-      if (position.count === options.stopAt && options.moment === 'after-commit') {
+      if (position.count === state.stopAt && options.moment === 'after-commit') {
         if (options.pauseAfterCommit !== undefined) {
           stopped.resolve();
 
@@ -125,6 +125,11 @@ export function buildOperationKiller(options: OperationKillerOptions) {
   return {
     // resolves when the process has died
     stopped: stopped.promise,
+
+    // Count from this fixture's last setup write, even when setup varies between runs.
+    arm: (stopAt: number) => {
+      state.stopAt = state.writes + stopAt;
+    },
 
     // how many transactions that write a counted table have committed or died so far
     countWrites: () => state.writes,

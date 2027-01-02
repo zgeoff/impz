@@ -12,6 +12,7 @@ import invariant from 'tiny-invariant';
 import { readBrokenInvariants } from '../../../test-utils/core/read-broken-invariants';
 import { waitForOutcome } from '../../../test-utils/core/wait-for-outcome';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
+import { buildOperationTrace } from '../../../test-utils/platform/build-operation-trace';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
 import { seedOperation } from '../../../test-utils/platform/seed-operation';
 import { buildMockWakeParams } from '../../../test-utils/vm/build-mock-wake-params';
@@ -828,21 +829,7 @@ test.each([
 ] as const)(
   'it wakes an imp once, from its memory, when impd dies in write $stop $moment of its wake',
   async (row) => {
-    const baseline = buildOperationKiller({
-      stopAt: Number.MAX_SAFE_INTEGER,
-      moment: 'after-commit',
-    });
-
-    const counted = await setupTest({ wrapDatabase: baseline.wrap });
-
-    await createReadyImp(counted.client, { name: 'dev' });
-
-    await counted.client.imps.sleep({ name: 'dev' });
-
-    const killer = buildOperationKiller({
-      stopAt: baseline.countWrites() + row.stop,
-      moment: row.moment,
-    });
+    const killer = buildOperationKiller({ stopAt: 'unarmed', moment: row.moment });
 
     const ctx = await setupTest({ wrapDatabase: killer.wrap });
 
@@ -851,6 +838,9 @@ test.each([
     await ctx.client.imps.sleep({ name: 'dev' });
 
     const bootsBeforeWake = ctx.fake.boots.length;
+    const trace = buildOperationTrace(ctx.db);
+
+    killer.arm(row.stop);
 
     ignoreRejection(
       ctx.client.imps.wake({ name: 'dev' }),
@@ -858,6 +848,23 @@ test.each([
     );
 
     await killer.stopped;
+
+    const writes = [
+      'vm.wake queued',
+      'vm.wake running, launch running',
+      'launch undo',
+      'launch succeeded, loadMemory running',
+      'loadMemory undo',
+      'loadMemory succeeded, resume running',
+      'resume succeeded, waitForGuest running',
+      'waitForGuest succeeded',
+      'vm.wake succeeded',
+    ];
+
+    expect(trace.read()).toStrictEqual({
+      writes: writes.slice(0, row.stop),
+      rolledBack: row.moment === 'before-commit' ? [row.stop] : [],
+    });
 
     await ctx.restartImpd();
     await ctx.imps.waitForLifecycle();

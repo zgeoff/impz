@@ -21,6 +21,7 @@ async function setupTest(
     | { step: { kind: string; name: string; state?: 'queued' | 'running' } }
     | { everyTable: true }
   > = {},
+  stopAt: number | 'unarmed' = 1,
 ) {
   const database = await createTestDatabase();
 
@@ -30,7 +31,7 @@ async function setupTest(
     steps: { sweep: { onRestart: 'rerun', run: () => Promise.resolve(undefined) } },
   });
 
-  const killer = buildOperationKiller({ stopAt: 1, moment, ...counted });
+  const killer = buildOperationKiller({ stopAt, moment, ...counted });
   const wrapped = killer.wrap(database.db);
 
   const runner = createOperationRunner<ImpTransaction>({
@@ -137,6 +138,32 @@ test('it keeps the write of the transaction it dies at, after its commit', async
   const open = await ctx.readOpen();
 
   expect(open.map((operation) => operation.kind)).toStrictEqual(['room.tidy']);
+});
+
+test.each([
+  { moment: 'before-commit', kept: 2 },
+  { moment: 'after-commit', kept: 3 },
+] as const)('it stops $moment of the second write after arming', async (row) => {
+  const ctx = await setupTest(row.moment, {}, 'unarmed');
+
+  await ctx.queueTidy();
+
+  ctx.killer.arm(2);
+
+  await ctx.queueTidy();
+
+  const caller = ctx.queueTidy();
+
+  ignoreRejection(caller, 'the interrupted caller stays parked');
+
+  await ctx.killer.stopped;
+
+  const open = await ctx.readOpen();
+
+  expect({ kept: open.length, caller: Bun.peek.status(caller) }).toStrictEqual({
+    kept: row.kept,
+    caller: 'pending',
+  });
 });
 
 test('it goes on after its commit when the pause in place of its death ends', async () => {
