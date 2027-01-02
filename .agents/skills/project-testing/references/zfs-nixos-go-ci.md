@@ -51,7 +51,7 @@ and `IMP_TEST_ZFS_DIR` is a test's parent folder.
 | `IMP_ZFS_TEST_DIR`            | both               | The work folder for the pool files. Unset or empty, the script makes a new temporary one    |
 | `IMP_ZFS_TEST_GIB`            | `test-zfs.sh`      | The size of the pool file                                                                   |
 | `IMP_ZFS_BENCH_GIB`           | `zfs-host-test.sh` | The size of the suites' pool file                                                           |
-| `IMP_ZFS_E2E_SUITES`          | `zfs-host-test.sh` | VM suites to run on the ZFS backend, as `e2e/test-e2e.sh --only` takes them                 |
+| `IMP_ZFS_E2E_SUITES`          | `zfs-host-test.sh` | VM suites to run on the ZFS backend, as `scripts/test-e2e.sh --only` takes them             |
 | `IMP_ZFS_SHARD`               | `zfs-host-test.sh` | The share of the ZFS suites to run, as `<n>/<count>`. With neither this nor the suites, all |
 | `IMP_ZFS_RESTORE_SHARD`       | `test-zfs.sh`      | Set to 1, 2 or 3 to select a restore shard. Leave unset to run every backend test           |
 | `IMP_ZFS_TEST_UNIT`           | `zfs-host-test.sh` | `0` skips `test-zfs.sh`. CI runs it separately on each shard                                |

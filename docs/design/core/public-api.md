@@ -264,7 +264,9 @@ The type is [`Changed`](../../../services/daemon/src/api/types.ts).
 ```ts
 await client.system.fits({ name: 'web', image: 'tools', memoryMib: 4096, project: 'shop' });
 // { fits: true, reasons: [], sleepsOthers: false, freeMemoryMib: 20480, freeDiskBytes: … }
-// { fits: false, reasons: [{ code: 'RAM_BUDGET_EXCEEDED', message: '…', data: { freeMib: 1024 } }] }
+// { fits: false, reasons: […], sleepsOthers: false, freeMemoryMib: 1024, freeDiskBytes: … }
+// reasons[0]: { code: 'RAM_BUDGET_EXCEEDED', message: '…', data: {
+//   budgetMib: 24576, usedMib: 23552, requestedMib: 4096, … } }
 ```
 
 - `system.info` has no field `hostID` and no field `name`. The ID is in `moves.issuer`, as
@@ -311,8 +313,8 @@ for await (const event of await client.events.stream(position)) {
 - The generated schema of the whole contract is committed, and CI fails when it is stale. A line
   that goes is a break.
 - impd and its clients are released together, so the contract carries no older form of a call.
-- Fields are spelled `impID`, `hostID` and `operationID` on the wire, as in the code. The client's
-  type is `ImpClient`.
+- Fields are spelled `impID` and `operationID` on the wire, as in the code. The client's type is
+  `ImpClient`.
 
 ## What happens when
 
