@@ -6,14 +6,14 @@ export default defineRig({
   // the dashboard's component tests need a DOM, so test:dashboard runs them from its own package
   ignore: ['apps/dashboard/**'],
 
-  // Run the old-paths check and lifecycle trials together now that cleanup releases the
+  // Run the imp-writes check and lifecycle trials together now that cleanup releases the
   // daemon between cases. Keep the other recovery trials separate under the 1,792 MiB cap.
   // On 53056007184, diet reported "1.6 GB of 1.8 GB" for their first shard alone.
   bunfigs: [
     {
       path: 'bunfig.toml',
       files: [
-        'scripts/ci/check-old-paths.test.ts',
+        'scripts/ci/check-imp-writes.test.ts',
         'services/daemon/src/core/life/{boot,grow,hooks,leases,match,remove,stop}/**/*.test.ts',
         'services/daemon/src/core/life/{load,restart,restore,sleep,start,wake}/**/*.test.ts',
       ],

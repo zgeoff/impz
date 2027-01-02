@@ -2,52 +2,6 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "extends": ["./node_modules/@zgeoff/oxlint-config/oxlintrc.json"],
   "jsPlugins": ["./scripts/ci/impz-lint.js"],
-  "settings": {
-    "impd": {
-      "completedStep": 9,
-      "retiredPaths": [
-        "imp-ops/governor/",
-        "imp-ops/backup/create-restored-imp.ts",
-        "imp-ops/backup/remove-cut-off-restore.ts",
-        "platform/db/require-transition.ts",
-        "imps/imps/imp-lock.ts",
-        "imps/imps/lock-free-sleep.ts",
-        "imps/imps/imp-leases.ts",
-        "surface/create-lease-routes.ts",
-        "imps/exec/",
-        "platform/principal/",
-        "surface/create-token-routes.ts",
-        "platform/events/",
-        "identity/trust/",
-        "imps/imps/create-consistent-disk.ts",
-        "platform/db/is-staged-for.ts",
-        "platform/db/move-transitions.ts",
-        "vm/storage/storage-gate.ts",
-        "imps/imps/create-memory-forked-imp.ts",
-        "imps/imps/make-memory-fork.ts",
-        "imp-ops/artifact-sets/",
-        "imp-ops/imp-import/",
-        "imp-ops/moves/",
-        "imp-ops/",
-        "impd/create-impd-moves.ts",
-        "surface/moves/",
-        "platform/telemetry/",
-        "identity/auth/",
-        "network/egress/",
-        "network/networks/",
-        "network/broker/",
-        "network/",
-        "host-net/",
-        "identity/",
-        "surface/",
-        "impd/create-impd-imps.ts",
-        "imps/",
-        "impd/create-impd-services.ts",
-        "impd/start-impd-tickers.ts"
-      ],
-      "oldPaths": {}
-    }
-  },
   "env": {
     "node": true,
     "es2024": true
@@ -1582,7 +1536,7 @@
             "from": ["daemon-sign-in-caller-tests"],
             "to": ["daemon-parts"],
             "allow": ["daemon-access-contract", "daemon-access-entries", "daemon-sign-in"],
-            "reason": "The tests of the old paths of sign-in seed its grants and service files."
+            "reason": "These tests of the listeners and of a migration seed the grants and the service files of sign-in."
           },
           {
             "name": "daemon-broker-test-imports",

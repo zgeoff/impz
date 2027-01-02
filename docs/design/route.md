@@ -14,12 +14,6 @@ on the hosts.
 
 - Old code may call new code. New code never imports old code. When the core needs an old file, move
   the file into the core or behind a driver in the same change.
-- Find each old file or folder and its deletion step under `settings.impd.oldPaths` in
-  [the lint config](../../.oxlintrc.json). A new use fails lint. You can remove old imports and
-  rows. You can't add either, add files to old folders or postpone a deletion.
-- When you delete the last file in a row, move its path from `oldPaths` to `retiredPaths` so nobody
-  can bring it back. When you finish a step, set `completedStep` to its number. CI fails if any old
-  path is still listed at its deletion step or later.
 - Move code first and change what it does after, in separate commits. A move changes no test but its
   imports.
 - Until step 17, a call of the API waits for its work and answers as it does now, also when the work

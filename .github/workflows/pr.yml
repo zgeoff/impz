@@ -273,7 +273,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
           persist-credentials: false
 
       - name: Setup Bun
@@ -284,8 +283,8 @@ jobs:
       - name: Install
         run: bun install --frozen-lockfile
 
-      - name: Check old impd paths against the base of the pull request
-        run: bun run --silent lint:old-paths HEAD^1
+      - name: Check the writes to the imps table
+        run: bun run --silent lint:imp-writes
 
       - name: Install zizmor
         run: bun run --silent ci:install-tool zizmor
