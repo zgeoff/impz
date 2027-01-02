@@ -154,6 +154,10 @@ export function createImageAdds(deps: Readonly<ImageAddsDeps>): ImageAdds {
 
     const imageName = name ?? deriveImageName(ref);
 
+    if (isRefused(imageName)) {
+      return imageName;
+    }
+
     const taken = await deps.checkNewName(imageName, 'oci');
 
     return taken ?? createImageInBuilder(ref, imageName, options);

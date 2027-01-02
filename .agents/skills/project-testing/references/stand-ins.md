@@ -90,7 +90,7 @@ each applies it at a different time. Pick the one whose timing the code under te
 ## Booting impd
 
 [`createImpd`](../../../../services/daemon/src/impd/create-impd.ts) builds impd from its config and
-its boundaries; `main.ts` calls it in production. Tests call it through
+its boundaries; `start-impd.ts` calls it in production. Tests call it through
 [`startTestImpd`](../../../../testing/testing/src/stand-in/start-test-impd.ts), which
 `@impz/testing/stand-in/start-test-impd` exports. `startTestImpd` runs every startup step that
 production runs, opens the API, the broker and the wake proxy on free ports, and passes a stand-in

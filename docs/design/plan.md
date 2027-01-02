@@ -26,8 +26,8 @@ Find what each step changes, migrates and deletes, and the way back, in [the rou
   builds on.
 - **Move first, change after,** in separate commits, as
   [the route](./route.md#new-code-beside-old-code) says.
-- **Finish the piece.** In the same change, delete the old path that it replaces, and shorten the
-  list of old paths. When you drop a kind of stored work, add it to the list of what
+- **Finish the piece.** In the same change, delete the old path that it replaces. When you drop a
+  kind of stored work, add it to the list of what
   [an upgrade refuses](./route.md#work-that-is-still-open).
 - **Meet the page.** A piece is done when its test below passes, and each line that it covers in the
   "Done when" list of its page is ticked and names its test. Tick a line only when the test proves
@@ -46,7 +46,7 @@ early, in small changes.
 | File                                              | Rule                                                             |
 | ------------------------------------------------- | ---------------------------------------------------------------- |
 | `impd/create-impd*.ts` and `impd/create-parts.ts` | one piece changes one call                                       |
-| `.oxlintrc.json`: zones and the list of old paths | delete your rows, and never add one for another piece            |
+| `.oxlintrc.json`: zones                           | delete your rows, and never add one for another piece            |
 | the generated lists and types                     | generate them again after a rebase, and never merge them by hand |
 | the numbers of migrations                         | take the next free number when you rebase, before the merge      |
 
@@ -547,8 +547,18 @@ no `Imp` has, such as the address, the jail's user and the kind. To remove it wo
 part of the core, and nothing outside would gain. `impd/` takes a `StoredImp` instead: the imp as
 its row tells it, with the few facts that only the wiring needs. It carries the rows of the event
 log and of the memory inventory from one part of the core to another, and reads no field of them.
-The lint entry `daemon-imp-record-in-core` keeps `ImpRecord` in the core. It has one exception,
-`impd/create-impd-firewall.ts`, which still lists the imps by their records.
+The lint entry `daemon-imp-record-in-core` keeps `ImpRecord` in the core. Outside the core, only
+tests and their helpers are exceptions to it.
+
+Keep these, though they look like leftovers of the old code:
+
+- `BackupError` stays because it never leaves the stored operation that runs a backup, a restore or
+  a check. That operation records the error's code and message.
+- `loadImpdAccess` runs before `createParts` because access waits for the stored tokens and the
+  sign-in library to load, and `createParts` waits for nothing.
+- A refusal deep in the core's work is thrown as `RefusalError`, because the throw lets each layer
+  above clean up, and rolls back the transaction when one is open. The code that started the work,
+  such as a turn, a create or `system.fits`, turns the error into the answer.
 
 | Piece                                                                    | Outcome                                                                                                                                                                                                                                                           | Files it owns                           | Waits for          | Size   | Finished when                                               |
 | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------ | ------ | ----------------------------------------------------------- |
