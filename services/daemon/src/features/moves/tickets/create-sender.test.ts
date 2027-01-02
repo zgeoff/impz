@@ -38,8 +38,12 @@ test('it finds an imp that no host has once the ticket that brings it is lost', 
   const trial = await runMoveTrial({
     victim: 'source',
     state: 'sleeping',
-    stopAt: 60,
-    settleMs: 100,
+    stopAt: (point, writes) =>
+      point.kind === 'commit' &&
+      point.moment === 'after' &&
+      writes.some(
+        (write) => write.sql.includes('"send_tickets"') && write.parameters.includes('offered'),
+      ),
     breakRecords: async (databases) => {
       await runSql(databases.source, 'DELETE FROM send_tickets');
       await runSql(databases.source, 'DELETE FROM imps');
@@ -48,5 +52,9 @@ test('it finds an imp that no host has once the ticket that brings it is lost', 
     },
   });
 
-  expect(trial.wrong).not.toStrictEqual([]);
+  expect(trial).toStrictEqual({
+    deaths: ['after commit', null],
+    endedAt: 'source',
+    wrong: ['neither host has the imp'],
+  });
 });

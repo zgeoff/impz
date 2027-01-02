@@ -2,10 +2,11 @@ import { Database } from 'bun:sqlite';
 import { open } from 'node:fs/promises';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { ignoreRejection, pick, toSettledResult } from '@zgeoff/std';
+import { ignoreRejection, isRecord, pick, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { readImpById } from '../../core/rows/list-imps';
 import { openHostDatabase } from '../../impd/open-host-database';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { runSql } from '../platform/run-sql';
@@ -36,16 +37,13 @@ export interface MoveTrialInput extends Deaths {
   // runs on the two databases between the first death and the restart, to prove that a trial can
   // fail
   readonly breakRecords?: (databases: Readonly<Record<Side, ImpDatabase>>) => Promise<void>;
-
-  // how long the tickets may take to end, which a trial that is broken on purpose cuts short
-  readonly settleMs?: number;
 }
 
 interface MoveTrial {
   // the point of each death, and null when the move ended first
   readonly deaths: readonly [string | null, string | null];
 
-  // the host that has the imp
+  // the host that the tickets say should have the imp
   readonly endedAt: Side;
 
   // each way that the hosts didn't match one whole, usable imp
@@ -65,7 +63,10 @@ export function runMoveTrial(input: Readonly<MoveTrialInput>): Promise<MoveTrial
 
     const killable = {
       ...victim.options,
-      boundaries: { ...own.boundaries, ...victim.options.boundaries },
+      boundaries: {
+        ...victim.options.boundaries,
+        moves: { ...own.boundaries.moves, ...victim.options.boundaries.moves },
+      },
     };
 
     const isSource = input.victim === 'source';
@@ -114,7 +115,7 @@ export function runMoveTrial(input: Readonly<MoveTrialInput>): Promise<MoveTrial
     }
 
     const waitForEnd = async (): Promise<readonly string[]> => {
-      const ended = await toSettledResult(waitForNoOpenTicket(hosts, input.settleMs));
+      const ended = await toSettledResult(waitForNoOpenTicket(hosts));
 
       return ended.status === 'rejected'
         ? [
@@ -258,14 +259,14 @@ async function writeLetter(disk: string, letter: string): Promise<void> {
   }
 }
 
-async function waitForNoOpenTicket(hosts: MoveHosts, timeoutMs = 4000): Promise<void> {
+async function waitForNoOpenTicket(hosts: MoveHosts): Promise<void> {
   await waitFor(
     async () => {
       const working = await readWorkingTickets(hosts);
 
       invariant(working.length === 0, `the tickets still are ${JSON.stringify(working)}`);
     },
-    { timeoutMs },
+    { timeoutMs: 4000 },
   );
 }
 
@@ -309,6 +310,15 @@ async function readRest(hosts: MoveHosts, wanted: Wanted): Promise<string[]> {
   const found = await toSettledResult(host.client.imps.get({ name: 'dev' }));
 
   if (found.status === 'rejected') {
+    if (isRecord(found.reason) && found.reason['code'] === 'NOT_FOUND') {
+      const source = await readImpById(hosts.source.db, wanted.imp);
+      const target = await readImpById(hosts.target.db, wanted.imp);
+
+      if (source === undefined && target === undefined) {
+        return ['neither host has the imp'];
+      }
+    }
+
     return [`the ${endedAt} lost the imp: ${String(found.reason)}`];
   }
 

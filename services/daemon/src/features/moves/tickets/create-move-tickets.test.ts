@@ -926,6 +926,7 @@ test.each([
 // A lost SQLite worker ends impd before anything hears of the commit, as the tests of
 // openHostDatabase show. These kills do the same.
 test.each([
+  { victim: 'source', commit: 'offer', phase: 'offered', moment: 'after' },
   { victim: 'source', commit: 'hand-over', phase: 'moved', moment: 'before' },
   { victim: 'source', commit: 'hand-over', phase: 'moved', moment: 'after' },
   { victim: 'target', commit: 'activation', phase: 'here', moment: 'before' },
@@ -951,6 +952,22 @@ test.each([
     });
   },
 );
+
+test('it wakes and restores a sleeping imp on the first restart after committing its arrival', async () => {
+  const trial = await runMoveTrial({
+    victim: 'target',
+    state: 'sleeping',
+    stopAt: (point, writes) =>
+      point.kind === 'commit' &&
+      point.moment === 'after' &&
+      writes.some((write) => write.sql.includes('"imps"')) &&
+      writes.some(
+        (write) => write.sql.includes('"receive_tickets"') && write.parameters.includes('fetching'),
+      ),
+  });
+
+  expect(trial).toStrictEqual({ deaths: ['after commit', null], endedAt: 'target', wrong: [] });
+});
 
 test('it moves a sleeping imp into another slot, and wakes it there on its memory', async () => {
   const ctx = await setupTest({ isShared: true });
