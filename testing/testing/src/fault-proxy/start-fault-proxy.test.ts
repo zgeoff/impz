@@ -283,7 +283,7 @@ test.each(['/exec', '/tunnel'])(
     ctx.impd.freeze();
     ws.socket.ping('held');
 
-    // five ping round trips to impd itself, each one hop shorter than a pong from the proxy
+    // Check that impd itself stays responsive while this connection is frozen.
     for (const count of [1, 2, 3, 4, 5]) {
       direct.socket.ping();
 
@@ -298,11 +298,17 @@ test.each(['/exec', '/tunnel'])(
     ws.socket.ping('after');
 
     await waitFor(() => {
-      expect(ws.pongs).toHaveLength(2);
+      expect(ws.pongs).toContain('after');
+    });
+
+    ws.socket.ping('end');
+
+    await waitFor(() => {
+      expect(ws.pongs).toContain('end');
     });
 
     expect(pongsBeforeThaw).toStrictEqual([]);
-    expect(ws.pongs).toStrictEqual(['held', 'after']);
+    expect(ws.pongs).toStrictEqual(['held', 'after', 'end']);
   },
 );
 
@@ -319,10 +325,16 @@ test('it answers a ping once after a second thaw', async () => {
     expect(tunnel.pongs).toHaveLength(1);
   });
 
-  // a round trip to impd itself, which takes longer than a second copy of the pong
+  // Keep the independent liveness check, then order the responses on the tunnel itself.
   await fetch(`${ctx.impd.impdUrl}/health`);
 
-  expect(tunnel.pongs).toStrictEqual(['once']);
+  tunnel.socket.ping('end');
+
+  await waitFor(() => {
+    expect(tunnel.pongs).toContain('end');
+  });
+
+  expect(tunnel.pongs).toStrictEqual(['once', 'end']);
 });
 
 test('it answers the next exec socket with the error frame and closes it', async () => {

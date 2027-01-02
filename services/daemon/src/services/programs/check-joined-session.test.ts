@@ -1,6 +1,14 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import type { Socket } from 'node:net';
-import { FRAME_TYPES, StartedSchema, encodeMessageFrame } from '@impz/agent-protocol';
+import {
+  ActivitySchema,
+  FRAME_TYPES,
+  RequestSchema,
+  ServicesListSchema,
+  StartedSchema,
+  decodeMessageFrame,
+  encodeMessageFrame,
+} from '@impz/agent-protocol';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
@@ -518,9 +526,21 @@ test.each([{ require: ['broker'] }, { wake: false }] as const)(
   },
 );
 
-test.each([{ require: ['broker'] }, { wake: false }] as const)(
-  'it starts nothing for an attach with options %p whose guest falls asleep before it answers',
-  async (options) => {
+test.each([
+  { op: 'activity', options: { require: ['broker'] }, error: 'agent activity: no response' },
+  {
+    op: 'session.attach-checked',
+    options: { require: ['broker'] },
+    error: 'agent closed the exec connection before the process started',
+  },
+  {
+    op: 'session.attach',
+    options: { wake: false },
+    error: 'agent closed the exec connection before the process started',
+  },
+] as const)(
+  'it starts nothing for an attach when the guest sleeps before it answers $op',
+  async (row) => {
     const ctx = await setupTest();
 
     await ctx.createTestImage('base');
@@ -529,18 +549,47 @@ test.each([{ require: ['broker'] }, { wake: false }] as const)(
 
     const asked = Promise.withResolvers<Socket>();
 
-    // an agent that takes a request and never answers it
-    await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, asked.resolve, {
-      stack: ctx.stack,
-    });
+    await startStubAgent(
+      buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
+      (socket, frame) => {
+        const request = decodeMessageFrame(RequestSchema, frame);
+
+        if (request.op === row.op && Bun.peek.status(asked.promise) === 'pending') {
+          asked.resolve(socket);
+        } else if (request.op === 'activity') {
+          socket.end(encodeMessageFrame(FRAME_TYPES.response, ActivitySchema, {}));
+        } else if (request.op === 'services.list') {
+          socket.end(
+            encodeMessageFrame(FRAME_TYPES.response, ServicesListSchema, {
+              services: [],
+              imageUser: '0',
+            }),
+          );
+        } else {
+          socket.destroy();
+        }
+      },
+      { stack: ctx.stack },
+    );
 
     const startsBefore = { boots: ctx.fake.boots.length, wakes: ctx.fake.wakes.length };
-    const opening = ctx.imps.openAttach(imp.name, { session: 'main', ...options });
-    const refused = expect(opening).rejects.toThrow();
+    const opening = ctx.imps.openAttach(imp.name, { session: 'main', ...row.options });
+    const refused = expect(opening).rejects.toThrow(row.error);
 
-    const line = await asked.promise;
+    const line = await Promise.race([asked.promise, refused]);
+
+    invariant(line, `the guest never received ${row.op}`);
+
+    onTestFinished(() => {
+      line.destroy();
+    });
 
     await ctx.imps.sleepImp({ id: imp.id, by: 'impd' });
+
+    expect({ opening: Bun.peek.status(opening), socket: line.readyState }).toStrictEqual({
+      opening: 'pending',
+      socket: 'open',
+    });
 
     // the guest that sleeps drops its lines
     line.destroy();

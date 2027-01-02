@@ -79,17 +79,38 @@ test('it sends a keepalive comment every 5 s through a stream with no event', as
 
   onTestFinished(() => reader.cancel());
 
-  await reader.read();
+  const opening = await reader.read();
 
-  jest.advanceTimersByTime(400_000);
+  invariant(!opening.done, 'the event stream ended before opening');
+
+  const frames = await Array.fromAsync({ length: 80 }, async (_, slot) => {
+    const reading = reader.read();
+
+    await jest.advanceTimersByTimeAsync(4999);
+
+    const before = Bun.peek.status(reading);
+
+    await jest.advanceTimersByTimeAsync(1);
+
+    invariant(
+      Bun.peek.status(reading) !== 'pending',
+      `the stream missed keepalive ${slot + 1} of 80`,
+    );
+
+    const frame = await reading;
+
+    return { before, value: frame.value };
+  });
+
   jest.useRealTimers();
 
-  const queued = await readQueuedText(reader, 1000);
+  const surplus = await readQueuedText(reader, 1000);
 
-  const frames = queued.split('\n\n').filter((frame) => frame !== '');
+  expect(frames).toStrictEqual(
+    Array.from({ length: 80 }, () => ({ before: 'pending', value: ': \n\n' })),
+  );
 
-  expect(frames).toHaveLength(80);
-  expect(frames).toSatisfyAll((frame: string) => frame === ': ');
+  expect(surplus).toBe('');
 });
 
 test('it gives one reason for each fact', async () => {
