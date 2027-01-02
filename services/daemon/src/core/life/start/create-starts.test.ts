@@ -4,6 +4,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { readBrokenInvariants } from '../../../test-utils/core/read-broken-invariants';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
+import { buildOperationTrace } from '../../../test-utils/platform/build-operation-trace';
 import type { LoggedDatabase } from '../../events/open-imp-database';
 import { readImpByName } from '../../rows/list-imps';
 import { buildRefused } from '../../tables/refused';
@@ -38,38 +39,26 @@ async function setupTest(
 // The kernel's boot of a stopped imp makes 8 operation writes. One falls between each two driver
 // calls of its steps, so a cut on each side of every write is a cut on each side of every call.
 test.each([
-  { moment: 'before-commit', stop: 1 },
-  { moment: 'before-commit', stop: 2 },
-  { moment: 'before-commit', stop: 3 },
-  { moment: 'before-commit', stop: 4 },
-  { moment: 'before-commit', stop: 5 },
-  { moment: 'before-commit', stop: 6 },
-  { moment: 'before-commit', stop: 7 },
-  { moment: 'before-commit', stop: 8 },
-  { moment: 'after-commit', stop: 1 },
-  { moment: 'after-commit', stop: 2 },
-  { moment: 'after-commit', stop: 3 },
-  { moment: 'after-commit', stop: 4 },
-  { moment: 'after-commit', stop: 5 },
-  { moment: 'after-commit', stop: 6 },
-  { moment: 'after-commit', stop: 7 },
-  { moment: 'after-commit', stop: 8 },
-] as const)(
+  ...[1, 2, 3, 4, 5, 6, 7, 8].map((stop) => ({
+    moment: 'before-commit' as const,
+    stop,
+    rolledBack: [stop],
+  })),
+  ...[1, 2, 3, 4, 5, 6, 7, 8].map((stop) => ({
+    moment: 'after-commit' as const,
+    stop,
+    rolledBack: [],
+  })),
+])(
   'it leaves a stopped imp stopped with no VM when impd dies in write $stop $moment of its start, and the next start boots it once',
   async (row) => {
-    const baseline = buildOperationKiller({
-      stopAt: Number.MAX_SAFE_INTEGER,
-      moment: 'after-commit',
-    });
-
-    await setupTest(baseline.wrap);
-
-    const killer = buildOperationKiller({
-      stopAt: baseline.countWrites() + row.stop,
-      moment: row.moment,
-    });
+    const killer = buildOperationKiller({ stopAt: 'unarmed', moment: row.moment });
 
     const ctx = await setupTest(killer.wrap);
+
+    const trace = buildOperationTrace(ctx.db);
+
+    killer.arm(row.stop);
 
     ignoreRejection(
       ctx.client.imps.start({ name: 'dev' }),
@@ -77,6 +66,22 @@ test.each([
     );
 
     await killer.stopped;
+
+    const writes = [
+      'vm.boot queued',
+      'vm.boot running, launch running',
+      'launch undo',
+      'launch succeeded, configureBoot running',
+      'configureBoot succeeded, resume running',
+      'resume succeeded, waitForGuest running',
+      'waitForGuest succeeded',
+      'vm.boot succeeded',
+    ];
+
+    expect(trace.read()).toStrictEqual({
+      writes: writes.slice(0, row.stop),
+      rolledBack: row.rolledBack,
+    });
 
     await ctx.restartImpd();
     await ctx.imps.waitForLifecycle();
@@ -252,16 +257,21 @@ test.each([
     const usage = await ctx.governor.readUsage();
 
     const vms = ctx.fake.alive.size;
+    const trace = buildOperationTrace(ctx.db);
 
     await ctx.client.imps.start({ name: 'dev' });
 
     const started = await readImpByName(ctx.db, 'dev');
+
+    const completed = trace.read();
 
     expect({
       stopped: stopped?.state,
       error: stopped?.error,
       reservedMib: usage.reservedMib,
       vms,
+      writes: completed.writes.length,
+      rolledBack: completed.rolledBack,
       started: started?.state,
       broken: await readBrokenInvariants(ctx, true),
     }).toStrictEqual({
@@ -269,6 +279,8 @@ test.each([
       error: null,
       reservedMib: 0,
       vms: 0,
+      writes: 8,
+      rolledBack: [],
       started: 'running',
       broken: [],
     });

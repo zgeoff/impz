@@ -8,6 +8,7 @@ import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { readBrokenInvariants } from '../../../test-utils/core/read-broken-invariants';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
+import { buildOperationTrace } from '../../../test-utils/platform/build-operation-trace';
 import { seedImpFact } from '../../../test-utils/platform/seed-imp-fact';
 import { seedOperationParams } from '../../../test-utils/platform/seed-operation-params';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
@@ -169,6 +170,8 @@ test('#wakeVm of a claim reidentifies the guest, opens the lease and commits the
 
   await ctx.sleepDev();
 
+  const trace = buildOperationTrace(ctx.db);
+
   const request = await ctx.readClaimWake();
 
   const hold = ctx.fake.holdCall('reidentifyGuest', 'before');
@@ -187,11 +190,16 @@ test('#wakeVm of a claim reidentifies the guest, opens the lease and commits the
   hold.release();
 
   const outcome = await waking;
+
+  const completed = trace.read();
+
   const opened = await ctx.readLease();
   const bootIds = await ctx.readBootIds();
 
   expect({
     during,
+    writes: completed.writes.length,
+    rolledBack: completed.rolledBack,
     outcome: outcome.kind,
     bootId: outcome.vm.bootId,
     found: ctx.imps.guestNetwork.findLease({ slot: request.slot })?.state,
@@ -202,6 +210,8 @@ test('#wakeVm of a claim reidentifies the guest, opens the lease and commits the
     broken: await readBrokenInvariants(ctx, true),
   }).toStrictEqual({
     during: { found: null, lease: 'claiming', imp: 'sleeping' },
+    writes: 12,
+    rolledBack: [],
     outcome: 'restored',
     bootId: '00000000-0000-4000-9000-000000000001',
     found: 'open',
@@ -858,38 +868,31 @@ test('it asks the parts again before it opens the network of a claim wake that a
 
 // The wake's operation writes are numbered from the first after the imp sleeps: 12 in all. Each
 // write is cut once before its commit and once after it.
-test.each(
-  (['before-commit', 'after-commit'] as const)
-    .flatMap((moment) => Array.from({ length: 12 }, (_, index) => ({ moment, stop: index + 1 })))
-    .filter((row) => !(row.moment === 'before-commit' && row.stop === 1)),
-)(
+test.each([
+  ...[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((stop) => ({
+    moment: 'before-commit' as const,
+    stop,
+    rolledBack: [stop],
+  })),
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((stop) => ({
+    moment: 'after-commit' as const,
+    stop,
+    rolledBack: [],
+  })),
+])(
   'it leaves a claim wake that impd dies in at write $stop $moment finished: the imp runs on an open lease with the one boot ID that the host took',
   async (row) => {
-    const baseline = buildOperationKiller({
-      stopAt: Number.MAX_SAFE_INTEGER,
-      moment: 'after-commit',
-    });
-
-    await using baselineStack = new AsyncDisposableStack();
-
-    const baselineCtx = await setupTest(baselineStack, {
-      wrapDatabase: baseline.wrap,
-    });
-
-    await baselineCtx.sleepDev();
-
-    const setupWrites = baseline.countWrites();
-
     await using stack = new AsyncDisposableStack();
 
-    const killer = buildOperationKiller({
-      stopAt: setupWrites + row.stop,
-      moment: row.moment,
-    });
+    const killer = buildOperationKiller({ stopAt: 'unarmed', moment: row.moment });
 
     const ctx = await setupTest(stack, { wrapDatabase: killer.wrap });
 
     await ctx.sleepDev();
+
+    const trace = buildOperationTrace(ctx.db);
+
+    killer.arm(row.stop);
 
     const request = await ctx.readClaimWake();
 
@@ -899,6 +902,26 @@ test.each(
     );
 
     await killer.stopped;
+
+    const writes = [
+      'vm.claim-wake queued',
+      'vm.claim-wake running, launch running',
+      'launch undo',
+      'launch succeeded, loadMemory running',
+      'loadMemory undo',
+      'loadMemory succeeded, resume running',
+      'resume succeeded, waitForGuest running',
+      'waitForGuest undo',
+      'waitForGuest succeeded, claimGuest running',
+      'claimGuest undo',
+      'claimGuest succeeded',
+      'vm.claim-wake succeeded',
+    ];
+
+    expect(trace.read()).toStrictEqual({
+      writes: writes.slice(0, row.stop),
+      rolledBack: row.rolledBack,
+    });
 
     // what the dead impd left: a lease row or a ruleset that is open is one for a claim that the
     // agent answered
@@ -1056,31 +1079,17 @@ test('#readBrokenInvariants accepts the open lease of a claim wake that impd die
 });
 
 test('it leaves a claim wake that impd dies in before it wrote its operation not started: the imp sleeps and the lease stays claiming', async () => {
-  const baseline = buildOperationKiller({
-    stopAt: Number.MAX_SAFE_INTEGER,
-    moment: 'after-commit',
-  });
-
-  await using baselineStack = new AsyncDisposableStack();
-
-  const baselineCtx = await setupTest(baselineStack, {
-    wrapDatabase: baseline.wrap,
-  });
-
-  await baselineCtx.sleepDev();
-
-  const setupWrites = baseline.countWrites();
-
   await using stack = new AsyncDisposableStack();
 
-  const killer = buildOperationKiller({
-    stopAt: setupWrites + 1,
-    moment: 'before-commit',
-  });
+  const killer = buildOperationKiller({ stopAt: 'unarmed', moment: 'before-commit' });
 
   const ctx = await setupTest(stack, { wrapDatabase: killer.wrap });
 
   await ctx.sleepDev();
+
+  const trace = buildOperationTrace(ctx.db);
+
+  killer.arm(1);
 
   const request = await ctx.readClaimWake();
 
@@ -1090,6 +1099,8 @@ test('it leaves a claim wake that impd dies in before it wrote its operation not
   );
 
   await killer.stopped;
+
+  expect(trace.read()).toStrictEqual({ writes: ['vm.claim-wake queued'], rolledBack: [1] });
 
   // what the dead impd left, before the restart can close anything: no claim ran, so neither the
   // lease row nor the loaded ruleset is open
