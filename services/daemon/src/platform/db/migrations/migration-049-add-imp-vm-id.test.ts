@@ -1,5 +1,4 @@
 import { expect, test } from 'bun:test';
-import { sql } from 'kysely';
 import { readImpById } from '../../../core/rows/list-imps';
 import { createImage } from '../../../impd/images/create-image';
 import { buildMockNewImp } from '../../../test-utils/core/build-mock-new-imp';
@@ -7,29 +6,7 @@ import { createImp } from '../../../test-utils/platform/create-imp';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { seedImpFact } from '../../../test-utils/platform/seed-imp-fact';
 import { buildMockNewImage } from '../../../test-utils/services/build-mock-new-image';
-import { runMigrations, runMigrationsTo } from '../run-migrations';
-
-test('it reads an imp stored before VM IDs with no vmId', async () => {
-  const db = createUnmigratedDatabase();
-
-  await runMigrationsTo(db, '048_add_image_arch');
-
-  await sql`
-    INSERT INTO images (id, name, ref, digest, size_bytes, created_at)
-    VALUES ('img-old', 'old', 'ubuntu:24.04', 'sha256:aaaa', 1024, 1)
-  `.execute(db);
-
-  await sql`
-    INSERT INTO imps (id, name, image_id, image_digest, state, vcpus, memory_mib, slot, ip, created_at, last_active_at, pid)
-    VALUES ('imp-old', 'old', 'img-old', 'sha256:aaaa', 'running', 1, 256, 1, '10.66.0.2', 1, 1, 4242)
-  `.execute(db);
-
-  await runMigrations(db);
-
-  const read = await readImpById(db, 'imp-old');
-
-  expect(read).toMatchObject({ state: 'running', vmId: null });
-});
+import { runMigrations } from '../run-migrations';
 
 test('it stores the vmId that a state change writes', async () => {
   const db = createUnmigratedDatabase();

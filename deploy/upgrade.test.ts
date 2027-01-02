@@ -40,7 +40,7 @@ function setupTest() {
   };
 }
 
-test('it installs the unit and restarts imp-host, and tells how to roll back, on a Podman host', () => {
+test('it installs the unit, names its backup and explains how to roll back on a Podman host', () => {
   const ctx = setupTest();
 
   createStubBin(ctx.directoryPath, 'podman', {
@@ -71,65 +71,34 @@ test('it installs the unit and restarts imp-host, and tells how to roll back, on
 
   const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
 
-  expect(result.exitCode).toBe(0);
-
-  expect(readFileSync(join(ctx.directoryPath, 'imp-host.service'), 'utf8')).toBe(
-    'ExecStart=/usr/bin/podman run --name imp-host imp-host\n',
-  );
-
-  expect(readFileSync(join(ctx.directoryPath, 'imp-host.seccomp.json'), 'utf8')).toBe('{}\n');
-  expect(calls).toInclude('systemctl daemon-reload\nsystemctl stop imp-host\n');
-  expect(calls).toInclude('systemctl restart imp-host\n');
-  expect(calls).not.toInclude('docker');
-
-  expect(result.stdout.toString()).toInclude(
-    'upgrade: done. To roll back: podman tag old ghcr.io/zgeoff/imp-host:next, ' +
-      `then ${ctx.restoreCommand}, which puts the copy of the database back and starts imp-host.\n`,
-  );
-});
-
-test('it keeps the unit it replaces as a .bak, and names it', () => {
-  const ctx = setupTest();
-
-  createStubBin(ctx.directoryPath, 'podman', {
-    script: buildStubHostPodman({
-      image: 'ghcr.io/zgeoff/imp-host:next',
-      pulledLabel: 'no-docker',
-      pulledUnit: 'ExecStart=/usr/bin/podman run --name imp-host imp-host\n',
-    }),
-  });
-
-  createStubBin(ctx.directoryPath, 'curl', { script: `#!/bin/bash\necho '{"ready":true}'` });
-
-  writeFileSync(
-    join(ctx.directoryPath, 'imp-host.service'),
-    'ExecStart=/usr/bin/podman run --cap-drop ALL imp-host\n',
-  );
-
-  const result = Bun.spawnSync(['bash', new URL('upgrade.sh', import.meta.url).pathname], {
-    env: {
-      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
-      IMP_HOST_IMAGE: 'ghcr.io/zgeoff/imp-host:next',
-      IMP_HOST_ENV_FILE: join(ctx.directoryPath, 'imp-host.env'),
-      IMP_HOST_UNIT_FILE: join(ctx.directoryPath, 'imp-host.service'),
-      IMP_DOCKER_PROXY_UNIT_FILE: join(ctx.directoryPath, 'imp-docker-proxy.service'),
-      IMP_HOST_SECCOMP_FILE: join(ctx.directoryPath, 'imp-host.seccomp.json'),
-    },
-  });
-
   const backups = readdirSync(ctx.directoryPath).filter((file) =>
     /^imp-host\.service\.bak-\d{8}-\d{6}$/v.test(file),
   );
 
-  expect(result.exitCode).toBe(0);
+  const installed = join(ctx.directoryPath, 'imp-host.service');
+  const backup = join(ctx.directoryPath, backups.join(''));
 
-  expect(backups.map((file) => readFileSync(join(ctx.directoryPath, file), 'utf8'))).toStrictEqual([
-    'ExecStart=/usr/bin/podman run --cap-drop ALL imp-host\n',
-  ]);
+  expect({
+    exitCode: result.exitCode,
+    installed: readFileSync(installed, 'utf8'),
+    seccomp: readFileSync(join(ctx.directoryPath, 'imp-host.seccomp.json'), 'utf8'),
+    backups: backups.map((file) => readFileSync(join(ctx.directoryPath, file), 'utf8')),
+    output: result.stdout.toString().split(/(?<=\n)/u),
+  }).toStrictEqual({
+    exitCode: 0,
+    installed: 'ExecStart=/usr/bin/podman run --name imp-host imp-host\n',
+    seccomp: '{}\n',
+    backups: ['ExecStart=/usr/bin/podman run --cap-drop ALL imp-host\n'],
+    output: expect.arrayContaining([
+      `upgrade: installed ${installed} from ghcr.io/zgeoff/imp-host:next (the unit before: ${backup})\n`,
+      'upgrade: done. To roll back: podman tag old ghcr.io/zgeoff/imp-host:next, ' +
+        `then ${ctx.restoreCommand}, which puts the copy of the database back and starts imp-host.\n`,
+    ]),
+  });
 
-  expect(result.stdout.toString()).toInclude(
-    `upgrade: installed ${join(ctx.directoryPath, 'imp-host.service')} from ghcr.io/zgeoff/imp-host:next (the unit before: ${join(ctx.directoryPath, backups.join(''))})\n`,
-  );
+  expect(calls).toInclude('systemctl daemon-reload\nsystemctl stop imp-host\n');
+  expect(calls).toInclude('systemctl restart imp-host\n');
+  expect(calls).not.toInclude('docker');
 });
 
 test('it keeps no .bak and reloads no units when the unit is unchanged', () => {

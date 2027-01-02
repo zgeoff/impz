@@ -1444,7 +1444,7 @@ test.each([
   { from: '102_add_broker_trust', to: '101_add_move_tickets' },
   { from: '103_drop_artifact_views', to: '102_add_broker_trust' },
   { from: '104_drop_unread_data', to: '103_drop_artifact_views' },
-])('it rolls back $from to a verified $to copy', (row) => {
+])('it rolls back $from to a verified $to copy and restores the saved database', (row) => {
   const ctx = setupTest();
 
   ctx.writePair('current');
@@ -1452,60 +1452,31 @@ test.each([
   ctx.rewind(ctx.copy, row.to);
   ctx.seal(ctx.dataPath, ctx.copy);
 
-  const result = ctx.run();
+  const original = readFileSync(ctx.current);
+  const rollback = ctx.run();
 
   expect({
-    exitCode: result.exitCode,
+    exitCode: rollback.exitCode,
     calls: ctx.readCalls(),
     marker: ctx.readMarker(ctx.current),
-    stderr: result.stderr.toString(),
+    stderr: rollback.stderr.toString(),
   }).toStrictEqual({
     exitCode: 0,
     calls: 'systemctl stop imp-host\nsystemctl start imp-host\n',
     marker: 'copy',
     stderr: '',
   });
-});
-
-test.each([
-  { from: '085_add_artifact_arrivals', to: '084_label_file_holds' },
-  { from: '086_add_image_file_metadata', to: '085_add_artifact_arrivals' },
-  { from: '087_add_session_storage', to: '086_add_image_file_metadata' },
-  { from: '088_add_backup_and_watchdog_files', to: '087_add_session_storage' },
-  { from: '089_add_guest_services', to: '088_add_backup_and_watchdog_files' },
-  { from: '090_claim_image_builders', to: '089_add_guest_services' },
-  { from: '091_give_images_rows', to: '090_claim_image_builders' },
-  { from: '093_add_event_positions', to: '091_give_images_rows' },
-  { from: '094_add_broker_audit_owner_labels', to: '093_add_event_positions' },
-  { from: '095_add_ended_sessions', to: '094_add_broker_audit_owner_labels' },
-  { from: '096_give_checkpoints_holds', to: '095_add_ended_sessions' },
-  { from: '097_add_egress_policies', to: '096_give_checkpoints_holds' },
-  { from: '098_add_owed_flushes', to: '097_add_egress_policies' },
-  { from: '099_move_exposure_to_its_own_table', to: '098_add_owed_flushes' },
-  { from: '100_move_prepared_sessions', to: '099_move_exposure_to_its_own_table' },
-  { from: '101_add_move_tickets', to: '100_move_prepared_sessions' },
-  { from: '102_add_broker_trust', to: '101_add_move_tickets' },
-  { from: '103_drop_artifact_views', to: '102_add_broker_trust' },
-  { from: '104_drop_unread_data', to: '103_drop_artifact_views' },
-])('it undoes a rollback to $to using the $from database the restore saved', (row) => {
-  const ctx = setupTest();
-
-  ctx.writePair('current');
-  ctx.rewind(ctx.current, row.from);
-  ctx.rewind(ctx.copy, row.to);
-  ctx.seal(ctx.dataPath, ctx.copy);
-
-  const rollback = ctx.run();
-
-  expect(rollback.exitCode).toBe(0);
-  expect(ctx.readMarker(ctx.current)).toBe('copy');
 
   const directory = join(ctx.dataPath, 'db');
   const saved = readdirSync(directory).find((name) => name.startsWith('before-restore-'));
 
   invariant(saved !== undefined);
 
-  const undo = ctx.run(join(directory, saved, 'imp.sqlite'));
+  const path = join(directory, saved, 'imp.sqlite');
+
+  expect(readFileSync(path).equals(original)).toBeTrue();
+
+  const undo = ctx.run(path);
 
   expect({
     exitCode: undo.exitCode,
@@ -2245,6 +2216,16 @@ test.each([
     missing: '090_claim_image_builders',
   },
   {
+    reason: 'the current database has migration 103 without 102',
+    side: 'current',
+    missing: '102_add_broker_trust',
+  },
+  {
+    reason: 'the copy has migration 103 without 102',
+    side: 'copy',
+    missing: '102_add_broker_trust',
+  },
+  {
     reason: 'the current database has migration 104 without 103',
     side: 'current',
     missing: '103_drop_artifact_views',
@@ -2261,11 +2242,13 @@ test.each([
   ctx.change(ctx[row.side], `DELETE FROM kysely_migration WHERE name='${row.missing}'`);
   ctx.seal(ctx.dataPath, ctx.copy);
 
+  const original = readFileSync(ctx.current);
   const result = ctx.run();
 
   expect(result.exitCode).toBe(1);
   expect(ctx.readCalls()).toBe('systemctl stop imp-host\n');
   expect(result.stderr.toString()).toInclude('incomplete handover history');
+  expect(readFileSync(ctx.current).equals(original)).toBeTrue();
   expect(ctx.readMarker(ctx.current)).toBe('current');
 });
 
