@@ -352,7 +352,7 @@ printf '%s\\n' "\${COMPREPLY[@]}"`;
   });
 });
 
-test.skipIf(Bun.which('zsh') === null)(
+test.skipIf(process.env['CI'] !== 'true' && Bun.which('zsh') === null)(
   '#renderCompletion writes a zsh script zsh parses',
   async () => {
     const tree = await readCompletionTree(mainCommand);
@@ -369,7 +369,7 @@ test.skipIf(Bun.which('zsh') === null)(
   },
 );
 
-test.skipIf(Bun.which('fish') === null).each([
+test.skipIf(process.env['CI'] !== 'true' && Bun.which('fish') === null).each([
   ['impz st', ['start', 'stop']],
   [
     'impz --host work images ',

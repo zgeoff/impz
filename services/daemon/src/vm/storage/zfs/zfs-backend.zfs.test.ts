@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
 import { open, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { runCommand } from '@impz/process-bun';
 import { runChecked } from '@impz/shared/commands/run-checked';
 import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
@@ -20,6 +21,8 @@ import { createDiskResource } from '../../../test-utils/drivers/create-disk-fixt
 import { createFixtureStorage } from '../../../test-utils/drivers/create-fixture-storage';
 import { readZfsTestPool } from '../../../test-utils/vm/read-zfs-test-pool';
 import { runSavedCloneGrowthTrial } from '../../../test-utils/vm/run-saved-clone-growth-trial';
+import { applyDeltaStream } from '../apply-delta-stream';
+import { streamDiskDelta } from '../stream-disk-delta';
 import { writeChangedBlocks } from '../write-changed-blocks';
 import { createZfsBackend } from './zfs-backend';
 
@@ -426,5 +429,55 @@ test.skipIf(readZfsTestPool() === null)(
       views: await readdir(join(ctx.host.dataDir, 'saved-file-reads')),
       storage: await ctx.readInventory(),
     }).toStrictEqual({ removed: [id], target: undefined, views: [], storage: before });
+  },
+);
+
+// A snapshot keeps the old blocks. Rewriting just one page still allocates a whole ZFS record.
+test.skipIf(readZfsTestPool() === null)(
+  'it takes no more new space on a zfs pool than the delta’s length when each 16 KiB record changed one page',
+  async () => {
+    const fixture = await createDiskResource('zfs');
+
+    const root = fixture.resource.root;
+
+    invariant(root !== null);
+
+    await runChecked(['zfs', 'set', 'recordsize=16K', 'compression=off', root], {}, runCommand);
+
+    const base = Buffer.alloc(8 * 1024 ** 2, 5);
+    const changedRecord = Buffer.alloc(16 * 1024, 5).fill(8, 0, 4096);
+    const current = Buffer.alloc(base.byteLength, changedRecord);
+    const source = join(fixture.resource.directory, 'current');
+    const target = join(fixture.resource.dataDir, 'working');
+    const poolName = root.split('/')[0] ?? root;
+
+    await writeFile(source, current);
+    await writeFile(target, base);
+
+    const records = await Array.fromAsync(streamDiskDelta(target, source));
+
+    const deltaBytes = records.reduce((total, record) => total + record.byteLength, 0);
+
+    await runChecked(['zpool', 'sync', poolName], {}, runCommand);
+    await runChecked(['zfs', 'snapshot', `${root}@checkpoint`], {}, runCommand);
+
+    await applyDeltaStream({
+      delta: Readable.from(records),
+      target,
+      diskBytes: current.byteLength,
+    });
+
+    await runChecked(['zpool', 'sync', poolName], {}, runCommand);
+
+    const replayed = await readFile(target);
+
+    const written = await runChecked(
+      ['zfs', 'get', '-Hp', '-o', 'value', 'written', root],
+      {},
+      runCommand,
+    );
+
+    expect(replayed.equals(current)).toBeTrue();
+    expect(Number(written.trim())).toBeWithin(1, deltaBytes + 512 * 1024 + 1);
   },
 );

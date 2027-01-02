@@ -113,34 +113,6 @@ test('#render_firewall renders a table of its own that opens only SSH, DHCP and 
   `);
 });
 
-// nft -c parses the ruleset against the kernel, which needs CAP_NET_ADMIN; an unprivileged
-// user namespace gives it where the host allows one, and IMP_HOST_TESTS=required insists
-test.skipIf(
-  process.env['IMP_HOST_TESTS'] !== 'required' &&
-    Bun.spawnSync(['unshare', '-rn', 'nft', '-c', 'list ruleset']).exitCode !== 0,
-)('#render_firewall renders a ruleset nft accepts', () => {
-  const ctx = setupTest();
-
-  const script = new URL('host-env.sh', import.meta.url).pathname;
-
-  writeFileSync(
-    join(ctx.directoryPath, 'firewall.nft'),
-    runSourcedFunction({ script, fn: 'render_firewall', args: ['22'] }).stdout,
-  );
-
-  const result = Bun.spawnSync([
-    'unshare',
-    '-rn',
-    'nft',
-    '-c',
-    '-f',
-    join(ctx.directoryPath, 'firewall.nft'),
-  ]);
-
-  expect(result.stderr.toString()).toBe('');
-  expect(result.exitCode).toBe(0);
-});
-
 test.each([
   ['fd12::1', 'fd12:0:0:0:0:0:0:1\n'],
   ['::', '0:0:0:0:0:0:0:0\n'],

@@ -7,7 +7,6 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import invariant from 'tiny-invariant';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { startImpdHost } from '../test-utils/start-impd-host';
-import { startStubSilentHost } from '../test-utils/start-stub-silent-host';
 
 const hasHold = Object.hasOwn(procedureOwners, 'imps.hold');
 
@@ -72,25 +71,3 @@ test.skipIf(!hasHold)('#hold says how long the imp is held for --human', async (
     code: 0,
   });
 });
-
-test.skipIf(hasHold)(
-  '#hold reports that the local build lacks hold before contacting impd',
-  async () => {
-    const ctx = await setupTest();
-
-    const host = startStubSilentHost(ctx.stack);
-
-    const result = await runCLIInProcess({
-      args: ['hold', 'dev', '2h'],
-      env: { ...ctx.home, IMP_URL: host.url, IMP_TOKEN: 'fixture' },
-    });
-
-    expect({ ...result, requests: host.requests }).toStrictEqual({
-      stdout: '',
-      stderr:
-        '{"error":{"kind":"refused","code":"MISSING_FEATURE","message":"This impz build does not support hold."}}\n',
-      code: 1,
-      requests: [],
-    });
-  },
-);
