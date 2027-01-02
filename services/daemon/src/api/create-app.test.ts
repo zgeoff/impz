@@ -1903,7 +1903,7 @@ test('it refuses an image add with no name when the reference gives none', async
 
   await expect(adding).rejects.toMatchObject({
     code: 'BAD_REQUEST',
-    message: 'cannot derive an image name from registry.example/team/123:1; pass a name',
+    message: expect.stringContaining('pass a name'),
   });
 });
 

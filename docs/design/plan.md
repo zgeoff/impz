@@ -547,18 +547,18 @@ no `Imp` has, such as the address, the jail's user and the kind. To remove it wo
 part of the core, and nothing outside would gain. `impd/` takes a `StoredImp` instead: the imp as
 its row tells it, with the few facts that only the wiring needs. It carries the rows of the event
 log and of the memory inventory from one part of the core to another, and reads no field of them.
-The lint entry `daemon-imp-record-in-core` keeps `ImpRecord` in the core, and no file of `impd/` is
-an exception to it.
+The lint entry `daemon-imp-record-in-core` keeps `ImpRecord` in the core. Outside the core, only
+tests and their helpers are exceptions to it.
 
-Three things look like leftovers of the old code, and stay:
+Keep these, though they look like leftovers of the old code:
 
 - `BackupError` stays because it never leaves the stored operation that runs a backup, a restore or
-  a check, which records its code and its message.
+  a check. That operation records the error's code and message.
 - `loadImpdAccess` runs before `createParts` because access waits for the stored tokens and the
   sign-in library to load, and `createParts` waits for nothing.
 - A refusal deep in the core's work is thrown as `RefusalError`, because the throw rolls back an
-  open transaction and lets each layer above clean up. The edge of the turn, or of a create, turns
-  it into the answer.
+  open transaction and lets each layer above clean up. The code that started the work, such as a
+  turn, a create or `system.fits`, turns the error into the answer.
 
 | Piece                                                                    | Outcome                                                                                                                                                                                                                                                           | Files it owns                           | Waits for          | Size   | Finished when                                               |
 | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------ | ------ | ----------------------------------------------------------- |
