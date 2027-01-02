@@ -1319,10 +1319,12 @@ test('it leaves one file, the row’s, after two rotations at once', async () =>
 
   await ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v0', rules });
 
-  await Promise.allSettled([
+  const rotations = await Promise.allSettled([
     ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v1', rules, replace: true }),
     ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v2', rules, replace: true }),
   ]);
+
+  expect(rotations.map((rotation) => rotation.status)).toStrictEqual(['fulfilled', 'fulfilled']);
 
   const secret = await readSecret(ctx.secretTables, 'api');
 
@@ -1342,10 +1344,12 @@ test('it leaves only the files rows name after a rotation and a delete at once',
 
   await ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v0', rules });
 
-  await Promise.allSettled([
+  const changes = await Promise.allSettled([
     ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v1', rules, replace: true }),
     ctx.client.secrets.remove({ name: 'api' }),
   ]);
+
+  expect(changes.map((change) => change.status)).toStrictEqual(['fulfilled', 'fulfilled']);
 
   const named = await ctx.db.selectFrom('secrets').select('value_file').execute();
   const files = await readdir(join(ctx.dataDir, 'secrets'));
@@ -1360,13 +1364,29 @@ test('it leaves only the files rows name after a delete and a create at once', a
 
   await ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v0', rules });
 
-  await Promise.allSettled([
+  const [removed, created] = await Promise.allSettled([
     ctx.client.secrets.remove({ name: 'api' }),
     ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v1', rules }),
   ]);
 
   const named = await ctx.db.selectFrom('secrets').select('value_file').execute();
   const files = await readdir(join(ctx.dataDir, 'secrets'));
+
+  expect(removed.status).toBe('fulfilled');
+
+  expect([created, named.length]).toBeOneOf([
+    [expect.objectContaining({ status: 'fulfilled' }), 1],
+    [
+      expect.objectContaining({
+        status: 'rejected',
+        reason: expect.objectContaining({
+          code: 'CONFLICT',
+          data: { kind: 'secret', name: 'api' },
+        }),
+      }),
+      0,
+    ],
+  ]);
 
   expect(files).toStrictEqual(named.map((row) => row.value_file));
 });

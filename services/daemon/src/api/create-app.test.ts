@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PROCEDURE_LIMITS, partFlagGaps } from '@impz/api';
 import type { ImpContract } from '@impz/api';
+import { OperationError } from '@impz/client';
 import { runCommand } from '@impz/process-bun';
 import { network } from '@impz/shared/test-utils/network';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
@@ -16,7 +17,7 @@ import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
 import { Procedure } from '@orpc/server';
-import { isRecord } from '@zgeoff/std';
+import { isRecord, toSettledResult } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
@@ -190,6 +191,20 @@ async function setupTest(options: SetupOptions) {
     port: new URL(harness.url).port,
     sendSigned,
     readSignedAnswer,
+    createFailedImp: async (name: string) => {
+      const creation = await toSettledResult(createReadyImp(harness.client, { name }));
+      const failed = await readImpByName(harness.db, name);
+
+      invariant(
+        creation.status === 'rejected' &&
+          creation.reason instanceof OperationError &&
+          creation.reason.code === 'CREATE_FAILED' &&
+          creation.reason.message === 'boot failed: no agent' &&
+          failed?.state === 'error' &&
+          failed.error === creation.reason.message,
+        'The boot must fail before recovery.',
+      );
+    },
   });
 }
 
@@ -1795,7 +1810,7 @@ test('it starts an imp in error', async () => {
 
   ctx.fake.queue('boot', 'fail');
 
-  await Promise.allSettled([createReadyImp(ctx.client, { name: 'dev' })]);
+  await ctx.createFailedImp('dev');
 
   const started = await ctx.client.imps.start({ name: 'dev' });
 
@@ -2041,7 +2056,7 @@ test('it restarts an imp in error on a wake', async () => {
 
   ctx.fake.queue('boot', 'fail');
 
-  await Promise.allSettled([createReadyImp(ctx.client, { name: 'dev' })]);
+  await ctx.createFailedImp('dev');
 
   const restarted = await ctx.client.imps.wake({ name: 'dev' });
 

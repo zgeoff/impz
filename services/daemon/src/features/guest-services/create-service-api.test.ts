@@ -2186,7 +2186,7 @@ test('it keeps the port of the add that won when two adds of one service race', 
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
-  await Promise.allSettled([
+  const [first, second] = await Promise.allSettled([
     ctx.client.services.add({
       name: 'dev',
       service: { name: 'web', argv: ['first'] },
@@ -2202,12 +2202,20 @@ test('it keeps the port of the add that won when two adds of one service race', 
   const ports = await ctx.readPorts('dev');
   const current = await ctx.client.services.list({ name: 'dev' });
 
-  const added = [current.services[0]?.argv[0], ports[0]?.port];
+  const added = [first.status, second.status, current.services[0]?.argv[0], ports[0]?.port];
 
   expect(added).toBeOneOf([
-    ['first', 3000],
-    ['second', 4000],
+    ['fulfilled', 'rejected', 'first', 3000],
+    ['rejected', 'fulfilled', 'second', 4000],
   ]);
+
+  expect([first, second]).toContainEqual({
+    status: 'rejected',
+    reason: expect.objectContaining({
+      code: 'CONFLICT',
+      data: { kind: 'service', name: 'web' },
+    }),
+  });
 });
 
 test('it refuses a remove of a service named like an object’s own method as NOT_FOUND', async () => {
