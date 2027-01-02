@@ -25,7 +25,7 @@ interface PublicCall {
   readonly admit: () => void;
 }
 
-interface LegacyDispatch {
+interface RPCDispatch {
   readonly readCaller: (from: RequestFacts) => Promise<Caller | null>;
   readonly sendRpc: (request: Request, caller: Caller) => Promise<Response>;
   readonly readPeer: (request: Request, address: string | null) => string | null;
@@ -36,7 +36,7 @@ interface PeerServer {
   readonly timeout: (request: Request, seconds: number) => void;
 }
 
-export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispatch) {
+export function createPartRoutes(parts: readonly ApiPart[], dispatch: RPCDispatch) {
   const registry = createRouteRegistry(parts);
   const sessions = createRouteSessions();
 
@@ -67,7 +67,7 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
 
     return readRequestFacts(request, {
       listener,
-      peerAddress: listener === 'api' ? legacy.readPeer(request, socket) : socket,
+      peerAddress: listener === 'api' ? dispatch.readPeer(request, socket) : socket,
       takesCookies: route.takesCookies === true,
     });
   };
@@ -81,7 +81,7 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
           return route.handle(context.request, facts);
         }
 
-        const caller = await legacy.readCaller(facts);
+        const caller = await dispatch.readCaller(facts);
 
         return caller === null
           ? Response.json({ error: 'unauthorized' }, { status: 401 })
@@ -91,7 +91,7 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
       const plugin = new Elysia().use(websocket()).derive(async (context) => {
         const facts = source(context.request, route, context.server, 'api');
 
-        const open = await route.upgrade(context.request, facts, () => legacy.readCaller(facts));
+        const open = await route.upgrade(context.request, facts, () => dispatch.readCaller(facts));
 
         return open === null ? status(401, { error: 'unauthorized' }) : { open };
       });
@@ -142,7 +142,7 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
           return { handshake, facts };
         }
 
-        const authenticated = await legacy.readCaller(facts);
+        const authenticated = await dispatch.readCaller(facts);
 
         if (authenticated === null) {
           return status(401, { error: 'unauthorized' });
@@ -187,7 +187,7 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
       const path = new URL(request.url).pathname;
 
       if (path.startsWith('/rpc/')) {
-        return legacy.sendRpc(request, caller);
+        return dispatch.sendRpc(request, caller);
       }
 
       const route = registry.find('api', path);
@@ -231,7 +231,7 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
 
     // for a handler that finds its own caller
     findCaller: async (request: Request, from: RequestFacts): Promise<Caller | null> => {
-      const caller = await legacy.readCaller(from);
+      const caller = await dispatch.readCaller(from);
 
       if (caller !== null && from.listener === 'public') {
         publicCalls.get(request)?.admit();
@@ -277,7 +277,7 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
         workEnd: route.readWorkEnd?.(response) ?? null,
         probeCaller: call.isAdmitted
           ? async () => {
-              const caller = await legacy.readCaller(facts);
+              const caller = await dispatch.readCaller(facts);
 
               return caller !== null;
             }

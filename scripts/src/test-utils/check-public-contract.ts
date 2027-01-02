@@ -1,13 +1,13 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
+  BASE_ERRORS,
+  BaseImpSchema,
   CAPTURE_ERRORS,
   COMMON_ERRORS,
-  LEGACY_ERRORS,
-  LegacyImpSchema,
   RESTORE_ERRORS,
+  apiInventory,
   collectProcedureAccess,
-  legacyInventory,
-} from '@impz/api/legacy';
+} from '@impz/api/base';
 import type {
   ProcedureRules,
   PublicPart,
@@ -23,10 +23,10 @@ import { SHARED_ERROR_STATUSES } from '../../generate/resolve-public-api';
 const entries = z.record(z.string(), z.unknown());
 const errorEntries = z.record(z.string(), entries);
 
-const LegacyErrorsSchema = z.object({
+const BaseErrorsSchema = z.object({
   CAPTURE_ERRORS: errorEntries,
   COMMON_ERRORS: errorEntries,
-  LEGACY_ERRORS: errorEntries,
+  BASE_ERRORS: errorEntries,
   RESTORE_ERRORS: errorEntries,
 });
 
@@ -39,30 +39,30 @@ const ProjectionSchema = z.object({
   IMP_ERROR_STATUS_MAP: z.record(z.string(), z.number()),
 });
 
-const DEFAULT_LEGACY_ERRORS = {
+const DEFAULT_BASE_ERRORS = {
   CAPTURE_ERRORS,
   COMMON_ERRORS,
-  LEGACY_ERRORS,
+  BASE_ERRORS,
   RESTORE_ERRORS,
 };
 
 export function checkPublicContract(
   projection: unknown,
-  legacyDeclarations: unknown = DEFAULT_LEGACY_ERRORS,
+  baseDeclarations: unknown = DEFAULT_BASE_ERRORS,
 ) {
   const api = ProjectionSchema.parse(projection);
-  const legacy = LegacyErrorsSchema.parse(legacyDeclarations);
+  const base = BaseErrorsSchema.parse(baseDeclarations);
 
   const owners = new Map<string, string>();
-  const fields = new Set(Object.keys(LegacyImpSchema.shape));
+  const fields = new Set(Object.keys(BaseImpSchema.shape));
   const codes = new Set<string>();
   const statuses = new Map<string, number>();
 
   for (const [code, error] of Object.entries({
-    ...legacy.LEGACY_ERRORS,
-    ...legacy.COMMON_ERRORS,
-    ...legacy.RESTORE_ERRORS,
-    ...legacy.CAPTURE_ERRORS,
+    ...base.BASE_ERRORS,
+    ...base.COMMON_ERRORS,
+    ...base.RESTORE_ERRORS,
+    ...base.CAPTURE_ERRORS,
   })) {
     invariant(!SHARED_ERROR_STATUSES.has(code), `Duplicate error: ${code}`);
 
@@ -77,10 +77,10 @@ export function checkPublicContract(
 
     codes.add(code);
 
-    if (!legacyInventory.reserved.includes(code)) {
+    if (!apiInventory.reserved.includes(code)) {
       const status = api.IMP_ERROR_STATUS_MAP[code];
 
-      invariant(status !== undefined, `Missing legacy status ${code}`);
+      invariant(status !== undefined, `Missing base status ${code}`);
 
       statuses.set(code, status);
     }

@@ -1,5 +1,5 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
-import { LEGACY_ERRORS } from '@impz/api/legacy';
+import { BASE_ERRORS } from '@impz/api/base';
 import { readNoTailscale } from '@impz/testing/stand-in/network/read-no-tailscale';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ORPCError } from '@orpc/server';
@@ -73,10 +73,10 @@ test('it passes any other error as it is', () => {
   expect(toORPCError(error)).toBe(error);
 });
 
-test('it answers each legacy error with its status', async () => {
+test('it answers each base error with its status', async () => {
   const ctx = await setupTest();
 
-  const codes = Object.keys(LEGACY_ERRORS);
+  const codes = Object.keys(BASE_ERRORS);
   const ErrorBodySchema = z.object({ json: z.object({ code: z.string() }) });
   const AnswersSchema = z.array(z.object({ status: z.number(), body: ErrorBodySchema }));
 

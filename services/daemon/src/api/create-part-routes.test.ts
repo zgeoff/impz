@@ -40,7 +40,7 @@ function setupTest() {
 
   const liveTokens = new Set(['known']);
 
-  const legacy = {
+  const dispatch = {
     readCaller: (from: RequestFacts) => {
       const known = liveTokens.has(from.bearer ?? '') ? caller : null;
 
@@ -100,7 +100,7 @@ function setupTest() {
         ],
       },
     ],
-    legacy,
+    dispatch,
   );
 
   const port = claimFreePorts(1).take();
@@ -154,7 +154,7 @@ function setupTest() {
     url,
     socketURL,
     readReply,
-    legacy,
+    dispatch,
     liveTokens,
   };
 }
@@ -463,7 +463,7 @@ test('it drops unread requests after the in-process caller ends', async () => {
         routes: [{ path: '/feed', on: ['api'], answersWithin: { seconds: 10 }, accept }],
       },
     ],
-    ctx.legacy,
+    ctx.dispatch,
   );
 
   const client = routes.connect(ctx.socketURL, ctx.caller);
@@ -498,7 +498,7 @@ test('it delivers the last reply and closes when the accept callback returns', a
         routes: [{ path: '/feed', on: ['api'], answersWithin: { seconds: 10 }, accept }],
       },
     ],
-    ctx.legacy,
+    ctx.dispatch,
   );
 
   const client = routes.connect(ctx.socketURL, ctx.caller);

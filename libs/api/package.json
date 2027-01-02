@@ -7,7 +7,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./legacy": "./src/legacy/index.ts",
+    "./base": "./src/base/index.ts",
     "./public": "./src/public/index.ts",
     "./public/backup-status-schema": "./src/schemas/backup-status-schema.ts",
     "./public/fork-result-schema": "./src/schemas/fork-result-schema.ts",

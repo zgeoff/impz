@@ -6,11 +6,11 @@ import { publicParts } from '../generated/public-parts';
 import { collectLenientInputs } from '../test-utils/collect-lenient-inputs';
 import { findOnlySchema } from './find-only-schema';
 import { impContract } from './imp-contract';
-import { LEGACY_ERRORS } from './imp-errors';
+import { BASE_ERRORS } from './imp-errors';
 
 test('it exposes the published error types on the Commands procedures', () => {
   interface Procedure {
-    readonly '~orpc': { readonly errorMap: typeof LEGACY_ERRORS };
+    readonly '~orpc': { readonly errorMap: typeof BASE_ERRORS };
   }
 
   interface Commands {
@@ -39,12 +39,12 @@ test.each(['exec.ticket', 'files.write', 'files.remove'])(
 
     invariant(typeof errorMap === 'object' && errorMap !== null);
 
-    const legacy = Object.entries(errorMap).filter(([code]) => Object.hasOwn(LEGACY_ERRORS, code));
+    const base = Object.entries(errorMap).filter(([code]) => Object.hasOwn(BASE_ERRORS, code));
     const registered = Object.hasOwn(publicParts, 'commands');
-    const expected = registered ? LEGACY_ERRORS : {};
+    const expected = registered ? BASE_ERRORS : {};
 
     expect(procedure instanceof ProcedureContract).toBe(registered);
-    expect(Object.fromEntries(legacy)).toStrictEqual(expected);
+    expect(Object.fromEntries(base)).toStrictEqual(expected);
   },
 );
 
@@ -75,9 +75,9 @@ test.each([
   ['tokens.whoami', impContract.tokens.whoami],
 ] as const)('it preserves the published error definitions on %s', (_path, procedure) => {
   const errorMap = procedure['~orpc'].errorMap;
-  const legacy = Object.entries(errorMap).filter(([code]) => Object.hasOwn(LEGACY_ERRORS, code));
+  const base = Object.entries(errorMap).filter(([code]) => Object.hasOwn(BASE_ERRORS, code));
 
-  expect(Object.fromEntries(legacy)).toStrictEqual(LEGACY_ERRORS);
+  expect(Object.fromEntries(base)).toStrictEqual(BASE_ERRORS);
 });
 
 test('it declares Access retries and disconnects according to the work the handlers do', () => {

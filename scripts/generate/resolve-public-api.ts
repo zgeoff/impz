@@ -1,7 +1,7 @@
 import type { PublicPart, PublicProcedure, PublicProcedures } from '@impz/api/public';
 import invariant from 'tiny-invariant';
 import { checkProcedureTargets } from './check-procedure-targets';
-import type { LegacyApi } from './read-public-api-source';
+import type { APIInventory } from './read-public-api-source';
 import type { PublicSource } from './read-public-parts';
 import type { TargetSchemas } from './types';
 
@@ -32,10 +32,10 @@ export const SHARED_ERROR_STATUSES: ReadonlyMap<string, number | null> = new Map
 
 export function resolvePublicApi(
   parts: readonly PublicSource[],
-  legacy: LegacyApi,
+  inventory: APIInventory,
   schemas: TargetSchemas,
 ): PublicApi {
-  for (const code of legacy.errors) {
+  for (const code of inventory.errors) {
     invariant(!SHARED_ERROR_STATUSES.has(code), `Duplicate error: ${code}`);
   }
 
@@ -85,7 +85,7 @@ export function resolvePublicApi(
     paths.add(path);
   };
 
-  const reserved = new Set([...legacy.reserved, 'CLAIM_CHANGED', 'CLAIM_ENDED']);
+  const reserved = new Set([...inventory.reserved, 'CLAIM_CHANGED', 'CLAIM_ENDED']);
 
   for (const part of parts) {
     const name = part.name;
@@ -93,7 +93,7 @@ export function resolvePublicApi(
 
     for (const code of Object.keys(api.errors ?? {})) {
       invariant(
-        !legacy.errors.includes(code) &&
+        !inventory.errors.includes(code) &&
           !reserved.has(code) &&
           !errors.has(code) &&
           !SHARED_ERROR_STATUSES.has(code),
@@ -104,14 +104,14 @@ export function resolvePublicApi(
     }
 
     for (const flag of Object.keys(api.flags ?? {}).toSorted()) {
-      invariant(!legacy.flags.includes(flag) && !flags.has(flag), `Duplicate flag: ${flag}`);
+      invariant(!inventory.flags.includes(flag) && !flags.has(flag), `Duplicate flag: ${flag}`);
 
       flags.set(flag, name);
     }
 
     for (const field of Object.keys(api.impFields ?? {})) {
       invariant(
-        !legacy.fields.includes(field) && !fields.has(field),
+        !inventory.fields.includes(field) && !fields.has(field),
         `Duplicate imp field: ${field}`,
       );
 
@@ -125,7 +125,7 @@ export function resolvePublicApi(
 
   const checkCode = (code: string): void => {
     invariant(
-      legacy.errors.includes(code) || errors.has(code) || SHARED_ERROR_STATUSES.has(code),
+      inventory.errors.includes(code) || errors.has(code) || SHARED_ERROR_STATUSES.has(code),
       `Unknown error: ${code}`,
     );
   };

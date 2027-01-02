@@ -59,7 +59,7 @@ const ProtectedImpSchema = z.object({
   busy: z.boolean(),
 });
 
-export const LEGACY_ERRORS = {
+export const BASE_ERRORS = {
   NOT_FOUND: { message: 'Not found', data: ResourceDataSchema },
   CONFLICT: {
     message: 'Already exists',
@@ -163,7 +163,7 @@ export const COMMON_ERRORS = {
 } satisfies ErrorMap;
 
 export const IMP_ERRORS = {
-  ...LEGACY_ERRORS,
+  ...BASE_ERRORS,
   ...COMMON_ERRORS,
   ...RESTORE_ERRORS,
   ...CAPTURE_ERRORS,

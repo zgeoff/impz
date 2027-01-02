@@ -15,7 +15,7 @@ export function createRouteRegistry(parts: readonly ApiPart[]) {
   const entries: Record<Listener, Entry[]> = { api: [], public: [] };
 
   for (const path of API_PATHS) {
-    entries.api.push({ path, owner: 'legacy API', route: null });
+    entries.api.push({ path, owner: 'the API', route: null });
   }
 
   for (const part of parts) {
