@@ -543,7 +543,7 @@ test('it signs a client in with the owner’s passkey, sends it back to its call
       access_token: expect.any(String),
       refresh_token: expect.any(String),
       token_type: 'Bearer',
-      expires_in: 900,
+      expires_in: 86_400,
       expires_at: expect.any(Number),
       scope: 'read exec offline_access',
     },
