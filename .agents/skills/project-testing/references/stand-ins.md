@@ -122,7 +122,7 @@ grep -rlF "Date.now()" services/daemon/src --include='*.ts' | grep -v '\.test\.t
 ```
 
 Your component gets impd's clock when a file in the first search passes it `clock`, or a `now` taken
-from `clock`, with two exceptions: the broker, above, and the core's sleep wait, below, which needs
+from `clock`, unless it is the broker, above, or the core's sleep wait, below, which needs
 `frozenClockMs` as well. A hit in the second on your component's file means it reads the wall clock.
 In that case, give the component a `now` parameter, and pass it `clock.now` from `src/impd/`.
 
