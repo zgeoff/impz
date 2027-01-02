@@ -3,10 +3,12 @@ package main
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,7 +16,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -221,6 +225,73 @@ func TestExportPicksTheHostPlatformFromAMultiPlatformRef(t *testing.T) {
 		"proc": "",
 		"sys":  "",
 	})
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+// timeoutOnceTransport fails the first dial after the registry answers its
+// ping with the i/o timeout of a dial that never reaches the registry, then
+// dials as usual. The ping falls back from https to http on its own, so only a
+// dial after it shows whether a request retries. Each request dials afresh,
+// and none goes through a proxy that the shell sets.
+func timeoutOnceTransport(t *testing.T) (http.RoundTripper, *atomic.Int32) {
+	t.Helper()
+	armed := &atomic.Bool{}
+	timedOut := &atomic.Int32{}
+	base := remote.DefaultTransport.(*http.Transport).Clone()
+	base.Proxy = nil
+	base.DisableKeepAlives = true
+	base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if armed.CompareAndSwap(true, false) {
+			timedOut.Add(1)
+			return (&net.Dialer{Timeout: time.Nanosecond}).DialContext(ctx, network, addr)
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}
+	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		resp, err := base.RoundTrip(req)
+		if err == nil && req.URL.Path == "/v2/" {
+			armed.Store(true)
+		}
+		return resp, err
+	})
+	return transport, timedOut
+}
+
+func TestConfigRetriesADialThatTimesOut(t *testing.T) {
+	host := startRegistry(t)
+	img := buildImage(t, []string{"PATH=/usr/bin"}, buildLayer(t, []entry{{name: "srv/", typeflag: tar.TypeDir}}))
+	ref := pushImage(t, host, img)
+	digest, err := img.Digest()
+	assert.NilError(t, err)
+	transport, timedOut := timeoutOnceTransport(t)
+	var out bytes.Buffer
+
+	err = runWith([]string{"config", ref}, transport, &out)
+
+	var printed struct{ Digest string }
+	assert.NilError(t, err)
+	assert.NilError(t, json.Unmarshal(out.Bytes(), &printed))
+	assert.Equal(t, printed.Digest, digest.String())
+	assert.Equal(t, timedOut.Load(), int32(1))
+}
+
+func TestConfigOfAHostThatDNSSaysDoesNotExistFailsWithoutARetry(t *testing.T) {
+	dials := &atomic.Int32{}
+	transport := remote.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	transport.DialContext = func(_ context.Context, network, addr string) (net.Conn, error) {
+		dials.Add(1)
+		return nil, &net.OpError{Op: "dial", Net: network, Err: &net.DNSError{Err: "no such host", Name: addr, IsNotFound: true}}
+	}
+	var out bytes.Buffer
+
+	err := runWith([]string{"config", "registry.invalid/builder@sha256:" + strings.Repeat("a", 64)}, transport, &out)
+
+	assert.ErrorContains(t, err, "no such host")
+	assert.Equal(t, dials.Load(), int32(1))
 }
 
 func TestFetchOfAnImageTheRegistryLacksFails(t *testing.T) {
