@@ -54,8 +54,8 @@ agent/             the guest agent, in Go: imp-agent under cmd/
 adapters/          the packages that reach one outside system
   client/          the typed client for impd's API, published as @impz/client
   local-tar/       local files as a tar, for impz cp and image build contexts
-  process-bun/     the subprocess adapter for impd: runs a command, a streamed command and piped
-                   streams with Bun.spawn
+  process-bun/     the subprocess adapter for impd: runs a command or a streamed command with
+                   Bun.spawn
 apps/              the programs a person or an agent runs
   cli/             impz, the command-line client
   dashboard/       the web dashboard that impd serves at /ui/
@@ -70,7 +70,7 @@ libs/              pure code, with no I/O of its own
                    preload and the utils every package's tests share
 services/
   daemon/          impd, the host daemon; e2e/ holds its end-to-end suites and their fixtures
-testing/           the packages that only tests import
+testing/           the packages that tests import
   e2e-harness/     the end-to-end and bootstrap harnesses that scripts/test-e2e.sh and
                    scripts/test-bootstrap.sh run, the ZFS lane runner that
                    scripts/zfs-host-test.sh starts, and the helpers the suites import
@@ -119,21 +119,23 @@ invented name.
   `libs/shared/src/test-utils/`.
 - Two packages depart from the standard folders. `libs/mcp` imports `@impz/client` from `adapters/`
   because its tools call impd through the client. `@impz/testing` is published, yet sits in
-  `testing/` because only tests import it, in this repo and in others.
-- impd's code in `services/daemon/src/` sits in one folder per layer. Take the order of the layers
-  from the `daemon-layer-*` entries of `zgeoff/import-zones`. In a layer, import only from that
-  layer and the layers below it. The composition root sits above every layer: `main.ts` and
-  `start-impd.ts` at the top of `src/`, and `create-impd.ts` with its siblings in `src/impd/`. They
-  build impd from the layers. Read the system clock and `fetch` only in `main.ts` and the
-  `start-*.ts` files, which is where `start-impd.ts` creates impd's real outside dependencies, and
-  pass them down. `start-impd.ts` also takes the command runners from `@impz/process-bun`, and
-  passes them down: no other daemon file imports that package but a test. It passes `Bun.spawn` and
-  `Bun.spawnSync` down too, to the code that starts a long-lived process or a one-off probe.
-  `zgeoff/no-unported-call` fails a read of the clock, a call of `fetch`, or a call of `Bun.spawn`
-  or `Bun.spawnSync` anywhere else in `apps/` and `services/`.
-- The vm layer's folders, in `services/daemon/src/vm/`, follow the same rule among themselves: the
-  `daemon-vm-folder-*` entries give their order, so no import cycle runs between two vm folders.
-  Give a new vm folder a place in that order.
+  `testing/` because it serves tests, in this repo and in others, and `bun verify`.
+- impd's code in `services/daemon/src/` sits in one folder per layer. Read what each folder may
+  import in the `daemon-*` entries of `zgeoff/import-zones`. In the production code of a feature or
+  a service, import only these of impd's files: its own, the ones in the `daemon-part-contracts`
+  zone and the wake proxy's types. Pass in any other call through `create-parts.ts`. The composition
+  root sits above every layer: `main.ts` and `start-impd.ts` at the top of `src/`, and
+  `create-impd.ts` with its siblings in `src/impd/`. They build impd from the layers. Read the
+  system clock and `fetch` only in `main.ts` and the `start-*.ts` files, which is where
+  `start-impd.ts` creates impd's real outside dependencies, and pass them down. `start-impd.ts` also
+  takes the command runners from `@impz/process-bun`, and passes them down: no other daemon file
+  imports that package but a test or a test util. It passes `Bun.spawn` and `Bun.spawnSync` down
+  too, to the code that starts a long-lived process or a one-off probe. `zgeoff/no-unported-call`
+  fails a read of the clock, a call of `fetch`, or a call of `Bun.spawn` or `Bun.spawnSync` anywhere
+  else in `apps/` and `services/`.
+- In a folder of the vm layer, `services/daemon/src/vm/`, import vm code only from that folder and
+  the vm folders below it, so no import cycle runs between two vm folders. Take their order from the
+  `daemon-vm-folder-*` entries. Give a new vm folder a place in that order.
 - The broker's folders in `services/daemon/src/features/credential-broker/` follow the same rule:
   the `daemon-broker-folder-*` entries give their order, and `broker-service.ts` sits above them
   all.
@@ -153,13 +155,14 @@ ones with a catch:
   hook runs the related tests of the files you push, so don't run `bun run test:related` by hand
   first. Leave folders, lanes and whole suites to CI, because on a small host they are slow and can
   time out tests your change didn't break. A bare `bun test` skips the dashboard, whose component
-  tests need a DOM, but runs every lane's files too. Run the dashboard with
-  `bun run test:dashboard <file>`.
-- `bun run lint` is plain oxlint. `bun run lint:full` adds the type-aware pass and the type check.
-  oxlint runs both through `tsrs-lint` in tsgolint's place, because stock tsgolint runs out of
-  memory on this repo on a 2 GiB host. The `tsrs` package ships `tsrs-lint`, and oxlint finds it on
-  its own. `lint:full` sets `TSRS_FAST=1`, tsrs's fast mode. `bun run typecheck` runs `tsrs --fast`.
-  Leave `lint:full` to CI: never run it locally.
+  tests need a DOM, and the `e2e/` folders, but runs every other lane file too. Run the dashboard
+  with `bun run test:dashboard <file>`.
+- `bun run lint` first runs `lint:imp-writes`, which checks the writes to the `imps` table, then
+  plain oxlint. `bun run lint:full` adds the type-aware pass and the type check. oxlint runs both
+  through `tsrs-lint` in tsgolint's place, because stock tsgolint runs out of memory on this repo on
+  a 2 GiB host. The `tsrs` package ships `tsrs-lint`, and oxlint finds it on its own. `lint:full`
+  sets `TSRS_FAST=1`, tsrs's fast mode. `bun run typecheck` runs `tsrs --fast`. Leave `lint:full` to
+  CI: never run it locally.
 - Before a push, you may run `bun run lint` and `bun run typecheck` over the whole repo.
 - lefthook runs the checks in [`lefthook.yml`](lefthook.yml) before a commit and a push. Before a
   push it runs the chex baseline, which lints the files you changed, typechecks, runs their related

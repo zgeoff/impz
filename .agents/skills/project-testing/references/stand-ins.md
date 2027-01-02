@@ -52,9 +52,9 @@ Choose the kind by the boundary that the code under test reaches:
   resulting state, and on the argv only when the argv is the contract.
 - **Real servers on loopback or a unix socket** answer a call that MSW passes through or can't see:
   a `fetch` to loopback, and a call over a unix socket, from a `node:http` client, over a WebSocket,
-  with real TLS checks or from a child process. Each is a `start-stub-*` file in a `src/test-utils/`
-  folder; search there for the service's name before you write one. When a server returns the calls
-  it doesn't model, such as the `unexpected` list of
+  with real TLS checks or from a child process. Most are `start-stub-*` files; search for the
+  service's name with the command above before you write one. When a server returns the calls it
+  doesn't model, such as the `unexpected` list of
   [`startStubAcmeServer`](../../../../services/daemon/src/test-utils/features/start-stub-acme-server.ts),
   assert that list empty in each test that uses the server.
 - **MSW handler sets** replace a remote HTTP API that impd calls at its real origin, such as
@@ -99,7 +99,9 @@ for each host boundary.
 - Send RPCs through the `client` it returns, which holds the root token, or through the real client
   to its `url`.
 - Replace a boundary through its `boundaries` option, typed by `ImpdBoundaries`. A key you pass
-  replaces the harness's default for that key.
+  replaces the harness's default for that key, and a group such as `broker` or `egress` merges over
+  its defaults. The harness sets some keys itself, such as `clock`, `storage`, `vms`, `netns` and
+  `tickerTimer`, and ignores yours.
 - Run a periodic check yourself: the harness starts no ticker on its own. Fire a ticker through
   `tickers`, or call the check, such as `impd.idle.runCheck()` for idle sleep.
 - Move time with `advance`. To start from a fixed time, pass `frozenClockMs`, and then you can also
@@ -109,23 +111,24 @@ for each host boundary.
 - Read `rpcFailures` for each RPC that failed in the test. The harness also prints each one to the
   test log.
 
-A component follows the harness's clock only when `createImpd` passes it the `now` boundary. A
-component that calls `Date.now()` itself stays on the wall clock, and a test can't move its time.
-Before you control time in a test, check which kind the code under test is:
+A component follows the harness's clock only when impd passes it the `clock` boundary. The broker's
+clock is the wall clock unless you pass `brokerNow`. A component that calls `Date.now()` itself
+stays on the wall clock, and a test can't move its time. Before you control time in a test, check
+which kind the code under test is:
 
 ```bash
-grep -nw "now" services/daemon/src/impd/create-impd.ts
-grep -rln "Date.now()" services/daemon/src --include='*.ts' | grep -v '\.test\.ts$'
+grep -rnw "clock" services/daemon/src/impd --include='*.ts' | grep -v '\.test\.ts:'
+grep -rlF "Date.now()" services/daemon/src --include='*.ts' | grep -v '\.test\.ts$'
 ```
 
-A hit in the first search on the call that builds your component means it gets impd's clock, with
-one exception: the imp service's sleep wait, below, which needs `frozenClockMs` as well. A hit in
-the second on your component's file means it reads the wall clock. In that case, give the component
-a `now` parameter, and pass `now` to it from `createImpd`.
+Your component gets impd's clock when a file in the first search passes it `clock`, or a `now` taken
+from `clock`, unless it is the broker, above, or the core's sleep wait, below, which needs
+`frozenClockMs` as well. A hit in the second on your component's file means it reads the wall clock.
+In that case, give the component a `now` parameter, and pass it `clock.now` from `src/impd/`.
 
-The imp service's sleep timing takes a clock of its own: the wait before it sleeps a guest that just
+The core's sleep timing takes a clock of its own: the wait before it sleeps a guest that just
 booted. `startTestImpd` gives that wait the harness's clock only when you pass `frozenClockMs`.
-Without `frozenClockMs`, the wait runs on the wall clock.
+Without `frozenClockMs`, the wait takes real time.
 
 These harnesses build on `startTestImpd`:
 
@@ -138,8 +141,8 @@ These harnesses build on `startTestImpd`:
   [`createMoveHosts`](../../../../services/daemon/src/test-utils/features/create-move-hosts.ts),
   start a source impd and a target impd for a move. `setupMoveHosts`, in the same file, registers a
   stack itself and calls `createMoveHosts` with it. Pass a fetch hook to see every request the
-  source sends to the target. The fake VMM numbers VMs from 1 on each host, so match the two hosts'
-  VMs by imp, never by the VM's number.
+  source sends to the target. The fake VMM gives out the same process IDs on each host, so match the
+  two hosts' VMs by imp, never by process ID.
 - **The CLI's impd host**,
   [`startImpdHost`](../../../../apps/cli/src/test-utils/start-impd-host.ts), runs one real impd per
   saved host, each with its own data dir, database, port and root token, for CLI tests that switch
