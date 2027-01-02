@@ -362,6 +362,10 @@ test('it logs an admission refusal and leaves the imp stopped with its awake dea
 
   await Promise.race([ctx.trigger(), first.stopped]);
 
+  const cut = await ctx.read();
+
+  expect(cut.row?.state).toBe('stopped');
+
   await ctx.restartImpd(undefined, {
     env: { IMP_RAM_BUDGET_MIB: '128', IMP_BOOT_RESERVE_PERCENT: '100' },
   });
@@ -662,6 +666,8 @@ test('it records a startup kernel fault when a watchdog restart owns a missing V
 
   const current = await ctx.read();
 
+  expect(current.work?.steps.find((step) => step.name === 'stop')?.state).toBe('running');
+
   invariant(typeof current.row?.vmId === 'string');
 
   owners.add(current.row.vmId);
@@ -712,6 +718,10 @@ test.each([
   await Promise.race([ctx.trigger(), killer.stopped]);
 
   const cut = await ctx.read();
+
+  const work = row.kind === RESTORE_BOOT_KIND ? cut.boots[0] : cut.work;
+
+  expect(work?.steps.find((step) => step.name === row.name)?.state).toBe('succeeded');
 
   const vmId =
     row.kind === RESTORE_BOOT_KIND
@@ -914,6 +924,9 @@ test.each([true, false])(
 
     invariant(child);
 
+    const expected = pruned ? 'succeeded' : 'running';
+
+    expect(child.steps.find((step) => step.name === 'waitForGuest')?.state).toBe(expected);
     expect(BootParamsSchema.parse(child.params).hugePages).toBe('2M');
     expect(cut.row?.state).toBe('stopped');
 

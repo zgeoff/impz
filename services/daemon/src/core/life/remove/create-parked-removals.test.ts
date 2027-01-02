@@ -23,6 +23,7 @@ import { buildOperationKiller } from '../../../test-utils/platform/build-operati
 import { buildTransactionFailure } from '../../../test-utils/platform/build-transaction-failure';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
 import { seedOperation } from '../../../test-utils/platform/seed-operation';
+import { waitForInterruption } from '../../../test-utils/platform/wait-for-interruption';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { readGroupRecord, removeGroupRecord } from '../../../vm/backends/firecracker/group-record';
 import { createXfsBackend } from '../../../vm/storage/create-xfs-backend';
@@ -828,7 +829,7 @@ test.each([
       .map((entry) => [entry.kind, entry.payload]);
   };
 
-  await Promise.race([killer.stopped, ctx.client.imps.remove({ name: imp.name })]);
+  await waitForInterruption(killer.stopped, ctx.client.imps.remove({ name: imp.name }));
 
   const during = await read();
   const saved = await readImpById(ctx.db, imp.id);

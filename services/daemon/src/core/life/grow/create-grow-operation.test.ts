@@ -10,6 +10,7 @@ import invariant from 'tiny-invariant';
 import { buildKillPoints } from '../../../test-utils/platform/build-kill-points';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
+import { waitForInterruption } from '../../../test-utils/platform/wait-for-interruption';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
 import { readImpById } from '../../rows/list-imps';
 import { withImpTransaction } from '../../rows/with-imp-transaction';
@@ -379,12 +380,17 @@ test('it keeps sleeping memory and defers the recovered fit until wake', async (
 
   const fits = ctx.filesystemGrows.length;
 
-  await Promise.race([cut.stopped, ctx.resize()]);
+  await waitForInterruption(cut.stopped, ctx.resize());
+
+  const bytes = 2 * 1024 ** 3;
+
+  const interrupted = await ctx.read();
+
+  expect(interrupted.resized).toStrictEqual([{ bytes, pending: true }]);
+
   await ctx.restartImpd();
 
   const done = await ctx.waitForEnd();
-
-  const bytes = 2 * 1024 ** 3;
 
   expect(done.bytes).toBe(bytes);
   expect(done.row).toMatchObject({ state: 'sleeping', diskBytes: bytes, isDiskGrowPending: true });
@@ -419,7 +425,7 @@ test.each(['before-commit', 'after-commit'] as const)(
 
     const fits = ctx.filesystemGrows.length;
 
-    await Promise.race([cut.stopped, ctx.resize()]);
+    await waitForInterruption(cut.stopped, ctx.resize());
 
     const before = await ctx.read();
 
@@ -645,7 +651,12 @@ test.each(['grow', 'fit'])('it detects a sleeping disk lost after the %s commit'
   const ctx = await setupTest({ wrapDatabase: cut.wrap });
 
   await ctx.client.imps.sleep({ name: ctx.name });
-  await Promise.race([ctx.resize(), cut.stopped]);
+
+  await waitForInterruption(cut.stopped, ctx.resize());
+
+  const [interrupted] = await readOperationsOfKind(ctx.db, GROW_KIND);
+
+  expect(interrupted?.steps.find((step) => step.name === name)?.state).toBe('succeeded');
 
   rmSync(ctx.disk);
 
@@ -684,7 +695,7 @@ test.each(['changed', 'unreadable'])(
 
     const previous = ctx.filesystemGrows.length;
 
-    await Promise.race([ctx.resize(), cut.stopped]);
+    await waitForInterruption(cut.stopped, ctx.resize());
 
     const copy = `${ctx.disk}.saved`;
 
@@ -740,7 +751,11 @@ test('it grows a disk restored after admission found no file', async () => {
 
   renameSync(ctx.disk, copy);
 
-  await Promise.race([ctx.resize(), cut.stopped]);
+  await waitForInterruption(cut.stopped, ctx.resize());
+
+  const [interrupted] = await readOperationsOfKind(ctx.db, GROW_KIND);
+
+  expect(interrupted?.steps.find((step) => step.name === 'grow')?.state).toBe('queued');
 
   renameSync(copy, ctx.disk);
 
