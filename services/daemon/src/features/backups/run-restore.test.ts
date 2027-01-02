@@ -50,7 +50,7 @@ async function setupTest() {
     rmSync(repoDir, { recursive: true, force: true });
   });
 
-  const source = await startTestImpd(stack, { frozenClockMs: Date.UTC(2026, 9, 2) });
+  const startSource = () => startTestImpd(stack, { frozenClockMs: Date.UTC(2026, 9, 2) });
 
   // the replacement host, whose own start cleans up after a restore that a restart cut off
   const fresh = await startTestImpd(stack, { frozenClockMs: Date.UTC(2026, 9, 3) });
@@ -82,13 +82,15 @@ async function setupTest() {
   };
 
   return {
-    source,
+    startSource,
     fresh,
     repoDir,
     openBackups,
 
     // two imps, `one` with a checkpoint and a grant, in one backup
     createBackup: async () => {
+      const source = await startSource();
+
       await source.createTestImage('base');
 
       writeFileSync(join(source.dataDir, 'images', 'base', 'config.json'), '{}');
@@ -106,7 +108,7 @@ async function setupTest() {
 
       const run = await openBackups(source).runBackup();
 
-      return { one, two, snapshotID: run.snapshotID };
+      return { source, one, two, snapshotID: run.snapshotID };
     },
 
     // stops impd while a restore of every imp waits at the file it reads from `directory`
@@ -228,11 +230,11 @@ test.each<{ at: string; directory: string; back: string[] }>([
 
 test("it makes a restored imp's missing network, and leaves none when the restore is refused", async () => {
   const ctx = await setupTest();
+  const seeded = await ctx.createBackup();
 
-  await ctx.createBackup();
-  await ctx.source.client.networks.create({ name: 'lab' });
-  await ctx.source.client.networks.join({ network: 'lab', name: 'one' });
-  await ctx.openBackups(ctx.source).runBackup();
+  await seeded.source.client.networks.create({ name: 'lab' });
+  await seeded.source.client.networks.join({ network: 'lab', name: 'one' });
+  await ctx.openBackups(seeded.source).runBackup();
 
   await runSql(
     ctx.fresh.db,
@@ -602,13 +604,16 @@ test('#restoreBackup finds an imp that the newest backup skipped in an older one
     release.resolve();
   });
 
-  const holding = ctx.source.imps.withImp({ id: seeded.one.id, by: 'impd' }, () => release.promise);
+  const holding = seeded.source.imps.withImp(
+    { id: seeded.one.id, by: 'impd' },
+    () => release.promise,
+  );
 
   await waitFor(() => {
-    expect(ctx.source.imps.isImpBusy(seeded.one.id)).toBeTrue();
+    expect(seeded.source.imps.isImpBusy(seeded.one.id)).toBeTrue();
   });
 
-  const newest = await ctx.openBackups(ctx.source).runBackup();
+  const newest = await ctx.openBackups(seeded.source).runBackup();
 
   release.resolve();
 
@@ -624,14 +629,15 @@ test('#restoreBackup finds an imp that the newest backup skipped in an older one
 
 test('#restoreBackup gives a fork that never woke an identity of its own on another host', async () => {
   const ctx = await setupTest();
+  const source = await ctx.startSource();
 
-  await ctx.source.createTestImage('base');
+  await source.createTestImage('base');
 
-  writeFileSync(join(ctx.source.dataDir, 'images', 'base', 'config.json'), '{}');
+  writeFileSync(join(source.dataDir, 'images', 'base', 'config.json'), '{}');
 
   // its disk still has the identity of the imp that it was forked from
-  await ctx.source.imps.createImp({ name: 'fork', start: false, isIdentityResetPending: true });
-  await ctx.openBackups(ctx.source).runBackup();
+  await source.imps.createImp({ name: 'fork', start: false, isIdentityResetPending: true });
+  await ctx.openBackups(source).runBackup();
   await ctx.openBackups(ctx.fresh).restoreBackup({ name: 'fork' });
 
   const restored = await readImpByName(ctx.fresh.db, 'fork');
@@ -711,15 +717,13 @@ test('#restoreBackup that is cancelled during the download of an image brings no
 
 test('#restoreBackup restores every imp when an image fails, and says which image is not here', async () => {
   const ctx = await setupTest();
+  const seeded = await ctx.createBackup();
+  const tools = await seeded.source.createTestImage('tools');
 
-  await ctx.createBackup();
+  writeFileSync(join(seeded.source.dataDir, 'images', 'tools', 'config.json'), '{}');
 
-  const tools = await ctx.source.createTestImage('tools');
-
-  writeFileSync(join(ctx.source.dataDir, 'images', 'tools', 'config.json'), '{}');
-
-  await ctx.source.imps.createImp({ name: 'three', image: tools });
-  await ctx.openBackups(ctx.source).runBackup();
+  await seeded.source.imps.createImp({ name: 'three', image: tools });
+  await ctx.openBackups(seeded.source).runBackup();
 
   const backups = ctx.openBackups(ctx.fresh);
 
@@ -744,19 +748,17 @@ test('#restoreBackup restores every imp when an image fails, and says which imag
 
 test('#restoreBackup brings two names of one image back as two, and each imp under its own', async () => {
   const ctx = await setupTest();
-
-  await ctx.createBackup();
-
-  const base = await readImageByName(ctx.source.db, 'base');
+  const seeded = await ctx.createBackup();
+  const base = await readImageByName(seeded.source.db, 'base');
 
   invariant(base);
 
-  await withImpTransaction(ctx.source.db, (trx, atMs) =>
+  await withImpTransaction(seeded.source.db, (trx, atMs) =>
     writeImageName(trx, base.id, 'base-copy', { ref: 'base:latest', atMs }),
   );
 
-  await ctx.source.imps.createImp({ name: 'three', image: 'base-copy' });
-  await ctx.openBackups(ctx.source).runBackup();
+  await seeded.source.imps.createImp({ name: 'three', image: 'base-copy' });
+  await ctx.openBackups(seeded.source).runBackup();
   await ctx.openBackups(ctx.fresh).restoreBackup({ all: true });
 
   const images = await listImages(ctx.fresh.db);
@@ -774,16 +776,14 @@ test('#restoreBackup brings two names of one image back as two, and each imp und
 
 test('#restoreBackup restores every imp when the backup holds no copy of one imp’s image', async () => {
   const ctx = await setupTest();
+  const seeded = await ctx.createBackup();
+  const tools = await seeded.source.createTestImage('tools');
 
-  await ctx.createBackup();
+  writeFileSync(join(seeded.source.dataDir, 'images', 'tools', 'config.json'), '{}');
 
-  const tools = await ctx.source.createTestImage('tools');
+  await seeded.source.imps.createImp({ name: 'three', image: tools });
 
-  writeFileSync(join(ctx.source.dataDir, 'images', 'tools', 'config.json'), '{}');
-
-  await ctx.source.imps.createImp({ name: 'three', image: tools });
-
-  const run = await ctx.openBackups(ctx.source).runBackup();
+  const run = await ctx.openBackups(seeded.source).runBackup();
 
   writeLegacySnapshot(join(ctx.repoDir, run.snapshotID), (manifest) => ({
     ...manifest,
