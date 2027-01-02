@@ -7,6 +7,7 @@ export const DISK_ID = toTagged<ImpID>('reed');
 export const FILES_ID = toTagged<FilesID>('saved-reed');
 export const CAPTURE_ID = toTagged<FilesID>('captured-reed');
 export const WORK_ID = toTagged<WorkID>('d0ed79bc-ee4d-4944-aa41-3428db7ac593');
+export const ENDED_WORK_ID = toTagged<WorkID>('7b1f3f0e-52f5-4c1b-8d83-6a9a4f0f2f11');
 export const CHECKPOINT_ID = 'cp-birch';
 export const IMAGE = 'sha256:abc123';
 export const TEMPLATE = 'willow';
