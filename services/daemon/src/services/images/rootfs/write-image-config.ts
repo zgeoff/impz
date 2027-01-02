@@ -2,7 +2,8 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { runChecked } from '@impz/shared/commands/run-checked';
 import type { CommandRunner } from '@impz/shared/commands/types';
-import { ImageError } from '../image-error';
+import { buildRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
 import type { TarPathKind, TarUsage } from './types';
 
 export interface WriteImageConfigOptions {
@@ -23,13 +24,18 @@ const IMAGE_CONFIG_PATH = 'etc/imp/image.json';
 // file, is refused. The fixes it returns leave out those for the file it replaces.
 export async function writeImageConfig(
   options: Readonly<WriteImageConfigOptions>,
-): Promise<Pick<TarUsage, 'linkFixes' | 'attributeFixes'>> {
+): Promise<Pick<TarUsage, 'linkFixes' | 'attributeFixes'> | Refused> {
   const tarPath = options.tarPath;
   const usage = options.usage;
 
-  requireDirectory(usage.etc, '/etc');
-  requireDirectory(usage.etcImp, '/etc/imp');
-  requireNotDirectory(usage.imageConfig);
+  const refused =
+    checkDirectory(usage.etc, '/etc') ??
+    checkDirectory(usage.etcImp, '/etc/imp') ??
+    checkConfigFile(usage.imageConfig);
+
+  if (refused !== null) {
+    return refused;
+  }
 
   const staging = join(dirname(tarPath), 'image-config');
 
@@ -72,19 +78,20 @@ export async function writeImageConfig(
   };
 }
 
-function requireDirectory(kind: TarPathKind, name: string): void {
-  if (kind === 'symlink' || kind === 'other') {
-    throw new ImageError('BAD_REQUEST', {
-      message: `the image's ${name} is ${kind === 'symlink' ? 'a symlink' : 'not a directory'}; impd writes /etc/imp/image.json there, so it must be a directory`,
-    });
-  }
+function checkDirectory(kind: TarPathKind, name: string): Refused | null {
+  return kind === 'symlink' || kind === 'other'
+    ? buildRefused(
+        'BAD_REQUEST',
+        `the image's ${name} is ${kind === 'symlink' ? 'a symlink' : 'not a directory'}; impd writes /etc/imp/image.json there, so it must be a directory`,
+      )
+    : null;
 }
 
-function requireNotDirectory(kind: TarPathKind): void {
-  if (kind === 'directory') {
-    throw new ImageError('BAD_REQUEST', {
-      message:
+function checkConfigFile(kind: TarPathKind): Refused | null {
+  return kind === 'directory'
+    ? buildRefused(
+        'BAD_REQUEST',
         "the image's /etc/imp/image.json is a directory; impd writes its config there, so it must be a file or absent",
-    });
-  }
+      )
+    : null;
 }

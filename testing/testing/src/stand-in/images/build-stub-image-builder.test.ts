@@ -74,7 +74,7 @@ test('it records the Dockerfile of each context a build gets on stdin', async ()
       }),
   );
 
-  expect(answered.exitCode).toBe(0);
+  expect(answered).toMatchObject({ exitCode: 0 });
   expect(builder.builtDockerfiles).toStrictEqual(['FROM scratch\n']);
 });
 
@@ -142,7 +142,7 @@ test('it writes the plain progress a test gives to the stderr of a build', async
       }),
   );
 
-  expect(answered.stderr).toBe('#4 [2/2] RUN make all\n#4 DONE 0.5s\n');
+  expect(answered).toMatchObject({ stderr: '#4 [2/2] RUN make all\n#4 DONE 0.5s\n' });
 });
 
 test('it names its builder as a real builder imp is named', async () => {
@@ -228,8 +228,7 @@ test('it answers a build as the test says, after it records the Dockerfile', asy
       }),
   );
 
-  expect(answered.exitCode).toBe(1);
-  expect(answered.stderr).toBe('RUN false: exit code 1');
+  expect(answered).toMatchObject({ exitCode: 1, stderr: 'RUN false: exit code 1' });
   expect(builder.builtDockerfiles).toStrictEqual(['FROM scratch\nRUN false\n']);
 });
 

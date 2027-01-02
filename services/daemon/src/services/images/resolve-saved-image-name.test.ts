@@ -109,7 +109,7 @@ test('it refuses an image whose name and tagged name other images have', async (
 
   await expect(
     ctx.resolveName({ name: 'web', digest: `sha256:${'a1'.repeat(32)}` }),
-  ).rejects.toMatchObject({
+  ).resolves.toMatchObject({
     code: 'CONFLICT',
     message:
       'images web and web-a1a1a1a1 both exist, or an alias holds one of them; remove one to import this image',
@@ -138,7 +138,7 @@ test('it refuses an image whose tagged name an alias has', async () => {
 
   await expect(
     ctx.resolveName({ name: 'web', digest: `sha256:${'a1'.repeat(32)}` }),
-  ).rejects.toMatchObject({ code: 'CONFLICT' });
+  ).resolves.toMatchObject({ code: 'CONFLICT' });
 });
 
 test('it names an image that had lost its name by its digest', async () => {

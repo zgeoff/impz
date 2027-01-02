@@ -33,7 +33,7 @@ const REFUSALS = [
 // from the registry path it was given
 const ADD = {
   access: { scope: 'manage', on: 'image' },
-  refusals: REFUSALS,
+  refusals: [...REFUSALS, 'BAD_REQUEST'],
   answersWithin: { hours: 6 },
   whenCallerLeaves: 'ends',
   canRepeat: true,
@@ -42,6 +42,7 @@ const ADD = {
 
 const PIN = {
   ...ADD,
+  refusals: REFUSALS,
   access: { ...ADD.access, held: true },
   answersWithin: null,
   whenCallerLeaves: 'goes on',
@@ -71,7 +72,7 @@ export const PUBLIC = {
       unpin: procedure(PIN).input(NameInputSchema).output(ImageSchema),
 
       // sets an alias, or moves it when it exists
-      alias: procedure(HOST_WRITE)
+      alias: procedure({ ...HOST_WRITE, refusals: [...REFUSALS, 'BAD_REQUEST'] })
         .input(
           z.strictObject({
             alias: NameSchema,

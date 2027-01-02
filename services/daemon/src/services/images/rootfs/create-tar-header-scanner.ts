@@ -1,8 +1,9 @@
-import { ImageError } from '../image-error';
+import { buildRefused, isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
 import type { ScannedEntry, TarAttribute } from './types';
 
 export interface TarHeaderScanner {
-  readonly add: (chunk: Uint8Array) => void;
+  readonly add: (chunk: Uint8Array) => Refused | null;
 
   // what the headers of the entry that starts at a 512-byte block say, as tar's `-R` numbers it
   readonly findEntry: (block: number) => ScannedEntry | null;
@@ -40,11 +41,12 @@ export function createTarHeaderScanner(options: TarHeaderScannerOptions = {}): T
 
 type Request = { readonly take: number } | { readonly skip: number };
 
-// Feeds the chunks of a stream to a generator that asks for the bytes it needs next.
+// Feeds the chunks of a stream to a generator that asks for the bytes it needs next, and ends only
+// with a refusal of the stream.
 function createReader(
-  generator: Generator<Request, void, Uint8Array>,
-): (chunk: Uint8Array) => void {
-  const progress: { step: IteratorResult<Request, void>; left: number; parts: Uint8Array[] } = {
+  generator: Generator<Request, Refused, Uint8Array>,
+): (chunk: Uint8Array) => Refused | null {
+  const progress: { step: IteratorResult<Request, Refused>; left: number; parts: Uint8Array[] } = {
     step: generator.next(),
     left: 0,
     parts: [],
@@ -59,7 +61,7 @@ function createReader(
       const step = progress.step;
 
       if (step.done === true) {
-        return;
+        return step.value;
       }
 
       const request = step.value;
@@ -73,7 +75,7 @@ function createReader(
       progress.left -= used;
 
       if (progress.left > 0) {
-        return;
+        return null;
       }
 
       const bytes = 'take' in request ? concat(progress.parts) : new Uint8Array(0);
@@ -121,7 +123,7 @@ interface EntryHeader {
 function* readArchive(
   entries: Map<number, ScannedEntry>,
   retained: RetainedBytes,
-): Generator<Request, void, Uint8Array> {
+): Generator<Request, Refused, Uint8Array> {
   let block = 0;
   let pax: PaxRecord[] = [];
 
@@ -150,8 +152,13 @@ function* readArchive(
       yield { skip: dataBytes };
     } else {
       const entry: EntryHeader = { block, header, type, pax };
+      const blocks = yield* readEntry(entry, entries, retained);
 
-      block += yield* readEntry(entry, entries, retained);
+      if (isRefused(blocks)) {
+        return blocks;
+      }
+
+      block += blocks;
       pax = [];
     }
   }
@@ -217,7 +224,7 @@ function* readEntry(
   entry: Readonly<EntryHeader>,
   entries: Map<number, ScannedEntry>,
   retained: RetainedBytes,
-): Generator<Request, number, Uint8Array> {
+): Generator<Request, number | Refused, Uint8Array> {
   const stored = readStoredBytes(entry);
   const dataBytes = Math.ceil(stored / BLOCK_BYTES) * BLOCK_BYTES;
   const attributes = collectAttributes(entry.pax);
@@ -228,9 +235,10 @@ function* readEntry(
   );
 
   if (retained.bytes > retained.limitBytes) {
-    throw new ImageError('BAD_REQUEST', {
-      message: `the image's tar holds more than ${String(retained.limitBytes / 1024 ** 2)} MiB of user attributes`,
-    });
+    return buildRefused(
+      'BAD_REQUEST',
+      `the image's tar holds more than ${String(retained.limitBytes / 1024 ** 2)} MiB of user attributes`,
+    );
   }
 
   // The listing of a sparse entry can arrive before its map does, so the entry is findable at

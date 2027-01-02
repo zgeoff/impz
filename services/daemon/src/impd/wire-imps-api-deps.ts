@@ -55,7 +55,7 @@ type CoreCommands = Pick<
 
 type CreateImp = Commands['createImp'];
 
-type CallerImage = Awaited<ReturnType<ImageService['resolveCallerImage']>>;
+type CallerImage = Exclude<Awaited<ReturnType<ImageService['resolveCallerImage']>>, Refused>;
 
 type UncheckedField = 'retryKey' | 'waitSeconds' | 'image' | 'backup';
 
@@ -229,7 +229,9 @@ function makeCallerCreate(deps: CallerCreateDeps): CreateImp {
       readInput: async () => {
         // the check and the create share this record, so an alias that moves between them cannot
         // bypass the check
-        const image = await deps.images.resolveCallerImage(input.image);
+        const resolved = await deps.images.resolveCallerImage(input.image);
+
+        const image = requireAnswer(resolved);
 
         found.image = image;
 
@@ -268,7 +270,7 @@ function makeCallerCreate(deps: CallerCreateDeps): CreateImp {
 
         const current = await deps.images.resolveCallerImage(input.image);
 
-        if (current.id === found.image.id) {
+        if (requireAnswer(current).id === found.image.id) {
           throw error;
         }
 

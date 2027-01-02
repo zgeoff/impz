@@ -9,6 +9,7 @@
     "./read-text": "./src/platform/process/read-text.ts",
     "./test-utils": "./src/test-utils/index.ts",
     "./test-utils/*": "./src/test-utils/*.ts",
+    "./host/api/to-refusal-error": "./src/api/to-refusal-error.ts",
     "./host/core/ask": "./src/core/write-imp/ask.ts",
     "./host/core/claim": "./src/core/write-imp/claim.ts",
     "./host/core/disk-driver": "./src/core/drivers/disk/types.ts",

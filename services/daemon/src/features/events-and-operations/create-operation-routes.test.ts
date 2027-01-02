@@ -1427,7 +1427,9 @@ test('#operations.list shows why a create that impd made for its own work is par
     }),
   });
 
-  const image = await ctx.impd.images.resolveImage('ubuntu');
+  const image = await ctx.impd.images.readImage('ubuntu');
+
+  invariant(image, 'The test made the image.');
 
   const creating = ctx.impd.governed.creates.runCreate({
     params: { name: 'fern' },

@@ -92,7 +92,6 @@ export function createTestImageBuilds(deps: Readonly<TestImageBuildDeps>): TestI
         db: deps.db,
         images,
         diskBudget: deps.diskBudget,
-        readBuilders: deps.readBuilders,
         audit: { record: () => {} },
       },
     ),

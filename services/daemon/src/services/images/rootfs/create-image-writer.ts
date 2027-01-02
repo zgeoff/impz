@@ -3,9 +3,10 @@ import { join } from 'node:path';
 import type { GuestArch } from '@impz/api';
 import type { CommandRunner, StreamedRunner } from '@impz/shared/commands/types';
 import type { Clock } from '@zgeoff/std';
+import { buildRefused, isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
 import { buildImageConflict } from '../build-image-conflict';
-import { ImageError } from '../image-error';
-import { requireHostArch } from '../require-host-arch';
+import { checkHostArch } from '../check-host-arch';
 import type { GuestExec, ImageRecord, ImageStore, ImageWrites } from '../types';
 import { buildPinnedOCIRef } from './build-pinned-oci-ref';
 import { pickOCIGuestArch } from './pick-oci-guest-arch';
@@ -22,7 +23,7 @@ interface BuilderImageOptions {
 
 interface GuestImageSource {
   readonly ref: string;
-  readonly check: (queries: ImageWrites['queries']) => Promise<void>;
+  readonly check: (queries: ImageWrites['queries']) => Promise<Refused | null>;
 
   // the platform manifest's digest of a pulled image; null for an image built in the builder
   readonly manifestDigest: string | null;
@@ -32,14 +33,14 @@ export interface ImageWriter {
   readonly createBuilderImage: (
     imageName: string,
     options: Readonly<BuilderImageOptions>,
-  ) => Promise<ImageRecord>;
+  ) => Promise<ImageRecord | Refused>;
 
   readonly writeGuestImage: (
     exec: GuestExec,
     imageName: string,
     source: Readonly<GuestImageSource>,
     signal: AbortSignal,
-  ) => Promise<ImageRecord>;
+  ) => Promise<ImageRecord | Refused>;
 }
 
 interface StagedTar {
@@ -82,7 +83,7 @@ export interface ImageWriterDeps {
   // the folder of the tars, which a start of impd empties
   readonly tarsDir: string;
   readonly store: Pick<ImageStore, 'readImageByName' | 'updateImageUse'>;
-  readonly writeArtifact: (write: Readonly<ImageWrite>) => Promise<ImageRecord>;
+  readonly writeArtifact: (write: Readonly<ImageWrite>) => Promise<ImageRecord | Refused>;
 
   readonly diskBudget: { readonly withGrowingRoom: WithGrowingRoom };
 
@@ -101,7 +102,7 @@ export interface ImageWriterDeps {
 
 interface GuestRootfs {
   // streams the image's tar to the file, and says what the stream held
-  readonly writeTar: (tarPath: string) => Promise<StagedTar>;
+  readonly writeTar: (tarPath: string) => Promise<StagedTar | Refused>;
   readonly arch: GuestArch;
   readonly imageName: string;
   readonly ref: string;
@@ -119,7 +120,7 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
   const writeGuestRootfsAndArtifact = async (
     guest: Readonly<GuestRootfs>,
     withRoomCredit: WithRoomCredit,
-  ): Promise<ImageRecord> => {
+  ): Promise<ImageRecord | Refused> => {
     const tarPath = join(deps.tarsDir, `${Bun.randomUUIDv7()}.tar`);
 
     mkdirSync(deps.tarsDir, { recursive: true });
@@ -127,6 +128,10 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
 
     try {
       const staged = await guest.writeTar(tarPath);
+
+      if (isRefused(staged)) {
+        return staged;
+      }
 
       guest.signal.throwIfAborted();
 
@@ -136,7 +141,12 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
 
       const existing = await deps.store.readImageByName(guest.imageName);
 
-      requireDockerImage(existing);
+      if (existing?.source === 'imp') {
+        return buildImageConflict(
+          existing.name,
+          `image ${existing.name} is a template; make it again from an imp, or pick another name`,
+        );
+      }
 
       return await deps.writeArtifact({
         ...staged,
@@ -159,7 +169,7 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
     imageName: string,
     source: Readonly<GuestImageSource>,
     signal: AbortSignal,
-  ): Promise<ImageRecord> => {
+  ): Promise<ImageRecord | Refused> => {
     const maxBytes = deps.config.build.imageMaxBytes;
 
     return deps.diskBudget.withGrowingRoom((grow, withRoomCredit) =>
@@ -177,6 +187,10 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
               countTreeBytes: deps.countTreeBytes,
               startTimer: deps.startTimer,
             });
+
+            if (isRefused(exported)) {
+              return exported;
+            }
 
             return {
               digest: source.manifestDigest ?? exported.digest,
@@ -200,7 +214,7 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
   const createBuilderImage = async (
     imageName: string,
     options: Readonly<BuilderImageOptions>,
-  ): Promise<ImageRecord> => {
+  ): Promise<ImageRecord | Refused> => {
     const ref = deps.config.build.image;
     const signal = options.signal;
     const build = deps.config.build;
@@ -208,13 +222,17 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
 
     const image = await readOciConfig(ref, signal, deps.runCommand);
 
-    const arch = requireBuilderArch(ref, image.architecture, deps.config.guestArch);
+    const arch = resolveBuilderArch(ref, image.architecture, deps.config.guestArch);
+
+    if (isRefused(arch)) {
+      return arch;
+    }
 
     return deps.diskBudget.withGrowingRoom((grow, withRoomCredit) =>
       writeGuestRootfsAndArtifact(
         {
           writeTar: async (tarPath) => {
-            await writeOciTar({
+            const usage = await writeOciTar({
               ref: buildPinnedOCIRef(ref, image.digest),
               tarPath,
               limits,
@@ -226,6 +244,10 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
               countTreeBytes: deps.countTreeBytes,
               startTimer: deps.startTimer,
             });
+
+            if (isRefused(usage)) {
+              return usage;
+            }
 
             options.onFetched();
 
@@ -245,34 +267,22 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
   return { createBuilderImage, writeGuestImage };
 }
 
-function requireDockerImage(existing: ImageRecord | undefined): void {
-  if (existing?.source === 'imp') {
-    throw buildImageConflict(
-      existing.name,
-      `image ${existing.name} is a template; make it again from an imp, or pick another name`,
-    );
-  }
-}
-
 // An oci-fetch from before guest architectures prints none, and ran on the host's own platform.
-function requireBuilderArch(
+function resolveBuilderArch(
   ref: string,
   architecture: string | undefined,
   host: GuestArch,
-): GuestArch {
+): GuestArch | Refused {
   if (architecture === undefined) {
     return host;
   }
 
   const arch = pickOCIGuestArch(architecture);
 
-  if (arch === null) {
-    throw new ImageError('BAD_REQUEST', {
-      message: `the builder image ${ref} is for ${architecture}, which impd does not boot`,
-    });
-  }
-
-  requireHostArch(`the builder image ${ref}`, arch, host);
-
-  return arch;
+  return arch === null
+    ? buildRefused(
+        'BAD_REQUEST',
+        `the builder image ${ref} is for ${architecture}, which impd does not boot`,
+      )
+    : (checkHostArch(`the builder image ${ref}`, arch, host) ?? arch);
 }

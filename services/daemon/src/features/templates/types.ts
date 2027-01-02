@@ -19,8 +19,8 @@ export interface TemplateSteps<Copied, Published> {
   // drops a whole copy that a cancel left without a name
   readonly dropCopy: () => Promise<void>;
 
-  // Names the copy, or drops it and throws. No cancel lands once it has begun.
-  readonly publish: (copied: Copied) => Promise<Published>;
+  // Names the copy, or drops it when it fails or refuses. No cancel lands once it has begun.
+  readonly publish: (copied: Copied) => Promise<Published | Refused>;
 }
 
 export interface SourceImp {
@@ -68,10 +68,10 @@ export interface TemplateDeps<Published> {
   ) => Promise<Published | Refused>;
 
   // refuses a caller that doesn't manage the host
-  readonly requirePublisher: (principal: Principal) => Promise<void>;
+  readonly checkPublisher: (principal: Principal) => Promise<Refused | null>;
 
   // refuses a name that an alias, another kind of image or impd itself has
-  readonly requireNewName: (name: string) => Promise<unknown>;
+  readonly checkNewName: (name: string) => Promise<Refused | null>;
 
   // Waits for the imp's turn, and then checks the caller again. The signal ends the wait, and
   // nothing after it.
@@ -82,7 +82,7 @@ export interface TemplateDeps<Published> {
   ) => Promise<T>;
 
   // names the files in one transaction, and drops them when it refuses
-  readonly publishImage: (files: FilesID, image: NewTemplate) => Promise<Published>;
+  readonly publishImage: (files: FilesID, image: NewTemplate) => Promise<Published | Refused>;
   readonly dropFiles: (files: FilesID) => Promise<void>;
   readonly showImage: (image: Published) => Promise<Image>;
 

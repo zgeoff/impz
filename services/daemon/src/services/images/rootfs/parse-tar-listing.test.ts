@@ -310,5 +310,5 @@ test.each([
     line: `block 2: lrwxrwxrwx 0/0 0 2026-12-03 20:03 "odd" -> "${'a'.repeat(2048)}"`,
   },
 ])('#parseTarListing refuses $title', (row) => {
-  expect(() => parseTarListing(row.line)).toThrow();
+  expect(parseTarListing(row.line)).toMatchObject({ kind: 'refused', code: 'BAD_REQUEST' });
 });

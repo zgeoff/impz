@@ -722,7 +722,9 @@ test('it settles imps a restarted impd finds in every state', async () => {
     await createReadyImp(ctx.client, { name });
   }
 
-  const image = await ctx.images.resolveImage('ubuntu');
+  const image = await ctx.images.readImage('ubuntu');
+
+  invariant(image, 'The test made the image.');
 
   const creatingLive = await createImp(
     ctx.db,
@@ -824,7 +826,9 @@ test('it starts the next impd past a creating imp whose VM will not stop', async
 
   await ctx.createTestImage('ubuntu');
 
-  const image = await ctx.images.resolveImage('ubuntu');
+  const image = await ctx.images.readImage('ubuntu');
+
+  invariant(image, 'The test made the image.');
 
   const creating = await createImp(
     ctx.db,
@@ -861,7 +865,9 @@ test('it kills the VM of a creating imp that would not stop once a destroy lets 
 
   await ctx.createTestImage('ubuntu');
 
-  const image = await ctx.images.resolveImage('ubuntu');
+  const image = await ctx.images.readImage('ubuntu');
+
+  invariant(image, 'The test made the image.');
 
   const creating = await createImp(
     ctx.db,

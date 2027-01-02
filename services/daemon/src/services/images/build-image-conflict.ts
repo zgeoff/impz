@@ -1,5 +1,6 @@
-import { ImageError } from './image-error';
+import { buildRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
 
-export function buildImageConflict(name: string, message: string): ImageError {
-  return new ImageError('CONFLICT', { message, data: { kind: 'image', name } });
+export function buildImageConflict(name: string, message: string): Refused {
+  return buildRefused('CONFLICT', message, { kind: 'image', name });
 }

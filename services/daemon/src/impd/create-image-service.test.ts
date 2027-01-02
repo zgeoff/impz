@@ -24,12 +24,15 @@ import { readArtifact } from '../core/files/artifacts/read-artifact';
 import { runPartHashes } from '../core/files/artifacts/run-part-hashes';
 import { writeArtifactHold } from '../core/files/artifacts/write-artifact-hold';
 import { createDiskBudget } from '../core/files/disk-budget';
+import { isRefused } from '../core/tables/refused';
 import type { FilesID } from '../core/tables/types';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import { writeConsistentCopy } from '../platform/db/write-database-copy';
-import { ImpdError } from '../platform/errors/impd-error';
 import { startRealTimer } from '../platform/process/start-real-timer';
+import { readLiveCredential } from '../services/access/auth/read-live-credential';
 import { BUILDER_IMAGE } from '../services/images/constants';
+import { createImageHolds } from '../services/images/create-image-holds';
+import { buildLimitRefusal } from '../services/images/rootfs/build-limit-refusal';
 import { createTarStarter } from '../services/images/rootfs/create-tar-starter';
 import { buildMockNewImp } from '../test-utils/core/build-mock-new-imp';
 import { createTestImageBuilds } from '../test-utils/impd/create-test-image-builds';
@@ -42,6 +45,7 @@ import { removeImp } from '../test-utils/platform/remove-imp';
 import { seedImageAlias } from '../test-utils/platform/seed-image-alias';
 import { seedImageLastUsed } from '../test-utils/platform/seed-image-last-used';
 import { seedRemovedImageAliases } from '../test-utils/platform/seed-removed-image-aliases';
+import { buildIdleBuilders } from '../test-utils/services/build-idle-builders';
 import { buildMockNewImage } from '../test-utils/services/build-mock-new-image';
 import { buildMockPrincipal } from '../test-utils/services/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/services/build-mock-token-record';
@@ -60,9 +64,10 @@ import { buildImageTarsDir } from '../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../vm/storage/count-tree-bytes';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
 import { listFilesUnder } from '../vm/storage/probe-holding-files';
+import { buildImageHoldDeps } from './build-image-hold-deps';
+import { buildImpdLog } from './build-impd-log';
 import { createImageService } from './create-image-service';
 import { createImage, listImages, readImageArtifact, readImageByName } from './images/create-image';
-import { requireLiveCredential } from './require-live-credential';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -91,7 +96,7 @@ async function setupTest() {
     db,
     storage,
     diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
     clock: { now: () => 5000 },
   });
 
@@ -125,7 +130,7 @@ async function setupTest() {
       db,
       storage: { ...storage, ...buildStubStoragePressure({ usedBytes: 85, availableBytes: 15 }) },
       diskBudget,
-      readBuilders: () => null,
+      createBuilders: buildIdleBuilders,
       clock: { now: () => 7_200_000 },
       ...overrides,
     });
@@ -182,7 +187,7 @@ async function setupTest() {
         ref: 'registry.example/web:v1',
         digest: `sha256:${id}`,
         arch: readHostGuestArch(),
-        check: () => Promise.resolve(),
+        check: () => Promise.resolve(null),
       });
     };
 
@@ -218,12 +223,12 @@ test.each(['--help', '-v/:/host', 'ubuntu --privileged', ''])(
       db: ctx.db,
       storage: ctx.storage,
       diskBudget: ctx.diskBudget,
-      readBuilders: () => null,
+      createBuilders: buildIdleBuilders,
     });
 
     const adding = images.addImage(ref, 'x');
 
-    await expect(adding).rejects.toMatchObject({
+    await expect(adding).resolves.toMatchObject({
       code: 'BAD_REQUEST',
       message: `invalid image reference ${JSON.stringify(ref)}`,
     });
@@ -253,12 +258,15 @@ test('#ensureBuilderImage leaves no work directory behind when the export fails'
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   const ensuring = images.ensureBuilderImage();
 
-  await expect(ensuring).rejects.toThrow('MANIFEST_UNKNOWN');
+  await expect(ensuring).resolves.toMatchObject({
+    code: 'SERVICE_UNAVAILABLE',
+    message: expect.stringContaining('MANIFEST_UNKNOWN'),
+  });
 
   expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
 });
@@ -293,7 +301,7 @@ test('#ensureBuilderImage records the architecture of the platform manifest it p
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   await images.ensureBuilderImage();
@@ -336,7 +344,7 @@ test('#ensureBuilderImage exports the platform manifest whose config it read', a
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   await images.ensureBuilderImage();
@@ -377,12 +385,12 @@ test('#ensureBuilderImage refuses a builder image of an architecture impd does n
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   const ensuring = images.ensureBuilderImage();
 
-  await expect(ensuring).rejects.toMatchObject({
+  await expect(ensuring).resolves.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: expect.stringContaining(
       `the builder image ${config.build.image} is for 386, which impd does not boot`,
@@ -426,12 +434,12 @@ test('#ensureBuilderImage refuses a builder image of another architecture than t
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   const ensuring = images.ensureBuilderImage();
 
-  await expect(ensuring).rejects.toMatchObject({
+  await expect(ensuring).resolves.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: expect.stringContaining(
       `the builder image ${config.build.image} is for ${foreignName}, and this host boots ${config.guestArch} guests`,
@@ -471,11 +479,11 @@ test('#ensureBuilderImage fails with the error of the given export runner and pu
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
     runStreamed: () => Promise.reject(new Error('the registry hung up')),
   });
 
-  await expect(images.ensureBuilderImage()).rejects.toMatchObject({
+  await expect(images.ensureBuilderImage()).resolves.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: expect.toEndWith(': the registry hung up'),
   });
@@ -508,10 +516,10 @@ test('#ensureBuilderImage reads the builder config through the given command run
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
-  await expect(images.ensureBuilderImage()).rejects.toMatchObject({
+  await expect(images.ensureBuilderImage()).resolves.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: expect.toEndWith(': oci-fetch: the mirror is offline'),
   });
@@ -557,7 +565,7 @@ test('#ensureBuilderImage ends an export that sends nothing on the given timer',
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   const ensuring = images.ensureBuilderImage();
@@ -568,7 +576,7 @@ test('#ensureBuilderImage ends an export that sends nothing on the given timer',
 
   fireNextTimer(timers);
 
-  await expect(ensuring).rejects.toMatchObject({
+  await expect(ensuring).resolves.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: expect.toEndWith(
       `: oci-fetch export ${config.build.image.split('@')[0]}@sha256:${'c'.repeat(64)} sent nothing in 120 s`,
@@ -607,10 +615,10 @@ test('#ensureBuilderImage unpacks the export through the given tar starter', asy
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
-  await expect(images.ensureBuilderImage()).rejects.toMatchObject({
+  await expect(images.ensureBuilderImage()).resolves.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: expect.toEndWith(': tar is not installed'),
   });
@@ -650,10 +658,10 @@ test('#ensureBuilderImage refuses an export over IMP_BUILD_IMAGE_MAX_MIB and pub
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
-  await expect(images.ensureBuilderImage()).rejects.toMatchObject({
+  await expect(images.ensureBuilderImage()).resolves.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: expect.toEndWith(
       ": the built image's filesystem is over 1 MiB (IMP_BUILD_IMAGE_MAX_MIB)",
@@ -697,10 +705,10 @@ test('#ensureBuilderImage refuses an export over IMP_BUILD_IMAGE_MAX_FILES and p
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
-  await expect(images.ensureBuilderImage()).rejects.toMatchObject({
+  await expect(images.ensureBuilderImage()).resolves.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: expect.toEndWith(
       ": the built image's filesystem is over 2 files (IMP_BUILD_IMAGE_MAX_FILES)",
@@ -713,52 +721,6 @@ test('#ensureBuilderImage refuses an export over IMP_BUILD_IMAGE_MAX_FILES and p
   expect(builder).toBeUndefined();
   expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
   expect(disk.pendingBytes).toBe(0);
-});
-
-test('#addImage answers SERVICE_UNAVAILABLE while the builders are not up', async () => {
-  const ctx = await setupTest();
-
-  const images = createImageService({
-    ...ctx.artifactDeps,
-    runCommand,
-    startTar: createTarStarter(Bun.spawn),
-    startTimer: startRealTimer,
-    countTreeBytes,
-    runStreamed,
-    config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
-    db: ctx.db,
-    storage: ctx.storage,
-    diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
-  });
-
-  const adding = images.addImage('busybox:1.37', 'x');
-
-  await expect(adding).rejects.toMatchObject({
-    code: 'SERVICE_UNAVAILABLE',
-    message: 'impd is starting; try again',
-  });
-});
-
-test('#runContextBuild answers SERVICE_UNAVAILABLE while the builders are not up', async () => {
-  const ctx = await setupTest();
-
-  const contextDir = join(ctx.dataDir, 'context');
-  const tarPath = join(ctx.dataDir, 'context.tar');
-
-  mkdirSync(contextDir);
-  writeFileSync(join(contextDir, 'Dockerfile'), 'FROM scratch\n');
-
-  Bun.spawnSync(['tar', '-C', contextDir, '-cf', tarPath, 'Dockerfile']);
-
-  const building = ctx.images.runContextBuild(tarPath, 'web', undefined, {
-    signal: new AbortController().signal,
-  });
-
-  await expect(building).rejects.toMatchObject({
-    code: 'SERVICE_UNAVAILABLE',
-    message: 'impd is starting; try again',
-  });
 });
 
 test('#addImage refuses the name imp-builder, which is impd’s', async () => {
@@ -775,12 +737,12 @@ test('#addImage refuses the name imp-builder, which is impd’s', async () => {
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   const adding = images.addImage('busybox:latest', BUILDER_IMAGE);
 
-  await expect(adding).rejects.toMatchObject({
+  await expect(adding).resolves.toMatchObject({
     code: 'BAD_REQUEST',
     message: `the image name ${BUILDER_IMAGE} is impd's, for its image builders; pick another`,
   });
@@ -840,7 +802,7 @@ test('#runImageBuild refuses a context over IMP_BUILD_CONTEXT_MAX_MIB before it 
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   const building = images.runImageBuild(contextDir, 'x');
@@ -866,7 +828,7 @@ test('#runImageBuild refuses a Dockerfile image that is not an image reference',
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   const building = images.runImageBuild(contextDir, 'x');
@@ -896,7 +858,7 @@ test('#runImageBuild answers BAD_REQUEST when the pinned Dockerfile does not par
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   const building = images.runImageBuild(contextDir, 'x');
@@ -921,7 +883,7 @@ test('#resolveImage records the lookup as a use of the image', async () => {
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
     clock: { now: () => Date.parse('2030-01-01T00:00:00Z') },
   });
 
@@ -948,7 +910,7 @@ test('#resolveCallerImage reads the image an alias names, and records no use', a
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
     clock: { now: () => Date.parse('2030-01-01T00:00:00Z') },
   });
 
@@ -987,13 +949,13 @@ test('#addImage evicts an old image under storage pressure, even when the add fa
       readUsage: () => Promise.resolve({ usedBytes: 90, availableBytes: 10 }),
     },
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111', digest: 'sha256:1' }));
   await seedImageLastUsed(ctx, { atMs: 0 });
 
-  await expect(images.addImage('--help', 'x')).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  await expect(images.addImage('--help', 'x')).resolves.toMatchObject({ code: 'BAD_REQUEST' });
 
   const remaining = await listImages(ctx.db);
 
@@ -1021,15 +983,15 @@ test('#runImageBuild evicts an old image under storage pressure, even when the b
       readUsage: () => Promise.resolve({ usedBytes: 90, availableBytes: 10 }),
     },
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111', digest: 'sha256:1' }));
   await seedImageLastUsed(ctx, { atMs: 0 });
 
-  await expect(images.runImageBuild(contextDir, 'x')).rejects.toMatchObject({
-    code: 'SERVICE_UNAVAILABLE',
-  });
+  await expect(images.runImageBuild(contextDir, 'x')).rejects.toThrow(
+    'this test has no builder for x',
+  );
 
   const remaining = await listImages(ctx.db);
 
@@ -1056,7 +1018,7 @@ test('#runContextBuild evicts an old image under storage pressure, even when the
       readUsage: () => Promise.resolve({ usedBytes: 90, availableBytes: 10 }),
     },
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111', digest: 'sha256:1' }));
@@ -1066,7 +1028,7 @@ test('#runContextBuild evicts an old image under storage pressure, even when the
     images.runContextBuild(tarPath, 'x', undefined, {
       signal: new AbortController().signal,
     }),
-  ).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+  ).rejects.toThrow('this test has no builder for x');
 
   const remaining = await listImages(ctx.db);
 
@@ -1087,12 +1049,12 @@ test('#updateImagePin answers NOT_FOUND for a name no image has', async () => {
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   await expect(
     images.updateImagePin('missing', { isPinned: true, subject: 'tester' }, null),
-  ).rejects.toMatchObject({
+  ).resolves.toMatchObject({
     code: 'NOT_FOUND',
   });
 });
@@ -1111,12 +1073,12 @@ test('#updateImagePin answers NOT_FOUND to a prefix for a name no image has', as
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   await expect(
     images.updateImagePin('missing', { isPinned: true, subject: 'tester' }, 'ghcr.io/acme/'),
-  ).rejects.toMatchObject({
+  ).resolves.toMatchObject({
     code: 'NOT_FOUND',
   });
 });
@@ -1137,12 +1099,12 @@ test('#updateImagePin refuses a prefix the pin of an image whose ref does not st
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   await expect(
     images.updateImagePin('acme-x', { isPinned: true, subject: 'tester' }, 'ghcr.io/acme/'),
-  ).rejects.toMatchObject({
+  ).resolves.toMatchObject({
     code: 'FORBIDDEN',
     message: 'image acme-x has a ref that does not start with ghcr.io/acme/',
   });
@@ -1175,7 +1137,7 @@ test('#resolveImage keeps an old image that an eviction reaches while the lookup
       readUsage: () => Promise.resolve({ usedBytes: 90, availableBytes: 10 }),
     },
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111', digest: 'sha256:1' }));
@@ -1194,7 +1156,7 @@ test('#resolveImage keeps an old image that an eviction reaches while the lookup
   const image = await resolving;
   const remaining = await listImages(ctx.db);
 
-  expect(image.name).toBe('web-1111111');
+  expect(image).toMatchObject({ name: 'web-1111111' });
   expect(remaining.map((kept) => kept.name)).toStrictEqual(['web-1111111']);
 });
 
@@ -1431,7 +1393,7 @@ test('#runImageEviction warns once, not on every pass, while the disk is over th
     db: ctx.db,
     storage: { ...ctx.storage, ...buildStubStoragePressure(pressure) },
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-v1', digest: 'sha256:1' }));
@@ -1474,7 +1436,7 @@ test('#runImageEviction warns again when the disk passes the high mark a second 
     db: ctx.db,
     storage: { ...ctx.storage, ...buildStubStoragePressure(pressure) },
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   await images.runImageEviction();
@@ -1516,7 +1478,7 @@ test('#runImageEviction does not warn again when the disk dips less than one poi
     db: ctx.db,
     storage: { ...ctx.storage, ...buildStubStoragePressure(pressure) },
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   await images.runImageEviction();
@@ -1555,7 +1517,7 @@ test('#runImageEviction warns again when it removes the last image it may and th
     db: ctx.db,
     storage: { ...ctx.storage, ...buildStubStoragePressure(pressure) },
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   await images.runImageEviction();
@@ -1600,7 +1562,7 @@ test('#runImageEviction warns in the pass that finds its last candidate pinned s
       ...buildStubStoragePressure({ usedBytes: 85 * 1024 ** 3, availableBytes: 15 * 1024 ** 3 }),
     },
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-v1', digest: 'sha256:1' }));
@@ -1644,7 +1606,7 @@ test('#runImageEviction does not say that no image is left when an image failed 
       ...buildStubStoragePressure({ usedBytes: 85 * 1024 ** 3, availableBytes: 15 * 1024 ** 3 }),
     },
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-v1', digest: 'sha256:1' }));
@@ -1684,7 +1646,7 @@ test('#runImageEviction logs an eviction that fails as an error, and resolves', 
       readUsage: () => Promise.reject(new Error('the pool is gone')),
     },
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   await images.runImageEviction();
@@ -1708,13 +1670,16 @@ test('#publishImage replaces a name and its hold together and keeps it across re
     ref: 'registry.example/web:v2',
     digest: 'sha256:2222',
     arch: readHostGuestArch(),
-    check: () => Promise.resolve(),
+    check: () => Promise.resolve(null),
   });
 
   const impd = await saved.host.restartImpd();
   const files = await impd.files.listFiles({ id });
   const previous = await impd.files.listFiles({ id: toTagged<FilesID>(original.id) });
   const named = await impd.images.resolveCallerImage('agent');
+
+  invariant(!isRefused(published) && !isRefused(named));
+
   const artifact = await readImageArtifact(impd.db, id);
   const path = await impd.storage.openPart(published.storageKey, 'disk');
 
@@ -1741,21 +1706,26 @@ test('#publishImage replaces a name and its hold together and keeps it across re
 
 test('#addImage writes saved files, an OCI sidecar and the guest runtime config', async () => {
   const ctx = await setupTest();
-  const saved = await ctx.startImageHost();
 
-  const impd = saved.host.impd;
   const digest = `sha256:${'b'.repeat(64)}`;
   const config = { Cmd: ['/bin/sh'], Env: ['HELLO=world'] };
 
-  impd.setBuilders(
-    buildStubImageBuilder({
-      exported: [createFilesTar(saved.host.dataDir, { hello: 'pulled\n' })],
-      repoDigest: digest,
-      config: JSON.stringify(config),
-    }).builders,
-  );
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: digest,
+    config: JSON.stringify(config),
+  });
+
+  const saved = await ctx.startImageHost({
+    boundaries: { images: { createBuilders: () => builder.builders } },
+  });
+
+  const impd = saved.host.impd;
 
   const image = await impd.images.addImage('busybox', 'web');
+
+  invariant(!isRefused(image));
+
   const files = await impd.files.listFiles({ id: toTagged<FilesID>(image.id) });
   const diskPath = await impd.storage.openPart(image.storageKey, 'disk');
   const storedConfig: unknown = await Bun.file(join(dirname(diskPath), 'config.json')).json();
@@ -1792,7 +1762,18 @@ test('#addImage writes saved files, an OCI sidecar and the guest runtime config'
 
 test('it refuses to publish an add whose caller lost its token during the export', async () => {
   const ctx = await setupTest();
-  const saved = await ctx.startImageHost();
+
+  const onExport = mock(() => Promise.resolve());
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'unpublished\n' })],
+    repoDigest: `sha256:${'a'.repeat(64)}`,
+    onExport,
+  });
+
+  const saved = await ctx.startImageHost({
+    boundaries: { images: { createBuilders: () => builder.builders } },
+  });
 
   const impd = saved.host.impd;
 
@@ -1800,28 +1781,23 @@ test('it refuses to publish an add whose caller lost its token during the export
 
   const token = buildMockTokenRecord();
   const caller = buildMockPrincipal({ credentialId: token.id });
-
-  const guard: LiveGuard = (queries = impd.db) =>
-    requireLiveCredential(queries, caller, Date.now());
+  const guard: LiveGuard = (queries = impd.db) => readLiveCredential(queries, caller, Date.now());
 
   await writeTokenRecord(impd.db, token, []);
 
   await impd.images.updateImageAlias('stable', 'web');
 
-  impd.setBuilders(
-    buildStubImageBuilder({
-      exported: [createFilesTar(ctx.dataDir, { hello: 'unpublished\n' })],
-      repoDigest: `sha256:${'a'.repeat(64)}`,
-      onExport: () => removeTokenRecord(impd.db, token.id),
-    }).builders,
-  );
+  onExport.mockImplementation(() => removeTokenRecord(impd.db, token.id));
 
-  await expect(impd.images.addImage('busybox', 'web', { guard })).rejects.toMatchObject({
-    code: 'UNAUTHORIZED',
-  });
+  const added = await impd.images.addImage('busybox', 'web', { guard });
+
+  expect(added).toMatchObject({ code: 'UNAUTHORIZED' });
 
   const named = await impd.images.readImage('web');
   const aliased = await impd.images.resolveCallerImage('stable');
+
+  invariant(!isRefused(aliased));
+
   const originalFiles = await impd.files.listFiles({ id: toTagged<FilesID>(original.id) });
   const pending = await impd.files.listFiles({ holder: saved.imageHolds.newHold.holder });
 
@@ -1840,7 +1816,18 @@ test('it refuses to publish an add whose caller lost its token during the export
 
 test('it refuses to publish a build whose caller may only read since the export began', async () => {
   const ctx = await setupTest();
-  const saved = await ctx.startImageHost();
+
+  const onExport = mock(() => Promise.resolve());
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'unpublished\n' })],
+    repoDigest: `sha256:${'a'.repeat(64)}`,
+    onExport,
+  });
+
+  const saved = await ctx.startImageHost({
+    boundaries: { images: { createBuilders: () => builder.builders } },
+  });
 
   const impd = saved.host.impd;
 
@@ -1854,16 +1841,10 @@ test('it refuses to publish a build whose caller may only read since the export 
 
   await impd.images.updateImageAlias('stable', 'web');
 
-  impd.setBuilders(
-    buildStubImageBuilder({
-      exported: [createFilesTar(ctx.dataDir, { hello: 'unpublished\n' })],
-      repoDigest: `sha256:${'a'.repeat(64)}`,
-      onExport: async () => {
-        await removeTokenRecord(impd.db, token.id);
-        await writeTokenRecord(impd.db, { ...token, scope: 'read', grants: null }, []);
-      },
-    }).builders,
-  );
+  onExport.mockImplementation(async () => {
+    await removeTokenRecord(impd.db, token.id);
+    await writeTokenRecord(impd.db, { ...token, scope: 'read', grants: null }, []);
+  });
 
   const building = runUploadedBuild(saved.host, {
     token: made.secret,
@@ -1875,6 +1856,9 @@ test('it refuses to publish a build whose caller may only read since the export 
 
   const named = await impd.images.readImage('web');
   const aliased = await impd.images.resolveCallerImage('stable');
+
+  invariant(!isRefused(aliased));
+
   const originalFiles = await impd.files.listFiles({ id: toTagged<FilesID>(original.id) });
   const pending = await impd.files.listFiles({ holder: saved.imageHolds.newHold.holder });
 
@@ -1905,7 +1889,7 @@ test.each([
     write: (host: TestImpd) => host.impd.images.addImage('busybox', 'web'),
     contextCopies: 0,
     shortfallBytes: 512,
-    publication: { status: 'rejected', reason: expect.objectContaining({ code: 'DISK_FULL' }) },
+    publication: { status: 'fulfilled', value: expect.objectContaining({ code: 'DISK_FULL' }) },
     name: undefined,
   },
   {
@@ -1947,12 +1931,18 @@ test.each([
     const tarDirectory = buildImageTarsDir(dataDir);
     const measured = { tarBytes: 0 };
 
+    const builder = buildStubImageBuilder({
+      exported: [createFilesTar(ctx.dataDir, { hello: 'admitted\n' })],
+      repoDigest: `sha256:${'c'.repeat(64)}`,
+    });
+
     mkdirSync(dataDir);
 
     const saved = await ctx.startImageHost({
       dataDir,
       env: { IMP_STORAGE_BACKEND: 'xfs', IMP_DISK_RESERVE_GIB: '1' },
       boundaries: {
+        images: { createBuilders: () => builder.builders },
         readDiskSpace: () => {
           const tarBytes = listFilesUnder(tarDirectory).reduce(
             (bytes, path) => bytes + statSync(path).blocks * 512,
@@ -1968,13 +1958,6 @@ test.each([
       },
     });
 
-    saved.host.impd.setBuilders(
-      buildStubImageBuilder({
-        exported: [createFilesTar(ctx.dataDir, { hello: 'admitted\n' })],
-        repoDigest: `sha256:${'c'.repeat(64)}`,
-      }).builders,
-    );
-
     const publication = await toSettledResult<unknown>(row.write(saved.host, body));
     const named = await saved.host.impd.images.readImage('web');
 
@@ -1988,19 +1971,20 @@ test.each([
 
 test('it publishes a build through saved files and keeps the build digest as the source digest', async () => {
   const ctx = await setupTest();
-  const saved = await ctx.startImageHost();
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'built\n' })],
+    repoDigest: `sha256:${'a'.repeat(64)}`,
+  });
+
+  const saved = await ctx.startImageHost({
+    boundaries: { images: { createBuilders: () => builder.builders } },
+  });
 
   const impd = saved.host.impd;
   const contextPath = join(ctx.dataDir, 'build.tar');
 
   await Bun.write(contextPath, createFilesTar(ctx.dataDir, { Dockerfile: 'FROM scratch\n' }));
-
-  impd.setBuilders(
-    buildStubImageBuilder({
-      exported: [createFilesTar(ctx.dataDir, { hello: 'built\n' })],
-      repoDigest: `sha256:${'a'.repeat(64)}`,
-    }).builders,
-  );
 
   await runUploadedBuild(saved.host, {
     token: TEST_TOKEN,
@@ -2211,6 +2195,8 @@ test('it refuses a create whose resolved image lost its name while a reader stil
 
   const image = await impd.images.resolveCallerImage('web');
 
+  invariant(!isRefused(image));
+
   const id = toTagged<FilesID>(image.id);
 
   const reader = await impd.files.openFiles([id]);
@@ -2260,12 +2246,12 @@ test('#publishImage preserves the digest of a sealed artifact when it adds the i
     ref: 'registry.example/web:v2',
     digest: 'sha256:2222',
     arch: readHostGuestArch(),
-    check: () => Promise.resolve(),
+    check: () => Promise.resolve(null),
   });
 
   const artifact = await readArtifact(saved.host.db, id);
 
-  invariant(artifact !== undefined);
+  invariant(!isRefused(published) && artifact !== undefined);
 
   const disk = await saved.host.impd.storage.openPart(artifact.storageKey, 'disk');
   const [hash] = await runPartHashes([disk], signal, runCommand);
@@ -2307,7 +2293,7 @@ test('#publishImage keeps the original ref and arch by artifact ID after the nam
     ref: 'registry.example/web:v2',
     digest: 'sha256:2222',
     arch,
-    check: () => Promise.resolve(),
+    check: () => Promise.resolve(null),
   });
 
   const pin = { holder: saved.host.impd.openHolds('metadata-test').buildHolder('image-reader') };
@@ -2357,8 +2343,10 @@ test('#publishImage refuses conflicting metadata for an ID that already owns a n
     ref: 'registry.example/web:v1',
     digest: 'sha256:1111',
     arch: readHostGuestArch(),
-    check: () => Promise.resolve(),
+    check: () => Promise.resolve(null),
   });
+
+  invariant(!isRefused(original));
 
   await saved.writeImageFiles(id, 'unused disk');
 
@@ -2368,9 +2356,9 @@ test('#publishImage refuses conflicting metadata for an ID that already owns a n
       ref: 'registry.example/web:v2',
       digest: 'sha256:2222',
       arch: readHostGuestArch(),
-      check: () => Promise.resolve(),
+      check: () => Promise.resolve(null),
     }),
-  ).rejects.toMatchObject({ code: 'CONFLICT' });
+  ).resolves.toMatchObject({ code: 'CONFLICT' });
 
   const named = await saved.host.impd.images.readImage('web');
   const files = await saved.host.impd.files.listFiles({ id });
@@ -2427,9 +2415,9 @@ test('#publishImage releases the unpublished hold if an alias takes the name', a
       ref: 'registry.example/agent:v2',
       digest: 'sha256:2222',
       arch: readHostGuestArch(),
-      check: () => Promise.resolve(),
+      check: () => Promise.resolve(null),
     }),
-  ).rejects.toMatchObject({ code: 'CONFLICT' });
+  ).resolves.toMatchObject({ code: 'CONFLICT' });
 
   const swept = await saved.host.impd.files.sweep({ isDryRun: false, removesUnknown: false });
 
@@ -2445,11 +2433,14 @@ test('#publishImage rolls the name back if the image metadata owner refuses the 
 
   await saved.writeImageFiles(id, 'new disk');
 
-  const holds = saved.host.impd.images.openImageHolds({
-    openHolds: () => ({ buildHolder: () => saved.imageHolds.newHold.holder }),
-    dropFiles: () => Promise.resolve(),
-    writeMetadata: () => Promise.reject(new Error('image metadata write refused')),
-  });
+  const holds = createImageHolds(
+    buildImageHoldDeps(saved.host.db, {
+      openHolds: () => ({ buildHolder: () => saved.imageHolds.newHold.holder }),
+      dropFiles: () => Promise.resolve(),
+      writeMetadata: () => Promise.reject(new Error('image metadata write refused')),
+    }),
+    { config: { guestArch: readHostGuestArch() }, log: buildImpdLog('image') },
+  );
 
   await expect(
     holds.publishImage(id, {
@@ -2542,7 +2533,7 @@ test('#afterImps releases files whose publication was interrupted while transfer
       ref: 'registry.example/web:v2',
       digest: 'sha256:2222',
       arch: readHostGuestArch(),
-      check: () => Promise.resolve(),
+      check: () => Promise.resolve(null),
     }),
   ).rejects.toThrow('cut image publication');
 
@@ -2599,7 +2590,7 @@ test('#removeImage lets Files reclaim the metadata with the image disk', async (
     ref: 'registry.example/web:v2',
     digest: 'sha256:2222',
     arch: readHostGuestArch(),
-    check: () => Promise.resolve(),
+    check: () => Promise.resolve(null),
   });
 
   await saved.host.impd.images.removeImage('web');
@@ -2666,12 +2657,12 @@ test('#resolveImage answers NOT_FOUND for a name no image has', async () => {
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   const resolving = images.resolveImage('missing');
 
-  await expect(resolving).rejects.toMatchObject({
+  await expect(resolving).resolves.toMatchObject({
     code: 'NOT_FOUND',
     message: 'image missing not found',
   });
@@ -2691,12 +2682,12 @@ test('#resolveImage answers NOT_FOUND naming the default image when neither defa
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   const resolving = images.resolveImage();
 
-  await expect(resolving).rejects.toMatchObject({
+  await expect(resolving).resolves.toMatchObject({
     code: 'NOT_FOUND',
     message: 'image tools not found',
   });
@@ -2716,12 +2707,12 @@ test('#removeImage answers NOT_FOUND for a name no image has', async () => {
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   const removing = images.removeImage('missing');
 
-  await expect(removing).rejects.toMatchObject({
+  await expect(removing).resolves.toMatchObject({
     code: 'NOT_FOUND',
     message: 'image missing not found',
   });
@@ -2870,10 +2861,9 @@ test.each([
   });
 });
 
-// The API answers 500 for any error but impd's own.
 test.each<[string, (images: Awaited<ReturnType<typeof setupTest>>['images']) => Promise<unknown>]>([
   ['addImage', (images) => images.addImage('--help', 'x')],
-  ['requireNewName', (images) => images.requireNewName(BUILDER_IMAGE, 'oci')],
+  ['checkNewName', (images) => images.checkNewName(BUILDER_IMAGE, 'oci')],
   ['removeImage', (images) => images.removeImage('gone')],
   ['resolveImage', (images) => images.resolveImage('gone')],
   ['resolveCallerImage', (images) => images.resolveCallerImage('gone')],
@@ -2883,24 +2873,28 @@ test.each<[string, (images: Awaited<ReturnType<typeof setupTest>>['images']) => 
     'updateImagePin',
     (images) => images.updateImagePin('gone', { isPinned: true, subject: 'tester' }, null),
   ],
-])('it refuses %s with an error of impd', async (_name, call) => {
+])('it returns the refusal of %s', async (_name, call) => {
   const ctx = await setupTest();
 
-  await expect(call(ctx.images)).rejects.toBeInstanceOf(ImpdError);
+  await expect(call(ctx.images)).resolves.toMatchObject({ kind: 'refused' });
 });
 
-test('#addImage refuses an image over the file limit with an error of impd', async () => {
+test('#addImage returns the refusal of an image over the file limit', async () => {
   const ctx = await setupTest();
-  const saved = await ctx.startImageHost({ env: { IMP_BUILD_IMAGE_MAX_FILES: '1' } });
 
-  saved.host.impd.setBuilders(
-    buildStubImageBuilder({
-      exported: [createFilesTar(saved.host.dataDir, { one: '1\n', two: '2\n', three: '3\n' })],
-      repoDigest: `sha256:${'b'.repeat(64)}`,
-    }).builders,
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { one: '1\n', two: '2\n', three: '3\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const saved = await ctx.startImageHost({
+    env: { IMP_BUILD_IMAGE_MAX_FILES: '1' },
+    boundaries: { images: { createBuilders: () => builder.builders } },
+  });
+
+  await expect(saved.host.impd.images.addImage('busybox', 'web')).resolves.toStrictEqual(
+    buildLimitRefusal('files', 1),
   );
-
-  await expect(saved.host.impd.images.addImage('busybox', 'web')).rejects.toBeInstanceOf(ImpdError);
 });
 
 test('#resolveImage returns an alias’s target and bumps its last use in the same statement', async () => {
@@ -2929,7 +2923,7 @@ test('#resolveImage prefers an image of the name over an alias', async () => {
 test('#resolveImage answers NOT_FOUND for a name that is neither an image nor an alias', async () => {
   const ctx = await setupTest();
 
-  await expect(ctx.images.resolveImage('agent')).rejects.toMatchObject({
+  await expect(ctx.images.resolveImage('agent')).resolves.toMatchObject({
     code: 'NOT_FOUND',
     message: 'image agent not found',
   });
@@ -2943,7 +2937,7 @@ test('#resolveImage answers NOT_FOUND for an alias that was removed', async () =
   await ctx.images.updateImageAlias('agent', 'base-1');
   await ctx.images.removeImageAlias('agent');
 
-  await expect(ctx.images.resolveImage('agent')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(ctx.images.resolveImage('agent')).resolves.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('#updateImageAlias moving an alias changes later creates and leaves existing imps', async () => {
@@ -2959,7 +2953,7 @@ test('#updateImageAlias moving an alias changes later creates and leaves existin
 
   const after = await ctx.images.resolveImage('agent');
 
-  expect([before.id, after.id]).toStrictEqual([older.id, newer.id]);
+  expect([before, after]).toMatchObject([{ id: older.id }, { id: newer.id }]);
 });
 
 test('#resolveImage resolves the default image name as an alias', async () => {
@@ -2976,7 +2970,7 @@ test('#resolveImage resolves the default image name as an alias', async () => {
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   const created = await createImage(ctx.db, buildMockNewImage({ name: 'base-1' }));
@@ -3000,7 +2994,7 @@ test('#resolveImage falls back to the built-in default image when the configured
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   const created = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -3022,7 +3016,7 @@ test('#findDefaultImage finds the image the default image name is an alias for',
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   const created = await createImage(ctx.db, buildMockNewImage({ name: 'base-1' }));
@@ -3071,7 +3065,7 @@ test('#updateImageAlias alias refuses an image’s name', async () => {
   await createImage(ctx.db, buildMockNewImage({ name: 'base-1' }));
   await createImage(ctx.db, buildMockNewImage({ name: 'base-2' }));
 
-  await expect(ctx.images.updateImageAlias('base-2', 'base-1')).rejects.toMatchObject({
+  await expect(ctx.images.updateImageAlias('base-2', 'base-1')).resolves.toMatchObject({
     code: 'CONFLICT',
   });
 });
@@ -3079,7 +3073,7 @@ test('#updateImageAlias alias refuses an image’s name', async () => {
 test('#updateImageAlias answers NOT_FOUND for an image that does not exist', async () => {
   const ctx = await setupTest();
 
-  await expect(ctx.images.updateImageAlias('agent', 'missing')).rejects.toMatchObject({
+  await expect(ctx.images.updateImageAlias('agent', 'missing')).resolves.toMatchObject({
     code: 'NOT_FOUND',
     message: 'image missing not found',
   });
@@ -3092,7 +3086,7 @@ test('#updateImageAlias answers NOT_FOUND for an image that is an alias', async 
 
   await ctx.images.updateImageAlias('agent', 'base-1');
 
-  await expect(ctx.images.updateImageAlias('stable', 'agent')).rejects.toMatchObject({
+  await expect(ctx.images.updateImageAlias('stable', 'agent')).resolves.toMatchObject({
     code: 'NOT_FOUND',
   });
 });
@@ -3100,7 +3094,7 @@ test('#updateImageAlias answers NOT_FOUND for an image that is an alias', async 
 test('#removeImageAlias answers NOT_FOUND for an alias that does not exist', async () => {
   const ctx = await setupTest();
 
-  await expect(ctx.images.removeImageAlias('agent')).rejects.toMatchObject({
+  await expect(ctx.images.removeImageAlias('agent')).resolves.toMatchObject({
     code: 'NOT_FOUND',
     message: 'image alias agent not found',
   });
@@ -3116,14 +3110,14 @@ test('#removeImageAlias refuses a caller whose token row is gone, and keeps the 
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
 
   const removing = ctx.images.removeImageAlias('agent', (queries = ctx.db) =>
-    requireLiveCredential(queries, caller, Date.now()),
+    readLiveCredential(queries, caller, Date.now()),
   );
 
-  await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(removing).resolves.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const found = await ctx.images.resolveCallerImage('agent');
 
-  expect(found.name).toBe('base-1');
+  expect(found).toMatchObject({ name: 'base-1' });
 });
 
 test('#removeImageAlias reads the caller first in the transaction that removes the alias', async () => {
@@ -3141,7 +3135,7 @@ test('#removeImageAlias reads the caller first in the transaction that removes t
   const log = buildStatementLog(ctx.db);
 
   await ctx.images.removeImageAlias('agent', (queries = ctx.db) =>
-    requireLiveCredential(queries, caller, Date.now()),
+    readLiveCredential(queries, caller, Date.now()),
   );
 
   expect(log.readWriteTransaction('image_aliases').slice(0, 2)).toStrictEqual([
@@ -3158,10 +3152,10 @@ test('#removeImage refuses a caller whose token row is gone, and keeps the image
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
 
   const removing = ctx.images.removeImage('web', (queries = ctx.db) =>
-    requireLiveCredential(queries, caller, Date.now()),
+    readLiveCredential(queries, caller, Date.now()),
   );
 
-  await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(removing).resolves.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const found = await readImageByName(ctx.db, 'web');
 
@@ -3181,7 +3175,7 @@ test('#removeImage reads the caller first in the transaction that removes the im
   const log = buildStatementLog(ctx.db);
 
   await ctx.images.removeImage('web', (queries = ctx.db) =>
-    requireLiveCredential(queries, caller, Date.now()),
+    readLiveCredential(queries, caller, Date.now()),
   );
 
   expect(log.readWriteTransaction('image_names').slice(0, 2)).toStrictEqual([
@@ -3197,7 +3191,9 @@ test('#addImage refuses a name an alias holds, before any pull', async () => {
 
   await ctx.images.updateImageAlias('agent', 'base-1');
 
-  await expect(ctx.images.addImage('busybox', 'agent')).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(ctx.images.addImage('busybox', 'agent')).resolves.toMatchObject({
+    code: 'CONFLICT',
+  });
 });
 
 test('#removeImage refuses an image an alias points at, and names the alias', async () => {
@@ -3210,7 +3206,7 @@ test('#removeImage refuses an image an alias points at, and names the alias', as
 
   const removing = ctx.images.removeImage('base-1');
 
-  await expect(removing).rejects.toMatchObject({
+  await expect(removing).resolves.toMatchObject({
     code: 'CONFLICT',
     message: expect.stringContaining('agent, stable'),
   });
@@ -3269,7 +3265,7 @@ test('#resolveImage answers NOT_FOUND for an alias removed between the image loo
     }
   });
 
-  await expect(ctx.images.resolveImage('agent')).rejects.toMatchObject({
+  await expect(ctx.images.resolveImage('agent')).resolves.toMatchObject({
     code: 'NOT_FOUND',
     message: 'image agent not found',
   });
@@ -3282,7 +3278,7 @@ test('#addImage refuses a name derived from its ref when an alias holds it, befo
 
   await ctx.images.updateImageAlias('busybox', 'base-1');
 
-  await expect(ctx.images.addImage('busybox:1.37')).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(ctx.images.addImage('busybox:1.37')).resolves.toMatchObject({ code: 'CONFLICT' });
 });
 
 test('#updateImageAlias refuses the name imp-builder, which is impd’s', async () => {
@@ -3290,7 +3286,7 @@ test('#updateImageAlias refuses the name imp-builder, which is impd’s', async 
 
   await createImage(ctx.db, buildMockNewImage({ name: 'base-1' }));
 
-  await expect(ctx.images.updateImageAlias(BUILDER_IMAGE, 'base-1')).rejects.toMatchObject({
+  await expect(ctx.images.updateImageAlias(BUILDER_IMAGE, 'base-1')).resolves.toMatchObject({
     code: 'BAD_REQUEST',
   });
 });
@@ -3318,7 +3314,7 @@ test('#removeImage answers CONFLICT naming both the imps and the aliases of an i
 
   await ctx.images.updateImageAlias('agent', 'base-1');
 
-  await expect(ctx.images.removeImage('base-1')).rejects.toMatchObject({
+  await expect(ctx.images.removeImage('base-1')).resolves.toMatchObject({
     code: 'CONFLICT',
     message:
       'image base-1 is used by 1 imp(s) and pointed at by alias agent; remove it with image unalias first',
@@ -3339,7 +3335,7 @@ test('#removeImage answers CONFLICT when an alias is set after the first check',
     }
   });
 
-  await expect(ctx.images.removeImage('base-1')).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(ctx.images.removeImage('base-1')).resolves.toMatchObject({ code: 'CONFLICT' });
 });
 
 test("it says from the start that an image's files are gone, in the health warnings", async () => {
@@ -3436,6 +3432,8 @@ test('it records no use of an image for a create that its own commit refuses', a
 
   const image = await saved.host.impd.images.resolveCallerImage('web');
 
+  invariant(!isRefused(image));
+
   // the hold on the disk's files comes after the use in the commit, and there are no such files
   const creating = saved.host.impd.imps.createImp({
     name: 'dev',
@@ -3501,8 +3499,8 @@ test.each([
   async (row) => {
     const ctx = await setupTest();
 
-    const readBuilders = mock(() => null);
-    const images = ctx.createImagesUnderPressure({ readBuilders });
+    const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
+    const images = ctx.createImagesUnderPressure({ createBuilders: () => builder.builders });
 
     await createImage(ctx.db, buildMockNewImage({ name: 'base-1' }));
 
@@ -3513,11 +3511,11 @@ test.each([
 
     await images.updateImageAlias('agent', 'base-1');
 
-    await expect(images.addImage('busybox:1.37', row.taken)).rejects.toMatchObject({
+    await expect(images.addImage('busybox:1.37', row.taken)).resolves.toMatchObject({
       code: row.code,
     });
 
-    expect(readBuilders).not.toHaveBeenCalled();
+    expect(builder.readBoots()).toBe(0);
   },
 );
 
@@ -3534,8 +3532,8 @@ test.each([
 
     await Bun.write(tarPath, createFilesTar(ctx.dataDir, { Dockerfile: 'FROM scratch\n' }));
 
-    const readBuilders = mock(() => null);
-    const images = ctx.createImagesUnderPressure({ readBuilders });
+    const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
+    const images = ctx.createImagesUnderPressure({ createBuilders: () => builder.builders });
 
     await createImage(ctx.db, buildMockNewImage({ name: 'base-1' }));
 
@@ -3552,6 +3550,6 @@ test.each([
 
     await expect(building).rejects.toMatchObject({ code: row.code });
 
-    expect(readBuilders).not.toHaveBeenCalled();
+    expect(builder.readBoots()).toBe(0);
   },
 );

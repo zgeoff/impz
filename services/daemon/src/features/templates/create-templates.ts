@@ -2,7 +2,7 @@ import { formatImpRef } from '@impz/api';
 import type { ImpState } from '@impz/api';
 import { toSettledResult, toTagged } from '@zgeoff/std';
 import type { Handlers } from '../../api/types';
-import { buildRefused } from '../../core/tables/refused';
+import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { FilesID } from '../../core/tables/types';
 import type { Caller, SourceImp, TemplateDeps, TemplateSteps } from './types';
@@ -50,9 +50,9 @@ export function createTemplates<Published>(deps: TemplateDeps<Published>) {
     return {
       copy: async (signal) => {
         // the name is checked before the guest is frozen, and again when it is written
-        await deps.requireNewName(name);
+        const taken = await deps.checkNewName(name);
 
-        return captureSource(call, files, signal);
+        return taken ?? captureSource(call, files, signal);
       },
       dropCopy: () => deps.dropFiles(files),
       publish: async (imp) => {
@@ -67,11 +67,13 @@ export function createTemplates<Published>(deps: TemplateDeps<Published>) {
           publisher: call.caller.principal,
         });
 
-        deps.logMade({
-          imp: imp.name,
-          name,
-          durationMs: Math.round(deps.now() - startedAtMs),
-        });
+        if (!isRefused(image)) {
+          deps.logMade({
+            imp: imp.name,
+            name,
+            durationMs: Math.round(deps.now() - startedAtMs),
+          });
+        }
 
         return image;
       },
@@ -83,7 +85,11 @@ export function createTemplates<Published>(deps: TemplateDeps<Published>) {
       create: async (input, call) => {
         const principal = call.caller.principal;
 
-        await deps.requirePublisher(principal);
+        const denied = await deps.checkPublisher(principal);
+
+        if (denied !== null) {
+          return denied;
+        }
 
         const work = { impID: call.impID, startedBy: deps.formatStarter(principal.id) };
 

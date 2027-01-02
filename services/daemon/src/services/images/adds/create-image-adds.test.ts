@@ -13,10 +13,10 @@ import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { toRefusalError } from '../../../api/to-refusal-error';
 import { loadConfig } from '../../../config';
 import { createClaims } from '../../../core/claims/create-claims';
 import { listImps } from '../../../core/rows/list-imps';
+import { isRefused } from '../../../core/tables/refused';
 import { createImageBuilders } from '../../../impd/create-image-builders';
 import { createImageService as createImages } from '../../../impd/create-image-service';
 import { createImage, listImages, readImageByName } from '../../../impd/images/create-image';
@@ -24,6 +24,7 @@ import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { seedAwakeUntil } from '../../../test-utils/platform/seed-awake-until';
 import { seedImageLastUsed } from '../../../test-utils/platform/seed-image-last-used';
+import { buildIdleBuilders } from '../../../test-utils/services/build-idle-builders';
 import { buildMockNewImage } from '../../../test-utils/services/build-mock-new-image';
 import { createBuilderImage } from '../../../test-utils/services/create-builder-image';
 import { createFilesTar } from '../../../test-utils/services/create-files-tar';
@@ -109,7 +110,9 @@ test('it adds an image through a builder for one platform, with no host engine c
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -151,6 +154,8 @@ test('it adds an image through a builder for one platform, with no host engine c
   });
 
   expect(resolved).toStrictEqual([`busybox@sha256:${'b'.repeat(64)}`]);
+
+  invariant(!isRefused(image));
 
   const diskPath = await ctx.storage.openPart(image.storageKey, 'disk');
 
@@ -198,7 +203,9 @@ test('it makes a new image of a name that is added again with the same digest', 
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -214,6 +221,9 @@ test('it makes a new image of a name that is added again with the same digest', 
 
   const first = await images.addImage('busybox', 'box');
   const second = await images.addImage('busybox', 'box');
+
+  invariant(!isRefused(first) && !isRefused(second));
+
   const current = await readImageByName(ctx.db, 'box');
 
   expect(second.digest).toBe(first.digest);
@@ -245,7 +255,9 @@ test('it logs the pull and image times of an add on its clock', async () => {
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
     clock: { now: times.next },
   });
 
@@ -261,6 +273,8 @@ test('it logs the pull and image times of an add on its clock', async () => {
   });
 
   const image = await images.addImage('busybox', 'box');
+
+  invariant(!isRefused(image));
 
   expect(ctx.lines).toContain(
     `INFO impd.image image add box: busybox:latest for linux/amd64 (busybox@sha256:${'b'.repeat(64)}), digest ${image.digest}; pull=300ms image=600ms`,
@@ -295,7 +309,9 @@ test('it adds an image through a builder, with no host engine call, under a left
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -310,6 +326,9 @@ test('it adds an image through a builder, with no host engine call, under a left
   });
 
   const image = await images.addImage('busybox', 'box');
+
+  invariant(!isRefused(image));
+
   const diskPath = await ctx.storage.openPart(image.storageKey, 'disk');
 
   expect(existsSync(diskPath)).toBeTrue();
@@ -356,7 +375,9 @@ test('it records the digest of the platform manifest an index names for the buil
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -372,7 +393,7 @@ test('it records the digest of the platform manifest an index names for the buil
 
   const image = await images.addImage('busybox', 'box');
 
-  expect(image.digest).toBe(`sha256:${'a'.repeat(64)}`);
+  expect(image).toMatchObject({ digest: `sha256:${'a'.repeat(64)}` });
 });
 
 test('it keeps the hash of the export when the builder cannot read the manifest', async () => {
@@ -403,7 +424,9 @@ test('it keeps the hash of the export when the builder cannot read the manifest'
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -419,7 +442,7 @@ test('it keeps the hash of the export when the builder cannot read the manifest'
 
   const image = await images.addImage('busybox', 'box');
 
-  expect(image.digest).toStartWith('imp-build-');
+  expect(image).toMatchObject({ digest: expect.toStartWith('imp-build-') });
 });
 
 test('it returns a failed pull in the builder as the client error', async () => {
@@ -450,7 +473,9 @@ test('it returns a failed pull in the builder as the client error', async () => 
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -464,7 +489,7 @@ test('it returns a failed pull in the builder as the client error', async () => 
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
-  await expect(images.addImage('busybox:nope', 'box')).rejects.toMatchObject({
+  await expect(images.addImage('busybox:nope', 'box')).resolves.toMatchObject({
     code: 'BAD_REQUEST',
     message:
       'the pull of busybox:nope in the builder failed: Error response from daemon: manifest unknown',
@@ -503,7 +528,9 @@ test("it returns a registry's refusal of a pull in the builder as the client err
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -517,7 +544,7 @@ test("it returns a registry's refusal of a pull in the builder as the client err
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
-  await expect(images.addImage('private.test/x:1', 'box')).rejects.toMatchObject({
+  await expect(images.addImage('private.test/x:1', 'box')).resolves.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.stringContaining('requested access to the resource is denied'),
   });
@@ -551,7 +578,9 @@ test('it leaves no builder, row or work directory after a failed pull', async ()
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -567,7 +596,7 @@ test('it leaves no builder, row or work directory after a failed pull', async ()
 
   const adding = images.addImage('busybox:nope', 'box');
 
-  await expect(adding).rejects.toMatchObject({
+  await expect(adding).resolves.toMatchObject({
     code: 'BAD_REQUEST',
     message:
       'the pull of busybox:nope in the builder failed: Error response from daemon: manifest unknown',
@@ -612,7 +641,9 @@ test('it refuses an export over IMP_BUILD_IMAGE_MAX_MIB', async () => {
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -626,7 +657,7 @@ test('it refuses an export over IMP_BUILD_IMAGE_MAX_MIB', async () => {
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
-  await expect(images.addImage('busybox:1.37', 'box')).rejects.toMatchObject({
+  await expect(images.addImage('busybox:1.37', 'box')).resolves.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.stringContaining('IMP_BUILD_IMAGE_MAX_MIB'),
   });
@@ -660,7 +691,9 @@ test('it leaves no builder, row or work directory after an export over the limit
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -676,7 +709,7 @@ test('it leaves no builder, row or work directory after an export over the limit
 
   const adding = images.addImage('busybox:1.37', 'box');
 
-  await expect(adding).rejects.toMatchObject({
+  await expect(adding).resolves.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.stringContaining('IMP_BUILD_IMAGE_MAX_MIB'),
   });
@@ -726,7 +759,9 @@ test("it changes no host file through an added image's image.json link", async (
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -782,7 +817,9 @@ test('it ends the pull in the builder, and the builder, when the client goes', a
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -845,7 +882,9 @@ test.each([
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -859,7 +898,7 @@ test.each([
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
-  await expect(images.addImage(ref, 'box')).rejects.toMatchObject({
+  await expect(images.addImage(ref, 'box')).resolves.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.stringContaining(problem),
   });
@@ -895,7 +934,9 @@ test('it fails the add of a builder the governor refuses, with no host engine ca
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -953,7 +994,9 @@ test('it boots an elastic builder on transparent huge pages, not the pool, when 
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -968,6 +1011,9 @@ test('it boots an elastic builder on transparent huge pages, not the pool, when 
   });
 
   const image = await images.addImage('busybox', 'box');
+
+  invariant(!isRefused(image));
+
   const diskPath = await ctx.storage.openPart(image.storageKey, 'disk');
 
   expect(existsSync(diskPath)).toBeTrue();
@@ -1009,7 +1055,9 @@ test('it boots a fixed builder on the huge page pool with no IMP_BUILD_MAX_MEMOR
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -1077,7 +1125,9 @@ test('it adds an image whose name matches IMP_PRIORITY_IMPS from the RAM kept fo
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -1151,7 +1201,9 @@ test('it refuses with RAM_BUDGET_EXCEEDED the add of an image outside IMP_PRIORI
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -1192,7 +1244,9 @@ test('it fails the add with SERVICE_UNAVAILABLE when the registry cannot give th
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -1206,7 +1260,7 @@ test('it fails the add with SERVICE_UNAVAILABLE when the registry cannot give th
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
-  await expect(images.addImage('busybox:1.37', 'box')).rejects.toMatchObject({
+  await expect(images.addImage('busybox:1.37', 'box')).resolves.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: expect.stringContaining(`impd cannot add its builder image ${config.build.image}`),
   });
@@ -1234,7 +1288,9 @@ test('it asks the registry only for the builder image config when it cannot give
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -1250,7 +1306,7 @@ test('it asks the registry only for the builder image config when it cannot give
 
   const adding = images.addImage('busybox:1.37', 'box');
 
-  await expect(adding).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+  await expect(adding).resolves.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
 
   const imps = await listImps(ctx.db);
 
@@ -1297,7 +1353,9 @@ test('it adds a bumped IMP_BUILD_IMAGE once, by its digest, and moves the row', 
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -1358,7 +1416,9 @@ test('it boots its builder from an idle builder image that an eviction reaches b
     db: ctx.db,
     storage: { ...ctx.storage, ...buildStubStoragePressure({ usedBytes: 85, availableBytes: 15 }) },
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -1370,8 +1430,11 @@ test('it boots its builder from an idle builder image that an eviction reaches b
     creates: ctx.impd.governed.creates,
     stopping: ctx.impd.stopping,
     ensureImage: async (signal) => {
-      await images.ensureBuilderImage(signal);
+      const missing = await images.ensureBuilderImage(signal);
+
       await images.runImageEviction();
+
+      return missing;
     },
   });
 
@@ -1417,7 +1480,7 @@ test('#ensureBuilderImage fetches the builder image again when its files are gon
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   await images.ensureBuilderImage();
@@ -1459,7 +1522,7 @@ test('it keeps the image of a builder that has run for longer than an hour', asy
     db: ctx.db,
     storage: { ...ctx.storage, ...buildStubStoragePressure({ usedBytes: 85, availableBytes: 15 }) },
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => null,
+    createBuilders: buildIdleBuilders,
   });
 
   const builders = createImageBuilders({
@@ -1483,7 +1546,7 @@ test('it keeps the image of a builder that has run for longer than an hour', asy
     return listImages(ctx.db);
   });
 
-  expect(remaining.map((image) => image.name)).toStrictEqual([BUILDER_IMAGE]);
+  expect(remaining).toMatchObject([{ name: BUILDER_IMAGE }]);
 });
 
 test('it seeds the default image at first start through a builder', async () => {
@@ -1529,7 +1592,9 @@ test('it seeds the default image at first start through a builder', async () => 
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -1611,7 +1676,9 @@ test('it seeds the default image at the next start once the builder image has la
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -1677,7 +1744,9 @@ test('it fails a builder image fetch that hangs at its limit, naming IMP_BUILD_I
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
     builderImagePullMs: 300,
     startPullLimit: () => {
       const limit = new AbortController();
@@ -1710,7 +1779,7 @@ test('it fails a builder image fetch that hangs at its limit, naming IMP_BUILD_I
     limit.abort(new DOMException('The operation timed out.', 'TimeoutError'));
   }
 
-  await expect(ensuring).rejects.toMatchObject({
+  await expect(ensuring).resolves.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: `impd cannot add its builder image ${image} (IMP_BUILD_IMAGE) from its registry, so no image add or build can run: the fetch did not finish in 0.3 s`,
   });
@@ -1744,7 +1813,9 @@ test('it exports nothing when the config fetch of the builder image hangs', asyn
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
     builderImagePullMs: 300,
     startPullLimit: () => {
       const limit = new AbortController();
@@ -1776,7 +1847,7 @@ test('it exports nothing when the config fetch of the builder image hangs', asyn
     limit.abort(new DOMException('The operation timed out.', 'TimeoutError'));
   }
 
-  await expect(ensuring).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+  await expect(ensuring).resolves.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
 
   expect(ctx.ociFetch.readCalls()).toStrictEqual([`config ${config.build.image}`]);
 });
@@ -1809,7 +1880,9 @@ test('it fetches the builder image again on the add after a fetch that failed', 
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
     builderImagePullMs: 300,
     startPullLimit: () => {
       const limit = new AbortController();
@@ -1841,7 +1914,7 @@ test('it fetches the builder image again on the add after a fetch that failed', 
     limit.abort(new DOMException('The operation timed out.', 'TimeoutError'));
   }
 
-  const [first] = await Promise.allSettled([failing]);
+  const first = await failing;
 
   createStubOciFetch({
     directory: ctx.dataDir,
@@ -1860,11 +1933,7 @@ test('it fetches the builder image again on the add after a fetch that failed', 
 
   const fetches = ctx.ociFetch.readCalls().filter((call) => call.startsWith('config '));
 
-  expect(first).toMatchObject({
-    status: 'rejected',
-    reason: { code: 'SERVICE_UNAVAILABLE' },
-  });
-
+  expect(first).toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
   expect(row?.ref).toStrictEqual(config.build.image);
   expect(fetches).toHaveLength(2);
 });
@@ -1902,7 +1971,9 @@ test('it stops the wait of a caller that goes, and the fetch it shared goes on f
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -1970,7 +2041,9 @@ test('it names the error of a step after the fetch that fails past the limit, no
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
     builderImagePullMs: 300,
     startPullLimit: () => {
       const limit = new AbortController();
@@ -2002,7 +2075,7 @@ test('it names the error of a step after the fetch that fails past the limit, no
 
   mkfs.fail('no space left on device');
 
-  await expect(ensuring).rejects.toMatchObject({
+  await expect(ensuring).resolves.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: expect.stringMatching(/^(?!.*the fetch did not finish).*no space left on device/sv),
   });
@@ -2043,7 +2116,9 @@ test('it adds the builder image when mkfs.ext4 runs past the fetch limit', async
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
     builderImagePullMs: 300,
     startPullLimit: () => {
       const limit = new AbortController();
@@ -2115,7 +2190,9 @@ test('it finishes the add, and leaves no hold or builder, when the client leaves
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -2188,7 +2265,9 @@ test('it leaves no new row and no rootfs when a template takes the name during a
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -2213,10 +2292,10 @@ test('it leaves no new row and no rootfs when a template takes the name during a
 
   aliased.resolve(null);
 
-  await expect(adding).rejects.toThrowWithMessage(
-    Error,
-    'image box is a template; make it again from an imp, or pick another name',
-  );
+  await expect(adding).resolves.toMatchObject({
+    code: 'CONFLICT',
+    message: 'image box is a template; make it again from an imp, or pick another name',
+  });
 
   const box = await readImageByName(ctx.db, 'box');
   const status = await ctx.impd.diskBudget.readStatus();
@@ -2267,7 +2346,9 @@ test('it leaves no new row and no rootfs when an alias takes the name during an 
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -2290,7 +2371,7 @@ test('it leaves no new row and no rootfs when an alias takes the name during an 
 
   aliased.resolve(null);
 
-  await expect(adding).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(adding).resolves.toMatchObject({ code: 'CONFLICT' });
 
   const box = await readImageByName(ctx.db, 'box');
   const status = await ctx.impd.diskBudget.readStatus();
@@ -2329,7 +2410,9 @@ test('#addImage refuses a caller whose guard fails once a builder is ready, and 
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -2344,10 +2427,10 @@ test('#addImage refuses a caller whose guard fails once a builder is ready, and 
   });
 
   const adding = images.addImage('busybox', 'box', {
-    guard: () => Promise.reject(toRefusalError(buildCredentialGoneRefusal())),
+    guard: () => Promise.resolve(buildCredentialGoneRefusal()),
   });
 
-  await expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(adding).resolves.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const pulls = builder.guest.runs.filter((run) => run.argv.includes('pull'));
 
@@ -2381,7 +2464,9 @@ test('#addImage runs its one check after the platform probe and before the pull,
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.withBuilder(request, run),
+    }),
   });
 
   const builders = createImageBuilders({
@@ -2401,11 +2486,11 @@ test('#addImage runs its one check after the platform probe and before the pull,
     guard: () => {
       seen.push(builder.guest.runs.map((run) => run.argv.slice(0, 2).join(' ')));
 
-      return Promise.reject(toRefusalError(buildCredentialGoneRefusal()));
+      return Promise.resolve(buildCredentialGoneRefusal());
     },
   });
 
-  await expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(adding).resolves.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const pulls = builder.guest.runs.filter((run) => run.argv.includes('pull'));
 

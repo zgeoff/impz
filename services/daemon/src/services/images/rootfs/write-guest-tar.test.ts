@@ -12,10 +12,12 @@ import {
 } from '@impz/testing/stand-in/images/build-stub-image-builder';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
+import invariant from 'tiny-invariant';
+import { isRefused } from '../../../core/tables/refused';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
+import { buildLimitRefusal } from './build-limit-refusal';
 import { createTarStarter } from './create-tar-starter';
-import { ImageLimitError } from './image-limit-error';
 import { writeGuestTar } from './write-guest-tar';
 
 async function setupTest() {
@@ -174,6 +176,8 @@ test('it gives the same digest for the same config and export', async () => {
     countTreeBytes,
   });
 
+  invariant(!isRefused(first) && !isRefused(second), 'Both exports are under the limits.');
+
   expect(second.digest).toBe(first.digest);
 });
 
@@ -224,6 +228,8 @@ test('it gives another digest for another config of the same export', async () =
     countTreeBytes,
   });
 
+  invariant(!isRefused(first) && !isRefused(second), 'Both exports are under the limits.');
+
   expect(second.digest).not.toBe(first.digest);
 });
 
@@ -271,6 +277,8 @@ test('it gives another digest for another export of the same config', async () =
     startTimer: startRealTimer,
     countTreeBytes,
   });
+
+  invariant(!isRefused(first) && !isRefused(second), 'Both exports are under the limits.');
 
   expect(second.digest).not.toBe(first.digest);
 });
@@ -416,7 +424,7 @@ test('it refuses an export past the byte cap', async () => {
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const failure = await writeGuestTar({
+  const answer = await writeGuestTar({
     run: runCommand,
     exec: builder.exec,
     tarPath: ctx.tarPath,
@@ -425,9 +433,9 @@ test('it refuses an export past the byte cap', async () => {
     startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
-  }).catch((error_: unknown) => error_);
+  });
 
-  expect(failure).toStrictEqual(new ImageLimitError('bytes', 2 * 65_536));
+  expect(answer).toStrictEqual(buildLimitRefusal('bytes', 2 * 65_536));
 });
 
 test('it ends the export exec at the byte cap', async () => {
@@ -456,7 +464,7 @@ test('it ends the export exec at the byte cap', async () => {
     countTreeBytes,
   });
 
-  await expect(writing).rejects.toBeInstanceOf(ImageLimitError);
+  await expect(writing).resolves.toStrictEqual(buildLimitRefusal('bytes', 2 * 65_536));
 
   expect(builder.guest.runs.at(-1)?.closed).toBeTrue();
 });
@@ -477,7 +485,7 @@ test('it refuses an export of more entries than the file cap', async () => {
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const failure = await writeGuestTar({
+  const answer = await writeGuestTar({
     run: runCommand,
     exec: builder.exec,
     tarPath: ctx.tarPath,
@@ -486,9 +494,9 @@ test('it refuses an export of more entries than the file cap', async () => {
     startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
-  }).catch((error_: unknown) => error_);
+  });
 
-  expect(failure).toStrictEqual(new ImageLimitError('files', 10));
+  expect(answer).toStrictEqual(buildLimitRefusal('files', 10));
 });
 
 test('it counts a sparse file at its full size against the cap', async () => {
@@ -505,7 +513,7 @@ test('it counts a sparse file at its full size against the cap', async () => {
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const failure = await writeGuestTar({
+  const answer = await writeGuestTar({
     run: runCommand,
     exec: builder.exec,
     tarPath: ctx.tarPath,
@@ -514,9 +522,9 @@ test('it counts a sparse file at its full size against the cap', async () => {
     startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
-  }).catch((error_: unknown) => error_);
+  });
 
-  expect(failure).toStrictEqual(new ImageLimitError('bytes', 1024 ** 2));
+  expect(answer).toStrictEqual(buildLimitRefusal('bytes', 1024 ** 2));
 });
 
 test('it counts a block for each small file against the cap', async () => {
@@ -535,7 +543,7 @@ test('it counts a block for each small file against the cap', async () => {
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const failure = await writeGuestTar({
+  const answer = await writeGuestTar({
     run: runCommand,
     exec: builder.exec,
     tarPath: ctx.tarPath,
@@ -544,9 +552,9 @@ test('it counts a block for each small file against the cap', async () => {
     startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
-  }).catch((error_: unknown) => error_);
+  });
 
-  expect(failure).toStrictEqual(new ImageLimitError('bytes', 1024 ** 2));
+  expect(answer).toStrictEqual(buildLimitRefusal('bytes', 1024 ** 2));
 });
 
 test('it counts the directories that a member lies in as entries', async () => {
@@ -569,7 +577,7 @@ test('it counts the directories that a member lies in as entries', async () => {
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const failure = await writeGuestTar({
+  const answer = await writeGuestTar({
     run: runCommand,
     exec: builder.exec,
     tarPath: ctx.tarPath,
@@ -578,9 +586,9 @@ test('it counts the directories that a member lies in as entries', async () => {
     startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
-  }).catch((error_: unknown) => error_);
+  });
 
-  expect(failure).toStrictEqual(new ImageLimitError('files', 3));
+  expect(answer).toStrictEqual(buildLimitRefusal('files', 3));
 });
 
 test('it counts the directories that a member lies in as blocks', async () => {
@@ -605,7 +613,7 @@ test('it counts the directories that a member lies in as blocks', async () => {
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const failure = await writeGuestTar({
+  const answer = await writeGuestTar({
     run: runCommand,
     exec: builder.exec,
     tarPath: ctx.tarPath,
@@ -614,9 +622,9 @@ test('it counts the directories that a member lies in as blocks', async () => {
     startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
-  }).catch((error_: unknown) => error_);
+  });
 
-  expect(failure).toStrictEqual(new ImageLimitError('bytes', 64 * 1024));
+  expect(answer).toStrictEqual(buildLimitRefusal('bytes', 64 * 1024));
 });
 
 test('it ends an export that stalls past a limit', async () => {
@@ -643,10 +651,11 @@ test('it ends an export that stalls past a limit', async () => {
     countTreeBytes,
   });
 
-  await expect(writing).rejects.toThrowWithMessage(
-    ImageLimitError,
-    "the built image's filesystem is over 1 files (IMP_BUILD_IMAGE_MAX_FILES)",
-  );
+  await expect(writing).resolves.toStrictEqual({
+    kind: 'refused',
+    code: 'BAD_REQUEST',
+    message: "the built image's filesystem is over 1 files (IMP_BUILD_IMAGE_MAX_FILES)",
+  });
 
   expect(builder.guest.runs.at(-1)?.closed).toBeTrue();
 });
@@ -723,7 +732,7 @@ test('it fails when the inspect in the builder exits non-zero', async () => {
     failures: { config: 'No such image: imp-build:latest' },
   });
 
-  const failure = await writeGuestTar({
+  const answer = await writeGuestTar({
     run: runCommand,
     exec: builder.exec,
     tarPath: ctx.tarPath,
@@ -734,7 +743,7 @@ test('it fails when the inspect in the builder exits non-zero', async () => {
     countTreeBytes,
   }).catch((error_: unknown) => error_);
 
-  expect(failure).toStrictEqual(
+  expect(answer).toStrictEqual(
     new Error('docker image inspect in the builder: No such image: imp-build:latest'),
   );
 });
@@ -748,7 +757,7 @@ test('it fails when the create in the builder exits non-zero', async () => {
     failures: { create: 'no space left on device' },
   });
 
-  const failure = await writeGuestTar({
+  const answer = await writeGuestTar({
     run: runCommand,
     exec: builder.exec,
     tarPath: ctx.tarPath,
@@ -759,7 +768,7 @@ test('it fails when the create in the builder exits non-zero', async () => {
     countTreeBytes,
   }).catch((error_: unknown) => error_);
 
-  expect(failure).toStrictEqual(new Error('docker create in the builder: no space left on device'));
+  expect(answer).toStrictEqual(new Error('docker create in the builder: no space left on device'));
 });
 
 test('it fails when the export in the builder exits non-zero', async () => {
@@ -771,7 +780,7 @@ test('it fails when the export in the builder exits non-zero', async () => {
     failures: { export: 'container gone' },
   });
 
-  const failure = await writeGuestTar({
+  const answer = await writeGuestTar({
     run: runCommand,
     exec: builder.exec,
     tarPath: ctx.tarPath,
@@ -782,5 +791,5 @@ test('it fails when the export in the builder exits non-zero', async () => {
     countTreeBytes,
   }).catch((error_: unknown) => error_);
 
-  expect(failure).toStrictEqual(new Error('docker export in the builder: container gone'));
+  expect(answer).toStrictEqual(new Error('docker export in the builder: container gone'));
 });

@@ -1,9 +1,10 @@
+import { buildRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
 import type { Log } from '../../../core/tables/types';
 import { GUEST_BUILD_TAG } from '../constants';
-import { ImageError } from '../image-error';
 import type { GuestExec } from '../types';
 import { formatFailureTail } from './format-failure-tail';
-import { pickRepoDigest, requireImagePlatform } from './pick-repo-digest';
+import { checkImagePlatform, pickRepoDigest } from './pick-repo-digest';
 import { readImageInspect } from './read-image-inspect';
 import { runGuestPull } from './run-guest-pull';
 import { toEngineRun } from './to-engine-run';
@@ -19,7 +20,7 @@ export interface GuestPullOptions {
 export async function loadGuestImage(
   exec: GuestExec,
   options: Readonly<GuestPullOptions>,
-): Promise<string | null> {
+): Promise<string | Refused | null> {
   const ref = options.ref;
   const signal = options.signal;
 
@@ -31,9 +32,10 @@ export async function loadGuestImage(
   );
 
   if (pulled.exitCode !== 0) {
-    throw new ImageError('BAD_REQUEST', {
-      message: `the pull of ${ref} in the builder failed: ${formatFailureTail(pulled.stderr)}`,
-    });
+    return buildRefused(
+      'BAD_REQUEST',
+      `the pull of ${ref} in the builder failed: ${formatFailureTail(pulled.stderr)}`,
+    );
   }
 
   const inspect = await readImageInspect(toEngineRun(exec), ref, signal);
@@ -42,7 +44,11 @@ export async function loadGuestImage(
     throw new Error(`docker image inspect ${ref} failed after its pull in the builder`);
   }
 
-  requireImagePlatform(ref, inspect, options.platform);
+  const refused = checkImagePlatform(ref, inspect, options.platform);
+
+  if (refused !== null) {
+    return refused;
+  }
 
   const tagged = await exec(['docker', 'tag', ref, GUEST_BUILD_TAG], { signal });
 

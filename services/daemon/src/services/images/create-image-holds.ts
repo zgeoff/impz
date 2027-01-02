@@ -1,12 +1,13 @@
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
+import { isRefused } from '../../core/tables/refused';
 import type { FilesID } from '../../core/tables/types';
 import type { ImageHolds, ImageHoldsDeps, ImagesDeps } from './types';
 import { writePublishedImage } from './write-published-image';
 
 export function createImageHolds<Holder extends string>(
   holds: Readonly<ImageHoldsDeps<Holder>>,
-  deps: Pick<ImagesDeps, 'config' | 'log'>,
+  deps: Readonly<{ config: Pick<ImagesDeps['config'], 'guestArch'> }> & Pick<ImagesDeps, 'log'>,
 ): ImageHolds<Holder> {
   const newHold = { holder: holds.openHolds('images').buildHolder('new') };
 
@@ -35,28 +36,40 @@ export function createImageHolds<Holder extends string>(
     newHold,
     tryReleaseUnpublished,
     publishImage: async (id, image) => {
-      try {
-        const imageRecord = await holds.transact(async (store, atMs) => {
+      const ended = await toSettledResult(
+        holds.transact(async (store, atMs) => {
           const published = await writePublishedImage(
             store,
             { id, holder: newHold.holder },
             image,
-            { atMs, hostArch: deps.config.guestArch },
+            {
+              atMs,
+              hostArch: deps.config.guestArch,
+              buildFilesMissingError: holds.buildFilesMissingError,
+            },
           );
 
-          await store.dropFiles(newHold, id);
+          if (!isRefused(published)) {
+            await store.dropFiles(newHold, id);
+          }
 
           return published;
-        });
+        }),
+      );
 
+      if (ended.status === 'fulfilled' && !isRefused(ended.value)) {
         failed.delete(id);
 
-        return imageRecord;
-      } catch (error) {
-        await tryReleaseUnpublished(id);
-
-        throw error;
+        return ended.value;
       }
+
+      await tryReleaseUnpublished(id);
+
+      if (ended.status === 'rejected') {
+        throw ended.reason;
+      }
+
+      return ended.value;
     },
     retryUnpublished: async () => {
       // a release that fails again puts its ID back, so the pass runs over a copy

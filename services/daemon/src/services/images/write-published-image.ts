@@ -1,18 +1,22 @@
 import { NameSchema } from '@impz/api';
 import invariant from 'tiny-invariant';
+import { buildRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
 import type { FilesID } from '../../core/tables/types';
 import { buildImageConflict } from './build-image-conflict';
+import { checkSameSource } from './check-same-source';
 import { BUILDER_IMAGE } from './constants';
-import { ImageError } from './image-error';
-import { requireSameSource } from './require-same-source';
-import type { ImagePublishing, ImageRecord, NewImage } from './types';
+import type { ImageHoldsDeps, ImagePublishing, ImageRecord, NewImage } from './types';
 
 interface UnpublishedImageFiles<Holder extends string> {
   readonly id: FilesID;
   readonly holder: Holder;
 }
 
-interface PublishContext {
+interface PublishContext<Holder extends string> extends Pick<
+  ImageHoldsDeps<Holder>,
+  'buildFilesMissingError'
+> {
   readonly atMs: number;
   readonly hostArch: NewImage['arch'];
 }
@@ -21,8 +25,8 @@ export async function writePublishedImage<Holder extends string>(
   store: Readonly<ImagePublishing<Holder>>,
   files: Readonly<UnpublishedImageFiles<Holder>>,
   image: Readonly<NewImage>,
-  context: Readonly<PublishContext>,
-): Promise<ImageRecord> {
+  context: Readonly<PublishContext<Holder>>,
+): Promise<ImageRecord | Refused> {
   const id = files.id;
   const kind = image.sourceImpID === undefined ? 'image' : 'template';
   const source = image.sourceImpID === undefined ? 'oci' : 'imp';
@@ -31,37 +35,39 @@ export async function writePublishedImage<Holder extends string>(
     !NameSchema.safeParse(image.name).success ||
     (image.name === BUILDER_IMAGE && image.isBuilder !== true)
   ) {
-    throw new ImageError('BAD_REQUEST', {
-      message: `Image name ${image.name} is invalid or reserved.`,
-    });
+    return buildRefused('BAD_REQUEST', `Image name ${image.name} is invalid or reserved.`);
   }
 
   if (image.arch !== context.hostArch) {
-    throw new ImageError('WRONG_ARCH', {
-      message: `Image ${image.name} is ${image.arch}, but this host is ${context.hostArch}.`,
-    });
+    return buildRefused(
+      'WRONG_ARCH',
+      `Image ${image.name} is ${image.arch}, but this host is ${context.hostArch}.`,
+    );
   }
 
   const pending = await store.readUnpublished({ ...files, kind });
 
   if (pending === undefined) {
-    throw new ImageError('FILES_MISSING', { message: `No unpublished image files ${id}.` });
+    throw context.buildFilesMissingError(`No unpublished image files ${id}.`);
   }
 
   if (pending.isPublished) {
-    throw buildImageConflict(image.name, `Image files ${id} were already published.`);
+    return buildImageConflict(image.name, `Image files ${id} were already published.`);
   }
 
   const current = await store.readImageByName(image.name);
+  const denied = await image.check?.(store.queries, current);
 
-  await image.check?.(store.queries, current);
+  const refused = denied ?? checkSameSource(image.name, current, source);
 
-  requireSameSource(image.name, current, source);
+  if (refused !== null) {
+    return refused;
+  }
 
   const isAliased = await store.probeImageAlias(image.name);
 
   if (isAliased) {
-    throw buildImageConflict(image.name, `Image name ${image.name} is held by an alias.`);
+    return buildImageConflict(image.name, `Image name ${image.name} is held by an alias.`);
   }
 
   await store.writeMetadata({

@@ -115,7 +115,7 @@ test('it pins, builds and exports in its builder, with no host engine call', asy
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -186,7 +186,7 @@ test('it asks for its builder under the name of the image it builds', async () =
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -240,7 +240,7 @@ test('it logs the pins of a build and the time of each phase on its clock', asyn
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
     clock: { now: () => clock.nowMs },
   });
 
@@ -274,7 +274,7 @@ test('it builds in its builder, with no host engine call, under a leftover IMP_B
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -326,7 +326,7 @@ test('it lists an on-host build with its builder and step while it runs, and sen
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
     clock: { now: () => Date.parse('2026-05-06T07:08:09.000Z') },
   });
 
@@ -388,7 +388,7 @@ test('it holds disk in 256 MiB steps as the export grows, not at the image cap',
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -417,7 +417,7 @@ test('it answers DISK_FULL for an upload and for an export, and keeps nothing', 
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -467,7 +467,7 @@ test('it reads no folder of the host for a caller who may not manage the host', 
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
     principal: buildMockPrincipal({ grants: [{ scope: 'read', on: 'all' }], revokedBy: [] }),
   });
 
@@ -518,7 +518,9 @@ test('it cleans up while an image is written', async () => {
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builders.next(),
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.next().withBuilder(request, run),
+    }),
   });
 
   await Bun.write(
@@ -575,7 +577,7 @@ test('it stops the export at the step the free disk refuses', async () => {
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -612,7 +614,7 @@ test('it releases the disk hold once a build succeeds', async () => {
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -659,7 +661,7 @@ test('it removes the least recently used images after a build under storage pres
       },
     },
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   for (const [name, lastUsedAt] of [
@@ -736,7 +738,7 @@ test('it keeps every image after a build under storage pressure while no marks a
       ...buildStubStoragePressure({ usedBytes: 99, availableBytes: 1 }),
     },
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111' }));
@@ -779,7 +781,7 @@ test('it records the service clock as the last use of an image it builds', async
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
     clock: { now: () => Date.parse('2030-01-01T00:00:00Z') },
   });
 
@@ -811,7 +813,7 @@ test('it builds an image from a context directory on the host', async () => {
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   const contextDir = join(ctx.directoryPath, 'context');
@@ -840,7 +842,7 @@ test('it leaves out what .dockerignore drops from a build from a host path, as a
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   const contextDir = join(ctx.directoryPath, 'context');
@@ -880,7 +882,7 @@ test('it answers CONFLICT, and keeps no row, when an alias takes the name during
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'base-1' }));
@@ -947,7 +949,7 @@ test('it returns a row that still exists when an eviction reaches a same-digest 
       ...buildStubStoragePressure({ usedBytes: 90, availableBytes: 10 }),
     },
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -1010,7 +1012,7 @@ test('it rebuilds an image under a new digest when an eviction reaches the build
     },
   });
 
-  const holder = { builders: first.builders };
+  const builders = buildStubAnswerQueue([first.builders, second.builders]);
 
   const images = createTestImageBuilds({
     ...ctx.artifactDeps,
@@ -1025,7 +1027,9 @@ test('it rebuilds an image under a new digest when an eviction reaches the build
       ...buildStubStoragePressure({ usedBytes: 90, availableBytes: 10 }),
     },
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => holder.builders,
+    createBuilders: () => ({
+      withBuilder: (request, run) => builders.next().withBuilder(request, run),
+    }),
   });
 
   await Bun.write(
@@ -1042,8 +1046,6 @@ test('it rebuilds an image under a new digest when an eviction reaches the build
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-2222222' }));
   await seedImageLastUsed(ctx, { name: 'web-1111111', atMs: Date.parse('2026-08-01T00:00:00Z') });
-
-  holder.builders = second.builders;
 
   const rebuilding = images.runContextBuild(
     join(ctx.directoryPath, 'context.tar'),
@@ -1087,7 +1089,7 @@ test('it releases the disk hold when the export is over the file limit', async (
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -1133,7 +1135,7 @@ test('it refuses an export over IMP_BUILD_IMAGE_MAX_FILES', async () => {
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -1172,7 +1174,7 @@ test('it releases the disk hold when the free disk refuses the export', async ()
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -1212,7 +1214,7 @@ test('it releases the disk hold when the client goes while the builder holds its
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -1259,7 +1261,7 @@ test('it fails the build when the client goes while the builder holds its export
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -1309,7 +1311,7 @@ test('it leaves no new row and no rootfs when a template takes the name during t
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -1369,7 +1371,7 @@ test('it refuses a build whose name a template took during the build', async () 
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -1419,7 +1421,7 @@ test('it keeps the rootfs another build of the digest is writing when its own ro
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -1498,7 +1500,7 @@ test('it keeps the rootfs when an image rm runs while a build of its digest is b
     db: gate.wrap(ctx.db),
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -1568,7 +1570,7 @@ test('it leaves a template that takes the name during a build as it is, and rete
     db: gate.wrap(ctx.db),
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -1636,7 +1638,7 @@ test('it removes the files of an artifact whose rename fails after they are writ
 
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -1685,7 +1687,7 @@ test('it returns the error of an artifact rename that fails after the files are 
 
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -1723,7 +1725,7 @@ test('it leaves no hold or staged files when the client goes while mkfs.ext4 run
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -1791,7 +1793,7 @@ test('it ends a build as done when the client goes after its image got the name'
       },
     },
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -1828,7 +1830,7 @@ test('it stages the tar of an image outside the stage of its artifact, and remov
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -1884,7 +1886,7 @@ test('it ends a stalled export over a limit at once, with its builder and its di
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -1924,7 +1926,7 @@ test('it refuses a Dockerfile the input guard refuses', async () => {
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -1957,7 +1959,7 @@ test('it boots no builder for a Dockerfile the input guard refuses', async () =>
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -2004,7 +2006,7 @@ test("it changes no host file through a built image's image.json link", async ()
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -2041,7 +2043,7 @@ test('it refuses an image whose /etc/imp is a link to a host directory', async (
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -2086,7 +2088,7 @@ test('it writes nothing into the host directory an /etc/imp link names', async (
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
+    createBuilders: () => builder.builders,
   });
 
   await Bun.write(
@@ -2129,7 +2131,7 @@ test('it refuses a caller whose token went while the helper booted, and builds a
     db: ctx.db,
     storage: ctx.storage,
     diskBudget: ctx.recordedBudget,
-    readBuilders: () => ({
+    createBuilders: () => ({
       withBuilder: async (request, run) => {
         await removeTokenRecord(ctx.db, token.id);
 

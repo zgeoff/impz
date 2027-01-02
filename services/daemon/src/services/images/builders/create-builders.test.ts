@@ -43,6 +43,7 @@ import { makeStubCommandAnswer } from '../../../test-utils/vm/make-stub-command-
 import { AgentWaitError } from '../../../vm/agent-client/agent-wait-error';
 import { readGroupRecord } from '../../../vm/backends/firecracker/group-record';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
+import { buildLimitRefusal } from '../rootfs/build-limit-refusal';
 import { createTarStarter } from '../rootfs/create-tar-starter';
 import { writeGuestTar } from '../rootfs/write-guest-tar';
 import type { BuildersDeps } from './create-builders';
@@ -112,6 +113,8 @@ test('it gives a build a public builder of the build size', async () => {
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
   });
 
@@ -150,6 +153,8 @@ test('it holds the public egress policy for the builder while the build runs', a
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
   });
 
@@ -185,6 +190,8 @@ test('it removes the builder and its egress policy when the build ends', async (
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
   });
 
@@ -224,6 +231,8 @@ test('it adds the builder image before the builder starts', async () => {
       });
 
       ensured.push(builderImage.name);
+
+      return null;
     },
   });
 
@@ -253,6 +262,8 @@ test('it asks the builder engine again, a poll later, until it answers, then run
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
     clock: buildAdvancingClock(clock),
   });
@@ -296,6 +307,8 @@ test('it logs the time its builder took to answer, on its clock', async () => {
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
     clock: buildAdvancingClock(clock),
     pickBuilderName: () => 'imp-build-timed',
@@ -328,6 +341,8 @@ test('it names each builder with its name picker', async () => {
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
     pickBuilderName: () => 'imp-build-picked',
   });
@@ -358,6 +373,8 @@ test('it writes the test registry into the builder, once its engine answers and 
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
     testRegistry: {
       name: 'registry.example.test',
@@ -413,6 +430,8 @@ test('it fails the build when the builder refuses the test registry, and removes
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
     testRegistry: {
       name: 'registry.example.test',
@@ -458,6 +477,8 @@ test('it fails the build when the builder engine does not answer in 60 s, and re
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
     clock: buildAdvancingClock(clock),
   });
@@ -504,6 +525,8 @@ test('it asks the builder engine again when the agent sends no exec start in tim
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
     clock: buildAdvancingClock(createFakeClock()),
   });
@@ -535,6 +558,8 @@ test('it fails the build in 60 s when the agent never sends an exec start', asyn
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
     clock: buildAdvancingClock(createFakeClock()),
   });
@@ -574,6 +599,8 @@ test('it names the time the engine wait took when each exec start stalls past th
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
     clock: buildAdvancingClock(clock),
   });
@@ -605,6 +632,8 @@ test('it fails the build at once with the error of an exec open that is no late 
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
     clock: buildAdvancingClock(createFakeClock()),
   });
@@ -640,6 +669,8 @@ test("it gives the tail of the builder engine's log when the engine does not ans
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
     clock: buildAdvancingClock(createFakeClock()),
   });
@@ -678,6 +709,8 @@ test('it removes the builder of a failed build and rethrows the build error', as
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
   });
 
@@ -726,6 +759,8 @@ test('it keeps the build of a builder that survives its removal, and logs the su
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
     startTimer: timers.schedule,
     pickBuilderName: () => 'imp-build-survivor',
@@ -776,6 +811,8 @@ test('it removes a builder that survived its removal on a later retry', async ()
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
     startTimer: timers.schedule,
     pickBuilderName: () => 'imp-build-survivor',
@@ -830,7 +867,7 @@ test('it retries the removal of a leftover builder that survives it at start', a
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
     },
-    ensureImage: () => Promise.resolve(),
+    ensureImage: () => Promise.resolve(null),
     startTimer: timers.schedule,
   });
 
@@ -896,7 +933,7 @@ test('it never removes a user imp that took the id of a removed builder on a ret
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
     },
-    ensureImage: () => Promise.resolve(),
+    ensureImage: () => Promise.resolve(null),
     startTimer: timers.schedule,
   });
 
@@ -974,6 +1011,8 @@ test('it ends an export over its file limit and removes its builder, with no cli
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
   });
 
@@ -992,10 +1031,7 @@ test('it ends an export over its file limit and removes its builder, with no cli
       }),
   );
 
-  await expect(exporting).rejects.toThrowWithMessage(
-    Error,
-    "the built image's filesystem is over 1 files (IMP_BUILD_IMAGE_MAX_FILES)",
-  );
+  await expect(exporting).resolves.toStrictEqual(buildLimitRefusal('files', 1));
 
   const imps = await listImps(ctx.db);
 
@@ -1041,6 +1077,8 @@ test('it ends an export stopped while its exec opens, closes the exec and remove
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
   });
 
@@ -1115,6 +1153,8 @@ test('it leaves the imp that holds a name a builder create fails on', async () =
     imps: { ...ctx.impd.imps, openBuilderExec: ctx.openBuilderExec },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
     pickBuilderName: () => 'imp-build-taken',
   });
@@ -1152,6 +1192,8 @@ test('it makes a builder with one stored create that no caller sees', async () =
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
   });
 
@@ -1163,6 +1205,8 @@ test('it makes a builder with one stored create that no caller sees', async () =
       listed: await ctx.client.operations.list(),
     }),
   );
+
+  invariant(!isRefused(during));
 
   const [create] = during.creates;
 
@@ -1212,6 +1256,8 @@ test('it ends the helper when the client leaves while its disk is copied', async
     imps: { ...ctx.impd.imps, openBuilderExec: ctx.openBuilderExec },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
   });
 
@@ -1268,6 +1314,8 @@ test('it ends the helper when the client leaves while the helper boots', async (
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
   });
 
@@ -1337,6 +1385,8 @@ test('it ends the helper when the client leaves too late to cancel its create', 
     imps: { ...ctx.impd.imps, openBuilderExec: ctx.openBuilderExec },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
   });
 
@@ -1388,6 +1438,8 @@ test('it ends the helper when the client leaves while Docker starts in it', asyn
     },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
   });
 
@@ -1428,6 +1480,8 @@ test('it gives the caller the whole refusal of a builder that finds no memory, a
     imps: { ...ctx.impd.imps, openBuilderExec: ctx.openBuilderExec },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
   });
 
@@ -1471,6 +1525,8 @@ test('it says why a builder whose create could not end is parked', async () => {
     imps: { ...ctx.impd.imps, openBuilderExec: ctx.openBuilderExec },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
 
     // the retry of the removal never comes, which on a real timer would log into a later test
@@ -1533,6 +1589,8 @@ test.each([
       imps: { ...ctx.impd.imps, openBuilderExec: ctx.openBuilderExec },
       ensureImage: async () => {
         await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+        return null;
       },
       pickBuilderName: () => 'imp-build-twin',
     });
@@ -1601,6 +1659,8 @@ test('it removes the builder of a failed boot once its VM can be stopped', async
     imps: { ...ctx.impd.imps, openBuilderExec: ctx.openBuilderExec },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+
+      return null;
     },
     startTimer: timers.schedule,
   });
@@ -1696,7 +1756,7 @@ test('it recovers claimed builders at startup and leaves other imps and their im
   });
 
   const imps = await listImps(ctx.db);
-  const image = await ctx.impd.images.resolveImage('base');
+  const image = await ctx.impd.images.readImage('base');
 
   expect({
     before,
@@ -1707,7 +1767,7 @@ test('it recovers claimed builders at startup and leaves other imps and their im
     helperPolicies: await runSql(ctx.db, 'SELECT mode FROM egress_policies WHERE imp_id = ?', [
       helper.id,
     ]),
-    image: image.name,
+    image: image?.name,
   }).toStrictEqual({
     before: {
       legacyDisk: true,
@@ -1919,7 +1979,7 @@ test('it queues no retry when shutdown begins during a failing removal retry', a
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
     imps: { destroyImpId, openBuilderExec: ctx.openBuilderExec },
-    ensureImage: () => Promise.resolve(),
+    ensureImage: () => Promise.resolve(null),
     startTimer: timers.schedule,
     stopping: stopping.signal,
   });
@@ -1967,7 +2027,7 @@ test('it drops a removal retry that comes due after its impd stops', async () =>
     creates: ctx.impd.governed.creates,
     stopping: ctx.impd.stopping,
     imps: { destroyImpId, openBuilderExec: ctx.openBuilderExec },
-    ensureImage: () => Promise.resolve(),
+    ensureImage: () => Promise.resolve(null),
     startTimer,
   });
 

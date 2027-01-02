@@ -1,13 +1,12 @@
 import { ImageRefSchema } from '@impz/api';
 import type { ImageBuildPhase } from '@impz/api';
-import { getErrorMessage } from '@impz/shared';
-import { createSingleFlight } from '@impz/shared/limits/single-flight';
 import type { Clock } from '@zgeoff/std';
 import type { LiveGuard } from '../../../api/types';
+import { buildRefused, isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
 import type { Log } from '../../../core/tables/types';
 import { BUILDER_IMAGE, FALLBACK_DEFAULT_IMAGE } from '../constants';
 import { deriveImageName } from '../derive-image-name';
-import { ImageError } from '../image-error';
 import { checkReferenceRegistry } from '../pull/check-reference-registry';
 import { loadGuestImage } from '../pull/load-guest-image';
 import { parseImageReference } from '../pull/parse-image-reference';
@@ -15,7 +14,7 @@ import { readEnginePlatform } from '../pull/read-engine-platform';
 import { readPlatformManifestDigest } from '../pull/read-platform-manifest-digest';
 import { toEngineRun } from '../pull/to-engine-run';
 import type { ImageWriter } from '../rootfs/create-image-writer';
-import type { Builders, ImageRecord, ImageStore, Images, RequireImageAdd } from '../types';
+import type { Builders, CheckImageAdd, ImageRecord, ImageStore, Images } from '../types';
 
 // Google's cache of Docker Hub's library images: Docker Hub answers an anonymous pull with 429 once
 // a shared address, such as a CI runner's or a cloud NAT's, has spent its limit
@@ -40,63 +39,52 @@ export interface ImageAdds {
     ref: string,
     name?: string,
     options?: Readonly<AddImageOptions>,
-  ) => Promise<ImageRecord>;
+  ) => Promise<ImageRecord | Refused>;
 
-  readonly addDefaultImage: () => Promise<void>;
-
-  readonly ensureBuilderImage: (signal?: AbortSignal) => Promise<void>;
+  readonly addDefaultImage: () => Promise<Refused | null>;
 }
 
 interface ImageAddsDeps {
-  readonly config: { readonly build: { readonly image: string } };
-  readonly store: Pick<ImageStore, 'listImages' | 'readImageByName' | 'updateImageUse'>;
-  readonly requireNewName: Images['requireNewName'];
-  readonly probeImageFiles: Images['probeImageFiles'];
-  readonly requireAdd: RequireImageAdd;
-
-  readonly readBuilders: () => Builders | null;
+  readonly store: Pick<ImageStore, 'listImages'>;
+  readonly checkNewName: Images['checkNewName'];
+  readonly checkAdd: CheckImageAdd;
+  readonly builders: Builders;
+  readonly writeGuestImage: ImageWriter['writeGuestImage'];
 
   readonly clock: Pick<Clock, 'now'>;
   readonly log: Log;
 
-  readonly builderImagePullMs?: number | undefined;
-
-  readonly startPullLimit?: (pullMs: number) => AbortSignal;
-
   readonly seedRef?: string | null;
 }
 
-const BUILDER_IMAGE_PULL_MS = 600_000;
-
-export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): ImageAdds {
+export function createImageAdds(deps: Readonly<ImageAddsDeps>): ImageAdds {
   const createImageInBuilder = (
     ref: string,
     imageName: string,
     options: Readonly<AddFromRefOptions>,
-  ): Promise<ImageRecord> => {
+  ): Promise<ImageRecord | Refused> => {
     const signal = options.signal;
-    const builders = deps.readBuilders();
-
-    if (builders === null) {
-      throw new ImageError('SERVICE_UNAVAILABLE', { message: 'impd is starting; try again' });
-    }
-
     const explicitRef = formatExplicitRef(ref);
 
-    const check = async (...[queries]: Parameters<LiveGuard>): Promise<void> => {
+    const check = async (...[queries]: Parameters<LiveGuard>): Promise<Refused | null> => {
       const live = await options.guard?.(queries);
 
-      if (live !== undefined) {
-        deps.requireAdd(live, { name: imageName, ref });
+      if (live === undefined) {
+        return null;
       }
+
+      return isRefused(live) ? live : deps.checkAdd(live, { name: imageName, ref });
     };
 
-    return builders.withBuilder({ signal, imageName }, async (exec) => {
+    return deps.builders.withBuilder({ signal, imageName }, async (exec) => {
       const started = deps.clock.now();
 
       const platform = await readEnginePlatform(toEngineRun(exec), signal);
+      const denied = await check();
 
-      await check();
+      if (denied !== null) {
+        return denied;
+      }
 
       const pulled = await loadGuestImage(exec, {
         ref: explicitRef,
@@ -104,6 +92,10 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
         signal,
         log: deps.log,
       });
+
+      if (isRefused(pulled)) {
+        return pulled;
+      }
 
       if (pulled !== null) {
         options.onResolved?.(pulled);
@@ -119,12 +111,16 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
           ? null
           : await readPlatformManifestDigest(exec, { pulled, platform, signal, log: deps.log });
 
-      const image = await writer.writeGuestImage(
+      const image = await deps.writeGuestImage(
         exec,
         imageName,
         { ref, manifestDigest, check },
         signal,
       );
+
+      if (isRefused(image)) {
+        return image;
+      }
 
       const imageMs = Math.round(deps.clock.now() - started) - pullMs;
 
@@ -149,69 +145,18 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
     ref: string,
     name: string | undefined,
     options: Readonly<AddFromRefOptions>,
-  ): Promise<ImageRecord> => {
-    assertImageRef(ref);
+  ): Promise<ImageRecord | Refused> => {
+    const unusable = checkImageRef(ref);
 
-    // A builder's pull reaches a literal address, so impd refuses these registries before any
-    // builder boots.
-    const registryProblem = checkReferenceRegistry(ref);
-
-    if (registryProblem !== null) {
-      throw new ImageError('BAD_REQUEST', { message: `image ${ref}: ${registryProblem}` });
+    if (unusable !== null) {
+      return unusable;
     }
 
-    const imageName = await deps.requireNewName(name ?? deriveImageName(ref), 'oci');
+    const imageName = name ?? deriveImageName(ref);
 
-    return createImageInBuilder(ref, imageName, options);
-  };
+    const taken = await deps.checkNewName(imageName, 'oci');
 
-  const builderImage = createSingleFlight<ImageRecord>();
-
-  const createBuilderImage = async (ref: string): Promise<ImageRecord> => {
-    const pullMs = deps.builderImagePullMs ?? BUILDER_IMAGE_PULL_MS;
-    const timeout = deps.startPullLimit?.(pullMs) ?? AbortSignal.timeout(pullMs);
-    const step = { fetched: false };
-
-    try {
-      return await writer.createBuilderImage(BUILDER_IMAGE, {
-        signal: timeout,
-        onFetched: () => {
-          step.fetched = true;
-        },
-      });
-    } catch (error) {
-      const reason =
-        timeout.aborted && !step.fetched
-          ? `the fetch did not finish in ${formatPullLimit(pullMs)}`
-          : getErrorMessage(error);
-
-      throw new ImageError('SERVICE_UNAVAILABLE', {
-        message: `impd cannot add its builder image ${ref} (IMP_BUILD_IMAGE) from its registry, so no image add or build can run: ${reason}`,
-      });
-    }
-  };
-
-  const loadBuilderImage = async (signal?: AbortSignal): Promise<void> => {
-    const ref = deps.config.build.image;
-
-    // The use goes in before the read, so an eviction either sees it and keeps the image for the
-    // builder that boots from it, or took the image first and the read finds nothing.
-    await deps.store.updateImageUse('name', [BUILDER_IMAGE], deps.clock.now());
-
-    const image = await deps.store.readImageByName(BUILDER_IMAGE);
-
-    if (image?.ref === ref) {
-      const hasFiles = await deps.probeImageFiles(image);
-
-      if (hasFiles) {
-        return;
-      }
-    }
-
-    await waitForPull(
-      builderImage.run(BUILDER_IMAGE, () => createBuilderImage(ref)),
-      signal,
-    );
+    return taken ?? createImageInBuilder(ref, imageName, options);
   };
 
   return {
@@ -220,18 +165,21 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
         ...options,
         signal: options?.signal ?? new AbortController().signal,
       }),
-    ensureBuilderImage: loadBuilderImage,
 
     addDefaultImage: async () => {
       const images = await deps.store.listImages();
 
       const seedRef = deps.seedRef === undefined ? SEED_REF : deps.seedRef;
 
-      if (seedRef !== null && images.every((image) => image.name === BUILDER_IMAGE)) {
-        await createImageFromRef(seedRef, FALLBACK_DEFAULT_IMAGE, {
-          signal: new AbortController().signal,
-        });
+      if (seedRef === null || images.some((image) => image.name !== BUILDER_IMAGE)) {
+        return null;
       }
+
+      const added = await createImageFromRef(seedRef, FALLBACK_DEFAULT_IMAGE, {
+        signal: new AbortController().signal,
+      });
+
+      return isRefused(added) ? added : null;
     },
   };
 }
@@ -243,39 +191,16 @@ function formatExplicitRef(ref: string): string {
 }
 
 // The ref goes into docker's argv, where a leading `-` reads as a flag, so every caller is
-// checked, not only the API's.
-function assertImageRef(ref: string): void {
+// checked, not only the API's. A builder's pull reaches a literal address, so impd refuses such a
+// registry before any builder boots.
+function checkImageRef(ref: string): Refused | null {
   if (!ImageRefSchema.safeParse(ref).success) {
-    throw new ImageError('BAD_REQUEST', {
-      message: `invalid image reference ${JSON.stringify(ref)}`,
-    });
-  }
-}
-
-function formatPullLimit(pullMs: number): string {
-  return pullMs >= 60_000 ? `${String(pullMs / 60_000)} minutes` : `${String(pullMs / 1000)} s`;
-}
-
-async function waitForPull(pulling: Promise<unknown>, signal: AbortSignal | undefined) {
-  if (signal === undefined) {
-    await pulling;
-
-    return;
+    return buildRefused('BAD_REQUEST', `invalid image reference ${JSON.stringify(ref)}`);
   }
 
-  signal.throwIfAborted();
+  const registryProblem = checkReferenceRegistry(ref);
 
-  const aborted = Promise.withResolvers<never>();
-
-  const stopWaiting = () => {
-    aborted.reject(signal.reason);
-  };
-
-  signal.addEventListener('abort', stopWaiting, { once: true });
-
-  try {
-    await Promise.race([pulling, aborted.promise]);
-  } finally {
-    signal.removeEventListener('abort', stopWaiting);
-  }
+  return registryProblem === null
+    ? null
+    : buildRefused('BAD_REQUEST', `image ${ref}: ${registryProblem}`);
 }

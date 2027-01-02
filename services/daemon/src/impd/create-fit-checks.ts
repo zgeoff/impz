@@ -24,7 +24,7 @@ interface FitCheckParts {
   readonly host: { readonly hostCpus: number };
   readonly stored: {
     readonly images: {
-      readonly resolveCallerImage: (name?: string) => Promise<ImageRecord>;
+      readonly resolveCallerImage: (name?: string) => Promise<ImageRecord | Refused>;
       readonly requireImageFiles: (image: ImageRecord) => Promise<void>;
     };
     readonly diskBudget: { readonly checkRoom: (bytes: number) => Promise<void> };
@@ -47,14 +47,15 @@ export function createFitChecks(
   deps: Pick<ImpdDeps, 'db' | 'storage'>,
   parts: FitCheckParts,
 ): FitChecks {
-  const readImage = (ask: FitAsk) =>
-    withRefusal(() => parts.stored.images.resolveCallerImage(ask.image ?? undefined));
+  const readImage = (ask: FitAsk) => parts.stored.images.resolveCallerImage(ask.image ?? undefined);
 
   const readImageWithFiles = (ask: FitAsk) =>
     withRefusal(async () => {
-      const image = await parts.stored.images.resolveCallerImage(ask.image ?? undefined);
+      const image = await readImage(ask);
 
-      await parts.stored.images.requireImageFiles(image);
+      if (!isRefused(image)) {
+        await parts.stored.images.requireImageFiles(image);
+      }
 
       return image;
     });

@@ -1,13 +1,13 @@
 import { getErrorMessage } from '@impz/shared';
 import type { LiveGuard } from '../../api/types';
+import { buildRefused, isRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
 import { buildImageConflict } from './build-image-conflict';
+import { checkClientName } from './check-client-name';
+import { checkNewName } from './check-new-name';
 import { FALLBACK_DEFAULT_IMAGE } from './constants';
 import { createImageFileCheck } from './create-image-file-check';
-import { createImageHolds } from './create-image-holds';
 import { createImageEviction } from './eviction/create-image-eviction';
-import { ImageError } from './image-error';
-import { requireClientName } from './require-client-name';
-import { requireNewName } from './require-new-name';
 import type { ImageRecord, ImageStore, Images, ImagesDeps } from './types';
 import { updateImageAlias } from './update-image-alias';
 import { updateImagePin } from './update-image-pin';
@@ -69,7 +69,7 @@ export function createImages(deps: Readonly<ImagesDeps>): Images {
   const resolveImageWith = async (
     name: string | undefined,
     readCandidate: (candidate: string) => Promise<ImageRecord | undefined>,
-  ): Promise<ImageRecord> => {
+  ): Promise<ImageRecord | Refused> => {
     const names = name === undefined ? [deps.config.defaultImage, FALLBACK_DEFAULT_IMAGE] : [name];
 
     for (const candidate of names) {
@@ -80,42 +80,54 @@ export function createImages(deps: Readonly<ImagesDeps>): Images {
       }
     }
 
-    throw buildImageMiss('image', name ?? deps.config.defaultImage);
+    return buildImageMiss('image', name ?? deps.config.defaultImage);
   };
 
   // The name goes and the artifact stays while an imp, a pin or another name holds it.
-  const removeUnusedName = (image: ImageRecord, guard: LiveGuard | undefined): Promise<void> =>
+  const removeUnusedName = (
+    image: ImageRecord,
+    guard: LiveGuard | undefined,
+  ): Promise<Refused | null> =>
     store.transact(async (writes) => {
-      await guard?.(writes.queries);
+      const live = await guard?.(writes.queries);
+
+      if (isRefused(live)) {
+        return live;
+      }
 
       // an imp or an alias that appears after the first check fails the check again
       const current = await writes.readImageByName(image.name);
 
       if (current?.id !== image.id) {
-        throw buildImageConflict(
+        return buildImageConflict(
           image.name,
           `image ${image.name} changed during the remove; check it, then retry`,
         );
       }
 
-      await requireUnusedImage(writes, current);
+      const inUse = await checkUnusedImage(writes, current);
 
-      await writes.removeImageName(image.id, image.name);
+      if (inUse === null) {
+        await writes.removeImageName(image.id, image.name);
+      }
+
+      return inUse;
     });
 
   return {
     listImages: store.listImages,
     readImage: store.readImageByName,
-    requireNewName: (name, source) => requireNewName(store, name, source),
+    checkNewName: (name, source) => checkNewName(store, name, source),
     removeImage: async (name, guard) => {
       const image = await store.readImageByName(name);
 
       if (image === undefined) {
-        throw buildImageMiss('image', name);
+        return buildImageMiss('image', name);
       }
 
-      await requireUnusedImage(store, image);
-      await removeUnusedName(image, guard);
+      const inUse = await checkUnusedImage(store, image);
+
+      return inUse ?? removeUnusedName(image, guard);
     },
     updateImagePin: async (name, pin, refPrefix, guard) => {
       const image = await updateImagePin(
@@ -123,7 +135,7 @@ export function createImages(deps: Readonly<ImagesDeps>): Images {
         name,
         {
           ...pin,
-          ...(guard !== undefined && { caller: { guard, requirePin: deps.requirePin } }),
+          ...(guard !== undefined && { caller: { guard, checkPin: deps.checkPin } }),
         },
         refPrefix,
       );
@@ -135,17 +147,24 @@ export function createImages(deps: Readonly<ImagesDeps>): Images {
       const held = refPrefix === null ? undefined : await store.readImageByName(name);
 
       if (refPrefix !== null && held !== undefined) {
-        throw new ImageError('FORBIDDEN', {
-          message: `image ${name} has a ref that does not start with ${refPrefix}`,
-        });
+        return buildRefused(
+          'FORBIDDEN',
+          `image ${name} has a ref that does not start with ${refPrefix}`,
+        );
       }
 
-      throw buildImageMiss('image', name);
+      return buildImageMiss('image', name);
     },
     resolveImage: (name) => resolveImageWith(name, resolveImageName),
     resolveCallerImage: (name) => resolveImageWith(name, readImageNamed),
     updateImageAlias: async (alias, imageName, create, guard) => {
-      const image = await updateImageAlias(store, requireClientName(alias), imageName, {
+      const reserved = checkClientName(alias);
+
+      if (reserved !== null) {
+        return reserved;
+      }
+
+      const image = await updateImageAlias(store, alias, imageName, {
         ...(create !== undefined && { create }),
         ...(guard !== undefined && { guard }),
       });
@@ -156,42 +175,37 @@ export function createImages(deps: Readonly<ImagesDeps>): Images {
 
       const target = await store.readImageByName(imageName);
 
-      if (target === undefined) {
-        throw buildImageMiss('image', imageName);
-      }
-
-      throw buildImageConflict(alias, `alias ${alias} is the name of an image; pick another alias`);
+      return target === undefined
+        ? buildImageMiss('image', imageName)
+        : buildImageConflict(alias, `alias ${alias} is the name of an image; pick another alias`);
     },
-    removeImageAlias: async (alias, guard) => {
-      const isRemoved = await store.transact(async (writes) => {
-        await guard?.(writes.queries);
+    removeImageAlias: (alias, guard) =>
+      store.transact(async (writes) => {
+        const live = await guard?.(writes.queries);
 
-        return writes.removeImageAlias(alias);
-      });
+        if (isRefused(live)) {
+          return live;
+        }
 
-      if (!isRemoved) {
-        throw buildImageMiss('image alias', alias);
-      }
-    },
+        const isRemoved = await writes.removeImageAlias(alias);
+
+        return isRemoved ? null : buildImageMiss('image alias', alias);
+      }),
     listImageAliases: store.listImageAliases,
     findDefaultImage: readDefaultImage,
     runImageEviction: runEviction,
     ...createImageFileCheck(deps),
-    openImageHolds: (holdsDeps) => createImageHolds(holdsDeps, deps),
   };
 }
 
-function buildImageMiss(kind: 'image' | 'image alias', name: string): ImageError {
-  return new ImageError('NOT_FOUND', {
-    message: `${kind} ${name} not found`,
-    data: { kind, name },
-  });
+function buildImageMiss(kind: 'image' | 'image alias', name: string): Refused {
+  return buildRefused('NOT_FOUND', `${kind} ${name} not found`, { kind, name });
 }
 
-async function requireUnusedImage(
+async function checkUnusedImage(
   store: Pick<ImageStore, 'countImpsUsingImage' | 'listImageAliases'>,
   image: Readonly<ImageRecord>,
-): Promise<void> {
+): Promise<Refused | null> {
   const users = await store.countImpsUsingImage(image.name);
   const found = await store.listImageAliases([image.name]);
 
@@ -208,7 +222,7 @@ async function requireUnusedImage(
     );
   }
 
-  if (reasons.length > 0) {
-    throw buildImageConflict(image.name, `image ${image.name} is ${reasons.join(' and ')}`);
-  }
+  return reasons.length === 0
+    ? null
+    : buildImageConflict(image.name, `image ${image.name} is ${reasons.join(' and ')}`);
 }

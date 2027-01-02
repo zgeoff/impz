@@ -1,6 +1,8 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
 import { ignoreRejection } from '@zgeoff/std';
+import { isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
 import type { Log } from '../../../core/tables/types';
 import type { ClaimToken, OpenClaims } from '../../../core/write-imp/claim';
 import { BUILDER_IMAGE } from '../constants';
@@ -41,7 +43,7 @@ export interface BuildersDeps {
   readonly isExecWaitError: (error: unknown) => error is Error;
   readonly images: Pick<Images, 'resolveImage'>;
 
-  readonly ensureImage: (signal: AbortSignal) => Promise<void>;
+  readonly ensureImage: (signal: AbortSignal) => Promise<Refused | null>;
 
   readonly testRegistry?: BuilderTestRegistry | null;
 
@@ -158,7 +160,11 @@ export function createBuilders(deps: BuildersDeps): Builders {
     withBuilder: async (builderRequest, run) => {
       const signal = builderRequest.signal;
 
-      await deps.ensureImage(signal);
+      const missing = await deps.ensureImage(signal);
+
+      if (missing !== null) {
+        return missing;
+      }
 
       signal.throwIfAborted();
 
@@ -173,26 +179,34 @@ export function createBuilders(deps: BuildersDeps): Builders {
           name,
           image: BUILDER_IMAGE,
           signal,
-          readInput: async () => ({
-            id,
-            name,
-            image: await deps.images.resolveImage(BUILDER_IMAGE),
-            memoryMib: deps.config.build.memoryMib,
-            maxMemoryMib: deps.config.build.maxMemoryMib ?? undefined,
-            diskMib: Math.ceil(deps.config.build.diskBytes / 1024 ** 2),
-            policy: { mode: 'public', allow: [] },
-            claim: {
-              token,
-              ownerMay: 'run',
-              isHidden: true,
-              refusal: {
-                kind: 'refused',
-                code: 'PRECONDITION_FAILED',
-                message: `${name} is an image builder that impd made for one build; impd removes it when the build ends`,
+          readInput: async () => {
+            const image = await deps.images.resolveImage(BUILDER_IMAGE);
+
+            if (isRefused(image)) {
+              return image;
+            }
+
+            return {
+              id,
+              name,
+              image,
+              memoryMib: deps.config.build.memoryMib,
+              maxMemoryMib: deps.config.build.maxMemoryMib ?? undefined,
+              diskMib: Math.ceil(deps.config.build.diskBytes / 1024 ** 2),
+              policy: { mode: 'public', allow: [] },
+              claim: {
+                token,
+                ownerMay: 'run',
+                isHidden: true,
+                refusal: {
+                  kind: 'refused',
+                  code: 'PRECONDITION_FAILED',
+                  message: `${name} is an image builder that impd made for one build; impd removes it when the build ends`,
+                },
               },
-            },
-            priorityName: builderRequest.imageName,
-          }),
+              priorityName: builderRequest.imageName,
+            };
+          },
         });
 
         const exec = createGuestExec(

@@ -12,8 +12,8 @@ import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { createFilesTar } from '../../../test-utils/services/create-files-tar';
 import { createStubOciFetch } from '../../../test-utils/services/create-stub-oci-fetch';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
+import { buildLimitRefusal } from './build-limit-refusal';
 import { createTarStarter } from './create-tar-starter';
-import { ImageLimitError } from './image-limit-error';
 import { writeOciTar } from './write-oci-tar';
 
 async function setupTest() {
@@ -322,7 +322,7 @@ test('it refuses a tree of more entries than the file cap', async () => {
 
   updateEnv('PATH', ociFetch.path);
 
-  const failure = await writeOciTar({
+  const refused = await writeOciTar({
     run: runCommand,
     ref: 'registry.test/builder@sha256:1',
     tarPath: ctx.tarPath,
@@ -333,7 +333,7 @@ test('it refuses a tree of more entries than the file cap', async () => {
     startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
-  }).catch((error_: unknown) => error_);
+  });
 
-  expect(failure).toStrictEqual(new ImageLimitError('files', 2));
+  expect(refused).toStrictEqual(buildLimitRefusal('files', 2));
 });

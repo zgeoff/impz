@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -69,7 +69,8 @@ async function setupTest() {
   };
 
   const measureBuild = async (builder: ReturnType<typeof buildStubImageBuilder>['builders']) => {
-    host.impd.setBuilders(builder);
+    // a helper of impd's own would write its disk to the filesystem that the test measures
+    spyOn(host.images, 'withBuilder').mockImplementation(builder.withBuilder);
 
     const context = join(directoryPath, 'context.tar');
 

@@ -40,7 +40,7 @@ test('it removes the imp from the target once a move has committed it there', as
 
   await ctx.hosts.source.imps.createImp({
     name: 'e2e-x-dev',
-    image: await ctx.hosts.source.images.resolveImage('ubuntu'),
+    image: 'ubuntu',
     diskMib: 1,
   });
 
@@ -67,7 +67,7 @@ test('it removes the imp from the target when the removal on the source fails', 
 
   await ctx.hosts.source.imps.createImp({
     name: 'e2e-x-dev',
-    image: await ctx.hosts.source.images.resolveImage('ubuntu'),
+    image: 'ubuntu',
     diskMib: 1,
   });
 

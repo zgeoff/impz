@@ -77,12 +77,15 @@ test.each(
 
 test('it makes an imp that starts stopped, with its disk and no VM', async () => {
   const ctx = await setupTest();
+  const image = await ctx.images.readImage('ubuntu');
+
+  invariant(image, 'The setup made the image.');
 
   const created = await ctx.impd.copyWork.creates.runCreate({
     params: toCreateParams({ name: 'web' }),
     principal: null,
     start: 'stopped',
-    readInput: async () => ({ name: 'web', image: await ctx.images.resolveImage('ubuntu') }),
+    readInput: () => Promise.resolve({ name: 'web', image }),
   });
 
   const [imp] = await listImps(ctx.db);
@@ -103,15 +106,19 @@ test('it cancels a create whose caller left before the imp was stored', async ()
 
   const caller = new AbortController();
 
+  const image = await ctx.images.readImage('ubuntu');
+
+  invariant(image, 'The setup made the image.');
+
   const ended = await toSettledResult(
     ctx.impd.copyWork.creates.runCreate({
       params: toCreateParams({ name: 'web' }),
       principal: null,
       signal: caller.signal,
-      readInput: async () => {
+      readInput: () => {
         caller.abort(new Error('the caller left'));
 
-        return { name: 'web', image: await ctx.images.resolveImage('ubuntu') };
+        return Promise.resolve({ name: 'web', image });
       },
     }),
   );

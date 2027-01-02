@@ -1,6 +1,8 @@
+import { toRefusalError } from '../api/to-refusal-error';
+import { isRefused } from '../core/tables/refused';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import { createImageOpStreamer } from './create-image-op-streamer';
-import type { ImageCalls } from './create-parts';
+import type { ImageCalls } from './create-image-parts';
 
 interface ImageCallHost {
   readonly images: ImageCalls['images'];
@@ -15,6 +17,8 @@ export function createImageCalls(
     images: host.images,
     streamAdd: createImageOpStreamer(boundaries),
     recordAdd: (add, failure) => {
+      const error = isRefused(failure) ? toRefusalError(failure) : failure;
+
       host.audit.record(
         {
           procedure: 'images.addStream',
@@ -23,7 +27,7 @@ export function createImageCalls(
           startedAt: add.startedAtMs,
           detail: add.reference,
         },
-        failure,
+        error,
       );
     },
     nowMs: boundaries.clock.now,

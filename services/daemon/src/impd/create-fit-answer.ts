@@ -18,7 +18,7 @@ interface FitAnswerDeps {
   readonly readFit: ReturnType<typeof createFitReader>;
   readonly parts: readonly Pick<ApiPart, 'checkFit'>[];
   readonly checks: readonly CheckFit[];
-  readonly readImage: (name?: string) => Promise<ImageRecord>;
+  readonly readImage: (name?: string) => Promise<ImageRecord | Refused>;
 }
 
 export function createFitAnswer(
@@ -65,7 +65,7 @@ async function readCallerRefusal(
   live: LiveCredential,
 ): Promise<Refused | null> {
   // the images part gives the reason for an image that isn't there
-  const found = await withRefusal(() => deps.readImage(input.image));
+  const found = await deps.readImage(input.image);
 
   const image = isRefused(found) ? null : found;
 

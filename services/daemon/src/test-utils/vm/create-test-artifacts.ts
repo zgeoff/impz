@@ -18,6 +18,7 @@ import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-id
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { toRefusalError } from '../../api/to-refusal-error';
 import { loadConfig } from '../../config';
 import { createArtifactOperation } from '../../core/files/artifacts/create-artifact-operation';
 import { createArtifactRetention } from '../../core/files/artifacts/create-artifact-retention';
@@ -114,13 +115,18 @@ export async function createTestArtifacts(
       storage: stackStorage,
       writeTree:
         stackOptions.writeTree ??
-        ((tarPath, directory, config) =>
-          writeTarRootfs(
+        (async (tarPath, directory, config) => {
+          const refused = await writeTarRootfs(
             tarPath,
             directory,
             { maxBytes: DEFAULT_BUILD.imageMaxBytes, maxFiles: DEFAULT_BUILD.imageMaxFiles },
             { run: runCommand, spawn: Bun.spawn, startTimer: startRealTimer, config },
-          )),
+          );
+
+          if (refused !== null) {
+            throw toRefusalError(refused);
+          }
+        }),
       writeFiles: writeDiskPart,
       now: clock.now,
     });
